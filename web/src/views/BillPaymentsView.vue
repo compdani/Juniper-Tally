@@ -588,7 +588,8 @@ onMounted(loadInitial)
             class="mt-1"
             @update:model-value="onContactChange"
             :placeholder="t('billPaymentsPayeePlaceholder')"
-            :options="(options?.contacts ?? []).map((option) => ({ id: option.id, label: option.display_name }))"
+            clearable
+            :options="(options?.contacts ?? []).map((option) => ({ value: option.id, label: option.display_name }))"
           />
         </div>
         <label class="text-sm font-medium">
@@ -615,7 +616,8 @@ onMounted(loadInitial)
             data-testid="bill-payment-account"
             class="mt-1"
             :aria-label="t('billPaymentsPaidFrom')" :placeholder="t('billPaymentsPaidFrom')"
-            :options="(options?.accounts ?? []).map((option) => ({ id: option.id, label: option.label }))"
+            clearable
+            :options="(options?.accounts ?? []).map((option) => ({ value: option.id, label: option.label }))"
           />
         </label>
         <label class="text-sm font-medium">
@@ -799,7 +801,8 @@ onMounted(loadInitial)
           <UiAccountCombo
             v-model="batchAccount" data-testid="batch-account" class="mt-1"
             :aria-label="t('billPaymentsPaidFrom')" :placeholder="t('billPaymentsPaidFrom')"
-            :options="(options?.accounts ?? []).map((option) => ({ id: option.id, label: option.label }))"
+            clearable
+            :options="(options?.accounts ?? []).map((option) => ({ value: option.id, label: option.label }))"
           />
         </label>
         <label class="text-sm font-medium">

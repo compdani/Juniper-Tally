@@ -88,28 +88,48 @@ type ChequeResult struct {
 
 // AccountRegisterEntry is one posted movement on a GL/bank account with running balance.
 type AccountRegisterEntry struct {
-	JournalEntryID      int64  `json:"journal_entry_id"`
-	EntryNo             string `json:"entry_no"`
-	EntryDate           string `json:"entry_date"`
-	Memo                string `json:"memo"`
-	SourceKind          string `json:"source_kind"`
-	SourcePublicID      int64  `json:"source_public_id,omitempty"`
-	DebitCents          Cents  `json:"debit_cents"`
-	CreditCents         Cents  `json:"credit_cents"`
-	RunningBalanceCents Cents  `json:"running_balance_cents"`
-	Cleared             bool   `json:"cleared"`
+	JournalEntryID      int64                       `json:"journal_entry_id"`
+	EntryNo             string                      `json:"entry_no"`
+	EntryDate           string                      `json:"entry_date"`
+	Memo                string                      `json:"memo"`
+	SourceKind          string                      `json:"source_kind"`
+	SourcePublicID      int64                       `json:"source_public_id,omitempty"`
+	DebitCents          Cents                       `json:"debit_cents"`
+	CreditCents         Cents                       `json:"credit_cents"`
+	RunningBalanceCents Cents                       `json:"running_balance_cents"`
+	Cleared             bool                        `json:"cleared"`
+	UnsettledVoid       bool                        `json:"unsettled_void,omitempty"`
+	AccountAmounts      *AccountRegisterLineAmounts `json:"account_amounts,omitempty"`
+}
+
+// AccountRegisterLineAmounts carries figures displayed for a foreign account.
+type AccountRegisterLineAmounts struct {
+	SignedCents         Cents `json:"signed_cents"`
+	RunningBalanceCents Cents `json:"running_balance_cents"`
+	Missing             bool  `json:"missing"`
+}
+
+// AccountRegisterCurrency carries a foreign register's statement currency and totals.
+type AccountRegisterCurrency struct {
+	Code                string `json:"code"`
+	HomeCode            string `json:"home_code"`
+	OpeningBalanceCents Cents  `json:"opening_balance_cents"`
+	ClosingBalanceCents Cents  `json:"closing_balance_cents"`
+	LedgerBalanceCents  Cents  `json:"ledger_balance_cents"`
+	ClearedBalanceCents Cents  `json:"cleared_balance_cents"`
 }
 
 // AccountRegisterResult is a chronological register with opening & closing balance.
 type AccountRegisterResult struct {
-	AccountID           int64                  `json:"account_id"`
-	AccountCode         string                 `json:"account_code"`
-	AccountName         string                 `json:"account_name"`
-	OpeningBalanceCents Cents                  `json:"opening_balance_cents"`
-	ClosingBalanceCents Cents                  `json:"closing_balance_cents"`
-	LedgerBalanceCents  Cents                  `json:"ledger_balance_cents"`
-	ClearedBalanceCents Cents                  `json:"cleared_balance_cents"`
-	Entries             []AccountRegisterEntry `json:"entries"`
+	AccountID           int64                    `json:"account_id"`
+	AccountCode         string                   `json:"account_code"`
+	AccountName         string                   `json:"account_name"`
+	OpeningBalanceCents Cents                    `json:"opening_balance_cents"`
+	ClosingBalanceCents Cents                    `json:"closing_balance_cents"`
+	LedgerBalanceCents  Cents                    `json:"ledger_balance_cents"`
+	ClearedBalanceCents Cents                    `json:"cleared_balance_cents"`
+	Entries             []AccountRegisterEntry   `json:"entries"`
+	AccountCurrency     *AccountRegisterCurrency `json:"account_currency,omitempty"`
 }
 
 // SaveDeposit creates a draft bank deposit and its lines.
@@ -709,7 +729,9 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 			!tenant.Principal.CanAccessSection(auth.SectionAccounting) {
 			return ErrAccountNotFound
 		}
-		isCreditNormal := acc.GetString("normal_balance") == normalBalanceCredit
+		// Laravel's bank register counts money in as positive on every bank and
+		// credit-card account, so a card that owes money is negative.
+		isCreditNormal := acc.GetString("normal_balance") == normalBalanceCredit && acc.GetString("subtype") != "credit_card"
 
 		var balances struct {
 			Ledger  int64 `db:"ledger_balance"`
@@ -752,6 +774,17 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 			}
 		}
 
+		homeCode := normalizedCompanyHomeCurrency(tenant.Company)
+		accountCode := effectiveAccountCurrency(tenant.Company, acc)
+		var accountCurrency *AccountRegisterCurrency
+		var foreignLines map[int64]AccountRegisterLineAmounts
+		if accountCode != homeCode {
+			accountCurrency, foreignLines, err = foreignRegisterAmounts(ctx, txApp, tenant.Company.Id, acc.Id, accountCode, homeCode, fromDate, toDate)
+			if err != nil {
+				return err
+			}
+		}
+
 		where := "jl.company = {:company} AND jl.account = {:acc} AND je.is_posted = true"
 		params := dbx.Params{"company": tenant.Company.Id, "acc": acc.Id}
 		switch strings.TrimSpace(sourceKind) {
@@ -771,6 +804,9 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 			params["to"] = toDate
 		}
 		var rows []struct {
+			LinePubID      int64  `db:"line_id"`
+			VoidOriginal   string `db:"void_original"`
+			VoidReversal   string `db:"void_reversal"`
 			EntryPubID     int64  `db:"entry_id"`
 			EntryNo        string `db:"entry_no"`
 			EntryDate      string `db:"entry_date"`
@@ -784,12 +820,16 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 			Cleared        bool   `db:"cleared"`
 		}
 		if err := txApp.DB().NewQuery(`
-			SELECT je.public_id AS entry_id, je.id AS entry_record_id, je.entry_no, jl.entry_date,
+			SELECT jl.public_id AS line_id, je.public_id AS entry_id,
+			       CASE WHEN je.voided_at != '' AND je.reversed_by_entry != '' THEN je.id ELSE COALESCE(void_orig.id, '') END AS void_original,
+			       CASE WHEN je.voided_at != '' AND je.reversed_by_entry != '' THEN je.reversed_by_entry WHEN void_orig.id IS NOT NULL THEN je.id ELSE '' END AS void_reversal, je.id AS entry_record_id, je.entry_no, jl.entry_date,
 			       COALESCE(NULLIF(jl.memo, ''), je.memo) AS memo,
 			       je.source_kind, je.source_public_id, je.has_source_public_id,
 			       jl.debit_cents, jl.credit_cents, NULLIF(jl.cleared_at, '') IS NOT NULL AS cleared
 			FROM ` + CollectionJournalLines + ` jl
 			INNER JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry
+			LEFT JOIN ` + CollectionJournalEntries + ` void_orig
+			       ON void_orig.company = jl.company AND void_orig.voided_at != '' AND void_orig.reversed_by_entry = je.id
 			WHERE je.company = jl.company AND ` + where + `
 			ORDER BY jl.entry_date ASC, je.public_id ASC, jl.line_order ASC, jl.public_id ASC
 		`).Bind(params).WithContext(ctx).All(&rows); err != nil {
@@ -799,6 +839,7 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 		running := opening
 		entries := make([]AccountRegisterEntry, 0, len(rows))
 		sourceIDs := map[string]int64{}
+		settledPairs := map[string]bool{}
 		for _, r := range rows {
 			if isCreditNormal {
 				running += r.Credit - r.Debit
@@ -806,7 +847,7 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 				running += r.Debit - r.Credit
 			}
 			sourcePublic := registerSourcePublicID(txApp, tenant.Company.Id, r.SourceKind, r.EntryRecordID, r.SourcePublicID, r.HasSource, sourceIDs)
-			entries = append(entries, AccountRegisterEntry{
+			row := AccountRegisterEntry{
 				JournalEntryID:      r.EntryPubID,
 				EntryNo:             r.EntryNo,
 				EntryDate:           r.EntryDate,
@@ -817,7 +858,22 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 				CreditCents:         Cents(r.Credit),
 				RunningBalanceCents: Cents(running),
 				Cleared:             r.Cleared,
-			})
+			}
+			if r.VoidOriginal != "" {
+				settled, cached := settledPairs[r.VoidOriginal]
+				if !cached {
+					settled, err = isVoidPairSettledOnAccount(txApp, tenant.Company.Id, acc.Id, r.VoidOriginal, r.VoidReversal, nil)
+					if err != nil {
+						return err
+					}
+					settledPairs[r.VoidOriginal] = settled
+				}
+				row.UnsettledVoid = !settled
+			}
+			if amount, ok := foreignLines[r.LinePubID]; ok {
+				row.AccountAmounts = &amount
+			}
+			entries = append(entries, row)
 		}
 
 		out = AccountRegisterResult{
@@ -829,6 +885,7 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 			LedgerBalanceCents:  Cents(balances.Ledger),
 			ClearedBalanceCents: Cents(balances.Cleared),
 			Entries:             entries,
+			AccountCurrency:     accountCurrency,
 		}
 		return nil
 	})
@@ -836,6 +893,60 @@ func (s *Service) AccountRegister(ctx context.Context, actor *access.Principal, 
 		return AccountRegisterResult{}, txErr
 	}
 	return out, nil
+}
+
+// foreignRegisterAmounts totals every posted line before the visible source and
+// row filters. A line's running balance is always in posting-date, line-ID order.
+func foreignRegisterAmounts(ctx context.Context, app core.App, company, account, currency, home, from, to string) (*AccountRegisterCurrency, map[int64]AccountRegisterLineAmounts, error) {
+	var rows []struct {
+		ID      int64  `db:"id"`
+		Date    string `db:"entry_date"`
+		Amount  int64  `db:"amount"`
+		Missing bool   `db:"missing"`
+		Cleared bool   `db:"cleared"`
+	}
+	if err := app.DB().NewQuery(`
+		SELECT jl.public_id AS id, jl.entry_date,
+		       jl.cleared_at != '' AS cleared,
+		       CASE
+		           WHEN UPPER(TRIM(jl.currency_code)) = {:currency} THEN jl.foreign_debit_cents - jl.foreign_credit_cents
+		           WHEN jl.currency_code = '' AND (` + bankStatementFigureSQL + `) THEN jl.debit_cents - jl.credit_cents
+		           ELSE 0
+		       END AS amount,
+		       CASE
+		           WHEN UPPER(TRIM(jl.currency_code)) = {:currency} THEN 0
+		           WHEN jl.currency_code = '' AND ((` + bankStatementFigureSQL + `) OR je.source_kind = 'currency_revaluation' OR EXISTS (
+		               SELECT 1 FROM ` + CollectionJournalEntries + ` orig
+		               WHERE orig.id = je.reverses_entry AND orig.company = je.company AND orig.source_kind = 'currency_revaluation'
+		           )) THEN 0
+		           ELSE 1
+		       END AS missing
+		FROM ` + CollectionJournalLines + ` jl
+		JOIN ` + CollectionJournalEntries + ` je ON je.id = jl.journal_entry AND je.company = jl.company
+		WHERE jl.company = {:company} AND jl.account = {:account} AND je.is_posted = true
+		ORDER BY jl.entry_date, jl.public_id
+	`).Bind(dbx.Params{"company": company, "account": account, "currency": currency}).WithContext(ctx).All(&rows); err != nil {
+		return nil, nil, err
+	}
+	totals := &AccountRegisterCurrency{Code: currency, HomeCode: home}
+	lines := make(map[int64]AccountRegisterLineAmounts)
+	for _, row := range rows {
+		amount := Cents(row.Amount)
+		totals.LedgerBalanceCents += amount
+		if row.Cleared {
+			totals.ClearedBalanceCents += amount
+		}
+		if row.Date < from {
+			totals.OpeningBalanceCents += amount
+		}
+		if to == "" || row.Date <= to {
+			totals.ClosingBalanceCents += amount
+			if row.Date >= from {
+				lines[row.ID] = AccountRegisterLineAmounts{SignedCents: amount, RunningBalanceCents: totals.LedgerBalanceCents, Missing: row.Missing}
+			}
+		}
+	}
+	return totals, lines, nil
 }
 
 func registerSourcePublicID(txApp core.App, companyID, kind, journalRecordID string, stored int64, hasStored bool, cache map[string]int64) int64 {

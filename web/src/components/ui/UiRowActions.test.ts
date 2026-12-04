@@ -35,3 +35,22 @@ describe('row actions', () => {
     }
   })
 })
+
+it('consumes Escape and closes when focus leaves through a window blur', async () => {
+  const wrapper = mount(UiRowActions, {
+    props: { label: 'Entry actions' },
+    slots: { default: '<button class="ui-menu-item">Post</button>' },
+  })
+  const trigger = wrapper.get('button')
+  const escaped = vi.fn()
+  const parent = document.createElement('div')
+  parent.append(wrapper.element)
+  parent.addEventListener('keydown', escaped)
+  await trigger.trigger('click')
+  await wrapper.get('.ui-menu-item').trigger('keydown', { key: 'Escape' })
+  expect(escaped).not.toHaveBeenCalled()
+  await trigger.trigger('click')
+  await wrapper.get('.ui-menu-item').trigger('focusout', { relatedTarget: null })
+  expect(trigger.attributes('aria-expanded')).toBe('false')
+  wrapper.unmount()
+})

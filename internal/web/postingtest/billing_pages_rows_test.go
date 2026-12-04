@@ -2682,3 +2682,136 @@ func TestBillingPagesConcurrencyRow(t *testing.T) {
 		t.Fatalf("pairing race created %d transfers", len(transfers))
 	}
 }
+
+// A card that owes money reads negative, at home and in another currency.
+func TestWebRegisterCreditCardSigns(t *testing.T) {
+	p := newPagesEnv(t)
+	p.insertAccount(p.company, 7090, "2050", "Card", "liability", "credit_card", "credit", "")
+	_, charge := p.postEntry(t, "2026-05-01", 7003, 7090, 5000, "Charge")
+	p.postEntry(t, "2026-05-03", 7090, 7001, 2000, "Payment")
+	if _, err := p.app.DB().NewQuery("UPDATE journal_lines SET cleared_at = '2026-05-01' WHERE company = {:company} AND public_id = {:line}").
+		Bind(dbx.Params{"company": p.company.Id, "line": charge[7090]}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	read := func(query string) ledger.AccountRegisterResult {
+		t.Helper()
+		_, data := p.do(t, http.MethodGet, p.base+"/accounts/7090/register"+query, "", p.ownerTok, http.StatusOK)
+		return decodeJSON[ledger.AccountRegisterResult](t, data)
+	}
+	home := read("?from=2026-05-02")
+	if home.OpeningBalanceCents != -5000 || home.ClosingBalanceCents != -3000 || home.LedgerBalanceCents != -3000 ||
+		home.ClearedBalanceCents != -5000 || len(home.Entries) != 1 || home.Entries[0].RunningBalanceCents != -3000 {
+		t.Fatalf("card register = %+v", home)
+	}
+	for _, query := range []string{
+		"UPDATE accounts SET currency_code = 'EUR' WHERE company = {:company} AND public_id = 7090",
+		"UPDATE journal_lines SET currency_code = 'EUR', foreign_credit_cents = 4000 WHERE company = {:company} AND public_id = {:line}",
+	} {
+		if _, err := p.app.DB().NewQuery(query).Bind(dbx.Params{"company": p.company.Id, "line": charge[7090]}).Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	foreign := read("")
+	if c := foreign.AccountCurrency; c == nil || c.LedgerBalanceCents != -4000 || c.ClearedBalanceCents != -4000 || foreign.LedgerBalanceCents != -3000 {
+		t.Fatalf("foreign card register = %+v", foreign.AccountCurrency)
+	}
+}
+
+func TestWebRegisterForeignAmountsAndUnsettledVoids(t *testing.T) {
+	p := newPagesEnv(t)
+	_, first := p.postEntry(t, "2026-05-01", 7001, 7008, 10000, "Foreign deposit")
+	_, second := p.postEntry(t, "2026-05-02", 7003, 7001, 2000, "Legacy statement withdrawal")
+	void, third := p.postEntry(t, "2026-05-03", 7003, 7001, 1800, "Voided")
+	reversal, fourth := p.postEntry(t, "2026-05-04", 7001, 7003, 1800, "Reversed")
+	_, last := p.postEntry(t, "2026-05-05", 7001, 7008, 3500, "Foreign deposit two")
+	params := dbx.Params{
+		"company": p.company.Id, "first": first[7001], "second": second[7001],
+		"third": third[7001], "fourth": fourth[7001], "last": last[7001],
+		"void": void, "reversal": reversal,
+	}
+	for _, query := range []string{
+		"UPDATE accounts SET currency_code = 'EUR' WHERE company = {:company} AND public_id = 7001",
+		"UPDATE journal_lines SET currency_code = 'EUR', foreign_debit_cents = 8000, cleared_at = '2026-05-01' WHERE company = {:company} AND public_id = {:first}",
+		"UPDATE journal_lines SET currency_code = 'EUR', foreign_debit_cents = 2200 WHERE company = {:company} AND public_id = {:last}",
+		"UPDATE journal_entries SET source_kind = 'bank_statement_import' WHERE company = {:company} AND id = (SELECT journal_entry FROM journal_lines WHERE company = {:company} AND public_id = {:second})",
+		"UPDATE journal_entries SET voided_at = '2026-05-04', reversed_by_entry = (SELECT id FROM journal_entries WHERE company = {:company} AND public_id = {:reversal}) WHERE company = {:company} AND public_id = {:void}",
+	} {
+		if _, err := p.app.DB().NewQuery(query).Bind(params).Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, banking := p.createStaffMember(p.company, "Banking Only", "reg-foreign@example.test", auth.RoleCustom, []string{string(auth.SectionBanking)})
+	read := func(query string) ledger.AccountRegisterResult {
+		t.Helper()
+		_, data := p.do(t, http.MethodGet, p.base+"/accounts/7001/register"+query, "", banking, http.StatusOK)
+		return decodeJSON[ledger.AccountRegisterResult](t, data)
+	}
+	register := read("?from=2026-05-02&to=2026-05-04")
+	if currency := register.AccountCurrency; currency == nil || currency.Code != "EUR" || currency.HomeCode == "EUR" ||
+		currency.OpeningBalanceCents != 8000 || currency.ClosingBalanceCents != 6000 ||
+		currency.LedgerBalanceCents != 8200 || currency.ClearedBalanceCents != 8000 || register.LedgerBalanceCents != 11500 {
+		t.Fatalf("currency = %+v, home balance = %d", currency, register.LedgerBalanceCents)
+	}
+	if len(register.Entries) != 3 {
+		t.Fatalf("expected three register lines, got %+v", register.Entries)
+	}
+	for i, want := range []struct {
+		signed  ledger.Cents
+		missing bool
+		void    bool
+	}{{-2000, false, false}, {0, true, true}, {0, true, true}} {
+		row := register.Entries[i]
+		if amount := row.AccountAmounts; amount == nil || amount.SignedCents != want.signed || amount.Missing != want.missing ||
+			amount.RunningBalanceCents != 6000 || row.UnsettledVoid != want.void {
+			t.Fatalf("row %d = %+v, amount %+v", i, row, amount)
+		}
+	}
+	filtered := read("?from=2026-05-02&source=manual")
+	if len(filtered.Entries) != 3 || filtered.Entries[2].AccountAmounts.RunningBalanceCents != 8200 {
+		t.Fatalf("source filter changed running balance: %+v", filtered)
+	}
+	if _, err := p.app.DB().NewQuery("UPDATE journal_lines SET cleared_at = '2026-05-05' WHERE company = {:company} AND public_id = {:fourth}").Bind(params).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	settled := read("?from=2026-05-03&to=2026-05-04")
+	if len(settled.Entries) != 2 || settled.Entries[0].UnsettledVoid || settled.Entries[1].UnsettledVoid || !settled.Entries[1].Cleared {
+		t.Fatalf("settled pair = %+v", settled.Entries)
+	}
+	p.do(t, http.MethodGet, p.base+"/accounts/7008/register", "", banking, http.StatusNotFound)
+
+	// A memo in some other currency moves nothing and is flagged, a revaluation
+	// and its reversal move nothing by design, and a draft is not there at all.
+	setCurrency := func(code string) {
+		t.Helper()
+		if _, err := p.app.DB().NewQuery("UPDATE accounts SET currency_code = {:code} WHERE company = {:company} AND public_id = 7001").
+			Bind(dbx.Params{"code": code, "company": p.company.Id}).Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setCurrency("")
+	_, other := p.postEntry(t, "2026-05-06", 7001, 7008, 900, "Other currency")
+	reval, _ := p.postEntry(t, "2026-05-07", 7001, 7008, 100, "Revaluation")
+	back, _ := p.postEntry(t, "2026-05-08", 7008, 7001, 100, "Revaluation reversed")
+	draft, draftLines := p.postEntry(t, "2026-05-09", 7001, 7008, 700, "Draft")
+	setCurrency("EUR")
+	for _, query := range []string{
+		"UPDATE journal_lines SET currency_code = 'GBP', foreign_debit_cents = 600 WHERE company = {:company} AND public_id = {:other}",
+		"UPDATE journal_entries SET source_kind = 'currency_revaluation' WHERE company = {:company} AND public_id = {:reval}",
+		"UPDATE journal_entries SET reverses_entry = (SELECT id FROM journal_entries WHERE company = {:company} AND public_id = {:reval}) WHERE company = {:company} AND public_id = {:back}",
+		"UPDATE journal_lines SET currency_code = 'EUR', foreign_debit_cents = 650 WHERE company = {:company} AND public_id = {:draftLine}",
+		"UPDATE journal_entries SET is_posted = false WHERE company = {:company} AND public_id = {:draft}",
+	} {
+		if _, err := p.app.DB().NewQuery(query).Bind(dbx.Params{"company": p.company.Id, "other": other[7001], "reval": reval, "back": back, "draft": draft, "draftLine": draftLines[7001]}).Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	late := read("?from=2026-05-06")
+	if len(late.Entries) != 3 || late.AccountCurrency.LedgerBalanceCents != 8200 {
+		t.Fatalf("late register = %+v, %+v", late.AccountCurrency, late.Entries)
+	}
+	for i, missing := range []bool{true, false, false} {
+		if amount := late.Entries[i].AccountAmounts; amount.SignedCents != 0 || amount.Missing != missing {
+			t.Errorf("late row %d = %+v, want missing %v", i, amount, missing)
+		}
+	}
+}

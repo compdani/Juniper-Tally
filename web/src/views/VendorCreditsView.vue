@@ -494,7 +494,8 @@ onMounted(() => {
             class="mt-1"
             @update:model-value="selectVendor"
             :placeholder="t('purchaseOrdersVendorPlaceholder')"
-            :options="vendorChoices.map((option) => ({ id: option.id, label: option.display_name }))"
+            clearable
+            :options="vendorChoices.map((option) => ({ value: option.id, label: option.display_name }))"
             allow-create
             @create="formNewVendor = $event"
           />
@@ -575,7 +576,8 @@ onMounted(() => {
                       @update:model-value="applyItem(line)"
                       :aria-label="t('purchaseOrdersItem')"
                       :placeholder="t('purchaseOrdersItemPlaceholder')"
-                      :options="items.map((option) => ({ id: option.id, label: option.name }))"
+                      clearable
+                      :options="items.map((option) => ({ value: option.id, label: option.name }))"
                     />
                 </td>
                 <td class="block xl:table-cell">
@@ -597,7 +599,8 @@ onMounted(() => {
                       :aria-label="t('documentLineAccount')"
                       @update:model-value="selectLineAccount(line)"
                       :placeholder="t('documentLineAccountPlaceholder')"
-                      :options="selectableAccounts.map((option) => ({ id: option.id, label: `${option.code} · ${option.name}` }))"
+                      clearable
+                      :options="selectableAccounts.map((option) => ({ value: option.id, label: `${option.code} · ${option.name}` }))"
                     />
                 </td>
                 <td class="block xl:table-cell">
@@ -634,14 +637,16 @@ onMounted(() => {
                         data-testid="vendor-credit-line-tax"
                         :aria-label="t('documentLineTax')"
                         :placeholder="t('documentLineTaxPlaceholder')"
-                        :options="taxCodes.map((option) => ({ id: option.id, label: option.code || option.name }))"
+                        clearable
+                        :options="taxCodes.map((option) => ({ value: option.id, label: option.code || option.name }))"
                       />
                     <UiTaxCombo
                         v-model="line.secondary_tax_code_id"
                         data-testid="vendor-credit-line-secondary-tax"
                         :aria-label="t('documentLineSecondTax')"
                         :placeholder="t('documentLineSecondTax')"
-                        :options="taxCodes.map((option) => ({ id: option.id, label: option.code || option.name }))"
+                        clearable
+                        :options="taxCodes.map((option) => ({ value: option.id, label: option.code || option.name }))"
                       />
                   </div>
                 </td>

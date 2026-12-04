@@ -2,6 +2,7 @@ export interface UiComboOption<Value> {
   value: Value
   label: string
   search?: string
+  sublabel?: string
   disabled?: boolean
 }
 

@@ -450,7 +450,8 @@ onMounted(() => {
             <UiAccountCombo
               id="bank-rule-account"
               :model-value="form.accountId"
-              :options="categoryOptions.map(account => ({ id: account.id, label: accountLabel(account) }))"
+              clearable
+              :options="categoryOptions.map(account => ({ value: account.id, label: accountLabel(account) }))"
               :placeholder="t('bankRulesAccountPlaceholder')"
               class="mt-1"
               data-testid="bank-rule-account"
@@ -466,7 +467,8 @@ onMounted(() => {
             <UiContactCombo
               id="bank-rule-contact"
               :model-value="form.contactId"
-              :options="contactOptions.map(contact => ({ id: contact.id, label: contact.display_name }))"
+              clearable
+              :options="contactOptions.map(contact => ({ value: contact.id, label: contact.display_name }))"
               :placeholder="t('bankRulesContactNone')"
               class="mt-1"
               data-testid="bank-rule-contact"

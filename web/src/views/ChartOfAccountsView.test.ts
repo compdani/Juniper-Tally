@@ -9,6 +9,7 @@ import {
   type AccountSummary,
   type AccountingApi,
 } from '@/accounting/api'
+import UiDropdown from '@/components/ui/UiDropdown.vue'
 import { en } from '@/i18n/en'
 import type { QuickBooksApi, QuickBooksChartResult } from '@/quickbooks/api'
 import ChartOfAccountsView from './ChartOfAccountsView.vue'
@@ -240,6 +241,57 @@ describe('ChartOfAccountsView', () => {
     expect(rows[2].text()).toContain('System')
     expect(rows[2].text()).toContain('Inactive')
     expect(wrapper.text()).toContain('Active')
+  })
+
+  it('toggles optional columns, remembers the choices, and totals visible descendants', async () => {
+    const fake = makeFake([
+      account(1, '1000', 'Cash', { balance_cents: 5000, description: 'Cash on hand' }),
+      account(2, '1010', 'Drawer', { parent_id: 1, balance_cents: 2200 }),
+      account(3, '1020', 'Coins', { parent_id: 2, balance_cents: 300 }),
+      account(4, '1200', 'Other assets', { balance_cents: 9500 }),
+    ])
+    const { wrapper } = await mountView(fake.api, fake.quickBooks)
+    const key = 'lineledger.account-columns::acme'
+    const trigger = wrapper.get('[data-testid="accounts-columns-button"]')
+    const table = wrapper.get('[data-testid="accounts-table"]')
+    const rollup = '[data-testid="account-rollup-balance"]'
+    try {
+      expect(wrapper.get('[data-testid="account-row-1"]').get(rollup).text()).toBe('75.00 incl. sub-accounts')
+      expect(wrapper.get('[data-testid="account-row-2"]').get(rollup).text()).toBe('25.00 incl. sub-accounts')
+      expect(table.text()).not.toContain('Cash on hand')
+      await trigger.trigger('click')
+      await wrapper.get('[data-testid="accounts-column-description"]').setValue(true)
+      await wrapper.get('[data-testid="accounts-column-id"]').setValue(true)
+      await wrapper.get('[data-testid="accounts-column-balance"]').setValue(false)
+      expect(trigger.attributes('aria-expanded')).toBe('true')
+      expect(table.text()).toContain('Cash on hand')
+      expect(table.get('thead').text()).toContain('Account ID (API)')
+      expect(table.find(rollup).exists()).toBe(false)
+      await wrapper.get('[data-testid="accounts-column-id"]').trigger('keydown', { key: 'Escape' })
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+      const menu = wrapper.findAllComponents(UiDropdown).find((dropdown) => dropdown.find('[data-testid="accounts-columns-button"]').exists())!
+      menu.vm.$emit('toggle')
+      await flushPromises()
+      expect(trigger.attributes('aria-expanded')).toBe('true')
+      menu.vm.$emit('close')
+      await flushPromises()
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+      const { wrapper: reopened } = await mountView(fake.api, fake.quickBooks)
+      try {
+        expect(reopened.get('[data-testid="accounts-table"]').text()).toContain('Cash on hand')
+        expect(reopened.find(rollup).exists()).toBe(false)
+      } finally {
+        reopened.unmount()
+      }
+      await trigger.trigger('click')
+      await wrapper.get('[data-testid="accounts-column-balance"]').setValue(true)
+      await wrapper.get('[data-testid="accounts-search"]').setValue('Cash')
+      expect(table.find(rollup).exists()).toBe(false)
+      expect(wrapper.get('[data-testid="account-row-3"]').attributes('data-depth')).toBe('0')
+    } finally {
+      localStorage.removeItem(key)
+      wrapper.unmount()
+    }
   })
 
   it('creates an account with the exact payload and refreshes the table', async () => {

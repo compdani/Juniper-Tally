@@ -2,22 +2,22 @@
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import { defineComponent, ref } from 'vue'
-import UiCombo from './UiOptionCombo.vue'
+import UiCombo from './UiCombo.vue'
 import UiModal from './UiModal.vue'
 import UiRowActions from './UiActionMenu.vue'
 
 const options = [
-  { id: 11, label: 'Pine Mill', sublabel: 'PN-11' },
-  { id: 12, label: 'Pine Workshop', sublabel: 'PW-12' },
-  { id: 13, label: 'Pine North', sublabel: 'PN-13' },
-  { id: 21, label: 'Alder Works', sublabel: 'AW-21' },
+  { value: 11, label: 'Pine Mill', sublabel: 'PN-11' },
+  { value: 12, label: 'Pine Workshop', sublabel: 'PW-12' },
+  { value: 13, label: 'Pine North', sublabel: 'PN-13' },
+  { value: 21, label: 'Alder Works', sublabel: 'AW-21' },
 ]
 
 it('filters by label and secondary text, selects with the keyboard, and restores focus after clearing', async () => {
   const wrapper = mount(defineComponent({
     components: { UiCombo },
     setup() { return { chosen: ref<number | null>(null), options } },
-    template: '<UiCombo v-model="chosen" :options="options" placeholder="Select an item" />',
+    template: '<UiCombo v-model="chosen" :options="options" clearable placeholder="Select an item" />',
   }), { attachTo: document.body })
   try {
     const input = wrapper.get<HTMLInputElement>('input[role="combobox"]')
@@ -25,7 +25,7 @@ it('filters by label and secondary text, selects with the keyboard, and restores
     await input.setValue('pine')
     expect(wrapper.findAll('[role="option"]').map(x => x.text())).toEqual(['Pine Mill PN-11', 'Pine Workshop PW-12', 'Pine North PN-13'])
     await input.trigger('keydown', { key: 'ArrowDown' })
-    expect(wrapper.get('[aria-selected="true"]').attributes('data-option-id')).toBe('12')
+    expect(wrapper.get('#' + input.attributes('aria-activedescendant')).attributes('data-option-id')).toBe('12')
     await input.trigger('keydown', { key: 'Enter' })
     expect(input.element.value).toBe('Pine Workshop')
     expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
@@ -43,7 +43,7 @@ it('filters by label and secondary text, selects with the keyboard, and restores
 
 it('creates a typed choice only when enabled and received as a new label', async () => {
   const wrapper = mount(UiCombo, {
-    props: { modelValue: 11, options, placeholder: 'Search', allowCreate: true },
+    props: { modelValue: 11, options, clearable: true, placeholder: 'Search', allowCreate: true },
   })
   const input = wrapper.get('input')
   await input.setValue('Pine Mill')

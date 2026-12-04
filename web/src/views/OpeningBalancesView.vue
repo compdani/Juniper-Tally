@@ -311,44 +311,55 @@ function removeItem(item: Item) {
           <button v-if="!workspace.finalized" type="submit" :disabled="busy">Save date</button>
           <button type="button" :disabled="busy" @click="changeFinalized(!workspace.finalized)">{{ workspace.finalized ? 'Reopen' : 'Finalize and lock' }}</button>
         </form>
-        <div class="grid gap-3 sm:grid-cols-3">
-          <div class="rounded-md border p-3">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <section class="ui-card space-y-3 p-4">
             <h2 class="font-semibold">Draft trial balance</h2>
-            <p>Targets debit {{ formatCents(total('debit_cents')) }}</p>
-            <p>Targets credit {{ formatCents(total('credit_cents')) }}</p>
-            <p>Imbalance {{ formatCents(total('debit_cents') - total('credit_cents')) }}</p>
-          </div>
-          <div class="rounded-md border p-3">
+            <dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+              <dt>Target debits</dt><dd class="text-right font-mono">{{ formatCents(total('debit_cents')) }}</dd>
+              <dt>Target credits</dt><dd class="text-right font-mono">{{ formatCents(total('credit_cents')) }}</dd>
+              <dt>Imbalance</dt><dd class="text-right font-mono">{{ formatCents(total('debit_cents') - total('credit_cents')) }}</dd>
+            </dl>
+            <RouterLink :to="companyPath + '/trial-balance'" class="ui-button ui-button-outline ui-button-sm">View draft trial balance</RouterLink>
+          </section>
+          <section class="ui-card space-y-3 p-4">
             <h2 class="font-semibold">Unexplained balance</h2>
-            <p>{{ formatCents(equity ? equity.actual_cents - equity.debit_cents + equity.credit_cents : 0) }}</p>
-          </div>
-          <div class="rounded-md border p-3">
-            <h2 class="font-semibold">Receivables</h2>
-            <p>Target {{ formatCents(controlValue('accounts_receivable', false)) }}</p>
-            <p>Opening detail {{ formatCents(workspace.receivables_detail_cents) }}</p>
-            <p>Posted {{ formatCents(controlValue('accounts_receivable', true)) }}</p>
-          </div>
-          <div class="rounded-md border p-3">
-            <h2 class="font-semibold">Payables</h2>
-            <p>Target {{ formatCents(-controlValue('accounts_payable', false)) }}</p>
-            <p>Opening detail {{ formatCents(workspace.payables_detail_cents) }}</p>
-            <p>Posted {{ formatCents(-controlValue('accounts_payable', true)) }}</p>
-          </div>
-          <div class="rounded-md border p-3">
-            <h2 class="font-semibold">Opening Balance Equity</h2>
-            <p>Posted {{ formatCents(equity?.actual_cents ?? 0) }}</p>
-            <p>Residual {{ formatCents(equity ? equity.actual_cents - equity.debit_cents + equity.credit_cents : 0) }}</p>
-          </div>
+            <p class="font-mono text-lg">{{ formatCents(equity ? equity.actual_cents - equity.debit_cents + equity.credit_cents : 0) }}</p>
+            <p class="text-sm text-muted-foreground">Opening Balance Equity posted: {{ formatCents(equity?.actual_cents ?? 0) }}</p>
+          </section>
+          <section
+            v-for="item in ([
+              { path: 'receivables', label: 'Customers owe you (AR)', subtype: 'accounts_receivable', sign: 1, detail: workspace.receivables_detail_cents },
+              { path: 'payables', label: 'You owe vendors (AP)', subtype: 'accounts_payable', sign: -1, detail: workspace.payables_detail_cents },
+            ] as const)"
+            :key="item.path"
+            class="ui-card space-y-3 p-4"
+          >
+            <h2 class="font-semibold">{{ item.label }}</h2>
+            <dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+              <dt>Draft target</dt><dd class="text-right font-mono">{{ formatCents(item.sign * controlValue(item.subtype, false)) }}</dd>
+              <dt>Entered per contact</dt><dd class="text-right font-mono">{{ formatCents(item.detail) }}</dd>
+              <dt>Posted</dt><dd class="text-right font-mono">{{ formatCents(item.sign * controlValue(item.subtype, true)) }}</dd>
+              <dt>Still to explain</dt><dd class="text-right font-mono">{{ formatCents(Math.abs(controlValue(item.subtype, false) - controlValue(item.subtype, true))) }}</dd>
+            </dl>
+            <RouterLink :to="companyPath + '/' + item.path" :aria-label="`Enter ${item.path} balances`" class="ui-button ui-button-outline ui-button-sm">Enter balances</RouterLink>
+          </section>
         </div>
-        <div v-if="bankStatus.length" class="ui-card min-w-0 overflow-x-auto">
+        <section v-if="bankStatus.length" class="ui-card min-w-0 p-4">
+          <h2 class="font-semibold">Bank accounts</h2>
+          <p class="my-2 text-sm text-muted-foreground">Use the first reconciliation balance below as the beginning balance on each account’s first reconciliation.</p>
+          <div class="overflow-x-auto">
           <table class="ui-table">
-            <thead class="bg-muted"><tr><th>Account</th><th>Book target</th><th>Outstanding checks</th><th>Deposits in transit</th><th>Statement-side balance</th></tr></thead>
+            <thead class="bg-muted"><tr><th>Account</th><th class="text-right">Book balance (target)</th><th class="text-right">Outstanding checks</th><th class="text-right">Deposits in transit</th><th class="text-right">First reconciliation balance</th></tr></thead>
             <tbody><tr v-for="bank in bankStatus" :key="bank.id">
-              <td>{{ bank.name }}</td><td>{{ formatCents(bank.debit_cents - bank.credit_cents) }}</td><td>{{ formatCents(bank.cheques_cents) }}</td>
-              <td>{{ formatCents(bank.deposits_cents) }}</td><td>{{ formatCents(bank.debit_cents - bank.credit_cents + bank.cheques_cents - bank.deposits_cents) }}</td>
+              <td>{{ bank.name }}</td>
+              <td class="text-right font-mono whitespace-nowrap">{{ formatCents(bank.debit_cents - bank.credit_cents) }}</td>
+              <td class="text-right font-mono whitespace-nowrap">{{ formatCents(bank.cheques_cents) }}</td>
+              <td class="text-right font-mono whitespace-nowrap">{{ formatCents(bank.deposits_cents) }}</td>
+              <td class="text-right font-mono whitespace-nowrap">{{ formatCents(bank.debit_cents - bank.credit_cents + bank.cheques_cents - bank.deposits_cents) }}</td>
             </tr></tbody>
           </table>
-        </div>
+          </div>
+        </section>
         <div class="grid gap-3 sm:grid-cols-3">
           <RouterLink :to="`/${slug}/inventory`" class="text-primary underline">Stock on hand</RouterLink>
           <RouterLink :to="`/${slug}/accounting/assets`" class="text-primary underline">Fixed assets</RouterLink>

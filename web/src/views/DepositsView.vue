@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiAccountCombo from '@/components/ui/UiAccountCombo'
 import { formAccountOptions, type FormAccountOption, formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -646,11 +647,11 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
         <RouterLink v-if="!isForm && !isShow" :to="{ name: 'banking', params: { company: slug } }" class="text-sm text-primary hover:underline">
           {{ t('bankingLink') }}
         </RouterLink>
+        <RouterLink v-else :to="{ name: 'deposits', params: { company: slug } }" class="text-sm text-muted-foreground hover:underline">← Deposits</RouterLink>
         <h1 class="text-2xl leading-tight font-semibold tracking-tight">
           {{ isCreate ? t('depositsCreateHeading') : isEdit ? t('depositsEditHeading') : isShow ? (current ? 'Deposit ' + current.deposit_no : t('depositsTitle')) : t('depositsTitle') }}
         </h1>
         <p v-if="!isForm && !isShow" class="text-sm text-muted-foreground">{{ t('depositsIntro') }}</p>
-        <p v-else-if="isShow && current" class="text-sm text-muted-foreground">{{ current.deposit_date }} · {{ current.bank_account_name }}</p>
       </div>
       <RouterLink
         v-if="!isForm && !isShow"
@@ -683,7 +684,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           class="ui-card block p-4 hover:bg-muted"
         >
           <div class="flex items-start justify-between gap-3">
-            <span class="font-mono font-semibold">{{ deposit.deposit_no }}</span>
+            <span class="min-w-0 truncate font-mono font-semibold" :title="deposit.deposit_no">{{ deposit.deposit_no }}</span>
             <UiBadge :tone="statusTone(deposit.status)">{{ statusLabel(deposit.status) }}</UiBadge>
           </div>
           <p class="mt-1 text-sm wrap-anywhere">{{ deposit.memo }}</p>
@@ -708,7 +709,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
             <tr v-for="deposit in deposits" :key="deposit.id" :data-testid="`deposit-row-${deposit.id}`">
               <td class="px-4 py-2 whitespace-nowrap">{{ deposit.deposit_date }}</td>
               <td class="px-4 py-2 font-mono wrap-anywhere">
-                <RouterLink :to="{ name: 'deposits-show', params: { company: slug, id: deposit.id } }" class="underline">{{ deposit.deposit_no }}</RouterLink>
+                <RouterLink :to="{ name: 'deposits-show', params: { company: slug, id: deposit.id } }" class="inline-block max-w-40 truncate align-bottom underline" :title="deposit.deposit_no">{{ deposit.deposit_no }}</RouterLink>
               </td>
               <td class="px-4 py-2 text-muted-foreground wrap-anywhere">{{ deposit.bank_account_name }}</td>
               <td class="px-4 py-2 wrap-anywhere">{{ deposit.memo || '—' }}</td>
@@ -810,15 +811,19 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
               <button type="button" class="ui-button ui-button-outline ui-button-sm" data-testid="deposit-add-line" @click="addManualLine">{{ t('depositsAddLine') }}</button>
             </div>
             <div v-for="(line, index) in formManualLines" :key="line.key" class="ui-card p-3">
-              <div class="grid gap-3 sm:grid-cols-6">
-                <label class="block text-xs sm:col-span-2">
+              <div class="grid gap-3 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1.6fr)_6rem_9rem]">
+                <label class="block text-xs min-w-0">
                   <span>{{ t('depositsLineAccount') }}</span>
-                  <select v-model="line.account_id" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-account' : undefined">
-                    <option :value="null">{{ t('depositsLineAccountPlaceholder') }}</option>
-                    <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
-                  </select>
+                  <UiAccountCombo
+                    v-model="line.account_id"
+                    :options="selectableAccounts.map((account) => ({ value: account.id, label: `${account.code} — ${account.name}` }))"
+                    :placeholder="t('depositsLineAccountPlaceholder')"
+                    :aria-label="t('depositsLineAccountPlaceholder')"
+                    :data-testid="index === 0 ? 'deposit-line-account' : undefined"
+                    clearable
+                  />
                 </label>
-                <label class="block text-xs sm:col-span-2">
+                <label class="block text-xs min-w-0">
                   <span>{{ t('depositsLineDescription') }}</span>
                   <input v-model="line.description" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-description' : undefined">
                 </label>
@@ -847,7 +852,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                     <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
                 </label>
-                <div class="flex items-end justify-end text-xs sm:col-span-1">
+                <div class="flex items-end justify-end text-xs sm:col-start-4">
                   <button type="button" class="ui-button ui-button-outline ui-button-sm" @click="removeManualLine(index)">{{ t('depositsRemoveLine') }}</button>
                 </div>
               </div>
@@ -874,21 +879,23 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
     </section>
 
     <section v-else-if="current" class="mt-5" data-testid="deposit-show">
-      <div class="flex flex-wrap items-center gap-2">
-        <UiBadge :tone="statusTone(current.status)" data-testid="deposit-show-status">{{ statusLabel(current.status) }}</UiBadge>
-        <RouterLink v-if="current.status !== 'voided'" :to="{ name: 'deposits-edit', params: { company: slug, id: current.id } }" class="ui-button ui-button-outline" data-testid="deposit-edit">{{ t('depositsEdit') }}</RouterLink>
-        <RouterLink :to="{ name: 'deposits-create', params: { company: slug }, query: { from: current.id } }" class="ui-button ui-button-outline" data-testid="deposit-duplicate">Duplicate</RouterLink>
-        <button v-if="current.status === 'draft'" type="button" class="ui-button ui-button-primary" data-testid="deposit-post" @click="runAction('post')">{{ t('depositsPost') }}</button>
-        <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="deposit-void" @click="runAction('void')">{{ t('depositsVoid') }}</button>
-        <button v-if="current.status === 'draft'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="deposit-delete" @click="runAction('delete')">{{ t('depositsDelete') }}</button>
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-sm text-muted-foreground">{{ current.deposit_date }} · {{ current.bank_account_name }}</p>
+          <div class="mt-2 flex items-center gap-2">
+            <UiBadge :tone="statusTone(current.status)" data-testid="deposit-show-status">{{ statusLabel(current.status) }}</UiBadge>
+            <span v-if="current.journal_entry_id" class="text-sm text-muted-foreground">{{ t('depositsJournalEntry') }} #{{ current.journal_entry_id }}</span>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <RouterLink v-if="current.status !== 'voided'" :to="{ name: 'deposits-edit', params: { company: slug, id: current.id } }" class="ui-button ui-button-outline" data-testid="deposit-edit">{{ t('depositsEdit') }}</RouterLink>
+          <button v-if="current.status === 'draft'" type="button" class="ui-button ui-button-primary" data-testid="deposit-post" @click="runAction('post')">{{ t('depositsPost') }}</button>
+          <RouterLink :to="{ name: 'deposits-create', params: { company: slug }, query: { from: current.id } }" class="ui-button ui-button-outline" data-testid="deposit-duplicate">Duplicate</RouterLink>
+          <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="deposit-void" @click="runAction('void')">{{ t('depositsVoid') }}</button>
+          <button v-if="current.status === 'draft'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" data-testid="deposit-delete" @click="runAction('delete')">{{ t('depositsDelete') }}</button>
+        </div>
       </div>
-
-      <div class="mt-4 grid gap-4 sm:grid-cols-3">
-        <p class="text-sm"><span class="text-muted-foreground">{{ t('depositsDate') }}:</span> {{ current.deposit_date }}</p>
-        <p class="text-sm"><span class="text-muted-foreground">{{ t('depositsBankAccount') }}:</span> {{ current.bank_account_name }}</p>
-        <p class="text-sm"><span class="text-muted-foreground">{{ t('depositsMemo') }}:</span> {{ current.memo || '—' }}</p>
-        <p v-if="current.journal_entry_id" class="text-sm"><span class="text-muted-foreground">{{ t('depositsJournalEntry') }}:</span> #{{ current.journal_entry_id }}</p>
-      </div>
+      <p v-if="current.memo" class="mt-3 text-sm text-muted-foreground">{{ current.memo }}</p>
 
       <div class="ui-card mt-4 overflow-x-auto min-w-0">
         <table class="ui-table">

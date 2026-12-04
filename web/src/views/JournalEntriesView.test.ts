@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { chooseCombo } from '@/components/ui/comboTestUtils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import {
   AccountingApiError,
@@ -235,12 +236,12 @@ function makeFake() {
   return { api, references: references as unknown as Pick<ReferenceListsApi, 'get'> }
 }
 
-async function mountView(api: AccountingApi, references?: ReturnType<typeof makeFake>['references']) {
+async function mountView(api: AccountingApi, references?: ReturnType<typeof makeFake>['references'], createTemplate?: import('@/journalTemplates/api').JournalTemplatesApi['create']) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       {
-        path: '/:company/accounting/journal-entries',
+        path: '/:company/accounting/journal-entries/:entry?',
         name: 'accounting-journals',
         component: JournalEntriesView,
       },
@@ -253,7 +254,7 @@ async function mountView(api: AccountingApi, references?: ReturnType<typeof make
 
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(JournalEntriesView, {
-    props: { api, references: references ?? { get: async (_slug, kind) => ({ kind, items: [] }) }, loadContacts: async () => [], templates: { list: async () => ({ items: [] }) } },
+    props: { api, references: references ?? { get: async (_slug, kind) => ({ kind, items: [] }) }, loadContacts: async () => [], templates: { list: async () => ({ items: [] }), create: createTemplate } },
     global: { plugins: [router, i18n] },
   })
   await flushPromises()
@@ -276,9 +277,9 @@ async function fillBalancedLines(wrapper: Awaited<ReturnType<typeof mountView>>[
   const selects = wrapper.findAll('[data-testid="journal-line-account"]')
   const debits = wrapper.findAll('[data-testid="journal-line-debit"]')
   const credits = wrapper.findAll('[data-testid="journal-line-credit"]')
-  await selects[0].setValue('1')
+  await chooseCombo(selects[0]!, 1)
   await debits[0].setValue('100.00')
-  await selects[1].setValue('2')
+  await chooseCombo(selects[1]!, 2)
   await credits[1].setValue('100.00')
 }
 
@@ -335,9 +336,10 @@ describe('JournalEntriesView', () => {
     await wrapper.get('[data-testid="new-journal"]').trigger('click')
     await wrapper.get('#journal-date').setValue('2026-02-10')
     await fillBalancedLines(wrapper)
-    await wrapper.findAll('[data-testid="journal-line-account"]')[0].setValue('3')
+    await chooseCombo(wrapper.findAll('[data-testid="journal-line-account"]')[0]!, 3)
+    await wrapper.get('[data-testid="journal-line-contact"]').setValue('Fresh Customer')
     await wrapper.get('[data-testid="journal-line-new-contact-start"]').trigger('click')
-    await wrapper.findAll('[data-testid="journal-line-new-contact"]')[0].setValue('Fresh Customer')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="journal-line-new-contact"]').element.value).toBe('Fresh Customer')
     await flushPromises()
 
     await wrapper.get('[data-testid="journal-editor"]').trigger('submit')
@@ -351,6 +353,45 @@ describe('JournalEntriesView', () => {
     }))
   })
 
+  it('captures the selected accounts as a template through the naming dialog', async () => {
+    const fake = makeFake()
+    const createTemplate = vi.fn(async () => ({ id: 52, record_id: 'template-52', name: 'Month end', is_active: true, line_count: 2, updated: '', lines: [] }))
+    const { wrapper } = await mountView(fake.api, fake.references, createTemplate)
+    await wrapper.get('[data-testid="new-journal"]').trigger('click')
+    await fillBalancedLines(wrapper)
+    const opener = wrapper.get('[data-testid="open-journal-save-template"]')
+    await opener.trigger('click')
+    const dialog = wrapper.get<HTMLDialogElement>('dialog[aria-label="Save as template"]')
+    expect(dialog.element.open).toBe(true)
+    await dialog.trigger('cancel')
+    expect(dialog.element.open).toBe(false)
+    expect(createTemplate).not.toHaveBeenCalled()
+    await opener.trigger('click')
+    await dialog.get('[data-testid="journal-template-name"]').setValue('Month end')
+    await dialog.get('form').trigger('submit')
+    await flushPromises()
+    expect(createTemplate).toHaveBeenCalledWith('acme', {
+      name: 'Month end', is_active: true,
+      lines: [
+        { account_id: 1, debit: '100.00', credit: '', memo: '' },
+        { account_id: 2, debit: '', credit: '100.00', memo: '' },
+      ],
+    })
+    expect(dialog.element.open).toBe(false)
+  })
+
+  it('uses the detail URL and restores the list from its back link', async () => {
+    const fake = makeFake()
+    const { wrapper, router } = await mountView(fake.api, fake.references)
+    await openEntry(wrapper, 10)
+    expect(router.currentRoute.value.path).toBe('/acme/accounting/journal-entries/10')
+    expect(wrapper.find('[data-testid="journal-list"]').exists()).toBe(false)
+    await wrapper.get('a[href="/acme/accounting/journal-entries"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="journal-list"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="journal-detail"]').exists()).toBe(false)
+  })
+
   it('uses the journal account default regardless of tax side and preserves chosen tax', async () => {
     const fake = makeFake()
     vi.mocked(fake.api.listAllAccounts).mockResolvedValueOnce([
@@ -361,17 +402,17 @@ describe('JournalEntriesView', () => {
 
     await wrapper.get('[data-testid="new-journal"]').trigger('click')
     const selects = wrapper.findAll('[data-testid="journal-line-account"]')
-    await selects[0].setValue('1')
+    await chooseCombo(selects[0]!, 1)
     await flushPromises()
     expect((wrapper.findAll('[data-testid="journal-line-tax"]')[0].element as HTMLSelectElement).value).toBe('40')
 
     // A tax already chosen stays.
-    await selects[0].setValue('2')
+    await chooseCombo(selects[0]!, 2)
     await flushPromises()
     expect((wrapper.findAll('[data-testid="journal-line-tax"]')[0].element as HTMLSelectElement).value).toBe('40')
 
     // A journal can use a sale-only account default.
-    await selects[1].setValue('2')
+    await chooseCombo(selects[1]!, 2)
     await flushPromises()
     expect((wrapper.findAll('[data-testid="journal-line-tax"]')[1].element as HTMLSelectElement).value).toBe('41')
   })
@@ -412,9 +453,9 @@ describe('JournalEntriesView', () => {
     const selects = wrapper.findAll('[data-testid="journal-line-account"]')
     const debits = wrapper.findAll('[data-testid="journal-line-debit"]')
     const credits = wrapper.findAll('[data-testid="journal-line-credit"]')
-    await selects[0].setValue('1')
+    await chooseCombo(selects[0]!, 1)
     await debits[0].setValue('100.00')
-    await selects[1].setValue('2')
+    await chooseCombo(selects[1]!, 2)
     await credits[1].setValue('99.00')
     await flushPromises()
 
@@ -462,7 +503,13 @@ describe('JournalEntriesView', () => {
     await openEntry(wrapper, 10)
     await wrapper.get('[data-testid="edit-journal"]').trigger('click')
     expect((wrapper.get('#journal-memo').element as HTMLInputElement).value).toBe('Draft entry')
-    expect(wrapper.get<HTMLSelectElement>('[data-testid="journal-line-tax"]').element.selectedOptions[0]?.text).toBe('No tax')
+    const picks = wrapper.findAll<HTMLSelectElement>('[data-testid="journal-line-tax"]')
+    expect(picks.map((pick) => pick.element.selectedOptions[0]?.text)).toEqual(['No tax', 'No tax'])
+    await picks[0]!.setValue('40')
+    expect(picks[0]!.element.selectedOptions[0]?.text).toBe('HST · 13%')
+    await picks[0]!.setValue('')
+    expect(picks[0]!.element.selectedOptions[0]?.text).toBe('No tax')
+    await picks[1]!.setValue('41')
 
     await wrapper.get('#journal-memo').setValue('Updated memo')
     await wrapper.get('[data-testid="journal-editor"]').trigger('submit')
@@ -471,9 +518,31 @@ describe('JournalEntriesView', () => {
     expect(fake.api.updateJournal).toHaveBeenCalledWith(
       'acme',
       10,
-      expect.objectContaining({ revision: 1, memo: 'Updated memo', date: '2026-02-01' }),
+      expect.objectContaining({
+        revision: 1, memo: 'Updated memo', date: '2026-02-01',
+        lines: [expect.not.objectContaining({ tax_code_id: expect.anything() }), expect.objectContaining({ tax_code_id: 41 })],
+      }),
     )
     expect(wrapper.text()).toContain('Entry JE-000010 updated.')
+  })
+
+  it('keeps a saved tax code when it is absent from the active choices', async () => {
+    const fake = makeFake()
+    const saved = detailFor(summary(10, { memo: 'Inactive tax on an existing line' }))
+    saved.lines[0]!.tax_code_id = 94
+    vi.mocked(fake.api.getJournal).mockResolvedValueOnce(saved)
+    const { wrapper } = await mountView(fake.api, fake.references)
+
+    await openEntry(wrapper, 10)
+    await wrapper.get('[data-testid="edit-journal"]').trigger('click')
+    const tax = wrapper.findAll<HTMLSelectElement>('[data-testid="journal-line-tax"]')
+    expect(tax[0]?.element.selectedOptions[0]?.text).toBe('Saved tax code #94')
+    expect(tax[1]?.element.selectedOptions[0]?.text).toBe('No tax')
+    await wrapper.get('[data-testid="journal-editor"]').trigger('submit')
+    await flushPromises()
+    expect(fake.api.updateJournal).toHaveBeenCalledWith('acme', 10, expect.objectContaining({
+      lines: [expect.objectContaining({ tax_code_id: 94 }), expect.not.objectContaining({ tax_code_id: expect.anything() })],
+    }))
   })
 
   it('posts a draft and then offers void and reverse', async () => {
@@ -524,5 +593,24 @@ describe('JournalEntriesView', () => {
     expect(fake.api.getJournal).toHaveBeenLastCalledWith('acme', 100)
     expect(wrapper.get('[data-testid="journal-detail"]').text()).toContain('JE-000100')
     expect(wrapper.get('[data-testid="journal-detail"]').text()).toContain('Draft')
+  })
+
+  it('adds and removes the chosen line and closes the template dialog', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake.api, fake.references)
+    await wrapper.get('[data-testid="new-journal"]').trigger('click')
+    const memos = () => wrapper.findAll<HTMLInputElement>('[data-testid="journal-line-debit"]').map((input) => input.element.value)
+    const before = memos().length
+    await wrapper.get('[data-testid="add-line"]').trigger('click')
+    expect(memos()).toHaveLength(before + 1)
+    for (const [index, input] of wrapper.findAll('[data-testid="journal-line-debit"]').entries()) await input.setValue(String(index + 1))
+    await wrapper.findAll('[data-testid="remove-line"]')[1]!.trigger('click')
+    expect(memos()).toHaveLength(before)
+    expect(memos()).not.toContain('2')
+    await wrapper.get('[data-testid="open-journal-save-template"]').trigger('click')
+    const dialog = wrapper.get('dialog[aria-label="Save as template"]')
+    const cancel = dialog.findAll('button').find((node) => node.text() === en.journalCancel)
+    await cancel!.trigger('click')
+    expect(wrapper.find('[data-testid="journal-template-name"]').exists()).toBe(false)
   })
 })

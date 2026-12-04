@@ -80,3 +80,47 @@ describe('searchable pickers', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 })
+
+it('wraps through enabled choices, guards disabled pointer choices, and restores focus', async () => {
+  const wrapper = mount(UiAccountCombo, {
+    props: { modelValue: 2, options: [
+      { value: 1, label: 'Disabled', disabled: true },
+      { value: 2, label: 'Rent' },
+      { value: 3, label: 'Utilities' },
+    ] },
+    attachTo: document.body,
+  })
+  try {
+    const input = wrapper.get('input')
+    await wrapper.get('[aria-label="Show options"]').trigger('click')
+    expect(document.activeElement).toBe(input.element)
+    await wrapper.get('[data-value="1"][role="option"]').trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    expect(wrapper.get('#' + input.attributes('aria-activedescendant')).text()).toBe('Utilities')
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    expect(wrapper.get('#' + input.attributes('aria-activedescendant')).text()).toBe('Rent')
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    expect(wrapper.get('#' + input.attributes('aria-activedescendant')).text()).toBe('Utilities')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('update:modelValue')).toEqual([[3]])
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('emits the new name and consumes Escape while expanded', async () => {
+  const wrapper = mount(UiContactCombo, {
+    props: { modelValue: null, options: [{ value: null, label: 'Choose contact' }], createLabel: 'contact' },
+  })
+  const input = wrapper.get('input')
+  let escapes = 0
+  wrapper.element.addEventListener('keydown', () => { escapes++ })
+  await input.setValue('Pine Mill')
+  await input.trigger('keydown', { key: 'Escape' })
+  expect(escapes).toBe(0)
+  await input.setValue('Pine Mill')
+  await wrapper.get('[role="option"]').trigger('click')
+  expect(wrapper.emitted('create')).toEqual([['Pine Mill']])
+  wrapper.unmount()
+})

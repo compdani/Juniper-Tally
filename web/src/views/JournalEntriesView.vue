@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { identifierLabel } from '@/format'
 import { formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
-import NewContactField from '@/components/NewContactField.vue'
+import UiAccountCombo from '@/components/ui/UiAccountCombo'
+import UiContactCombo from '@/components/ui/UiContactCombo'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -50,7 +53,7 @@ const props = defineProps<{
   locks?: EditLocksApi
   references?: Pick<ReferenceListsApi, 'get'>
   loadContacts?: (slug: string) => Promise<FormContactOption[]>
-  templates?: Pick<JournalTemplatesApi, 'list'>
+  templates?: Pick<JournalTemplatesApi, 'list'> & Partial<Pick<JournalTemplatesApi, 'create'>>
 }>()
 
 const api = props.api ?? accountingApi
@@ -103,6 +106,9 @@ const contacts = ref<FormContactOption[]>([])
 const templates = ref<JournalTemplateSummary[]>([])
 const templateId = ref<number | null>(null)
 const templateName = ref('')
+const saveTemplateOpen = ref(false)
+const saveTemplateError = ref('')
+const savingTemplate = ref(false)
 const templateNotice = ref('')
 const journals = ref<JournalSummary[]>([])
 const listMeta = ref<{ page: number; per_page: number; total: number; total_pages: number } | null>(null)
@@ -120,10 +126,20 @@ const loadError = ref('')
 const errorText = ref('')
 const statusText = ref('')
 
-const pageHeading = ref<HTMLHeadingElement | null>(null)
 const detail = ref<JournalDetail | null>(null)
 const detailLoading = ref(false)
 const selectedId = ref<number | null>(null)
+const journalListPath = computed(() => `/${slug.value}/accounting/journal-entries`)
+const journalLineGrid = 'gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,.9fr)_6rem_6rem_minmax(0,1.6fr)_2.25rem]'
+
+function journalEntryLocation(id?: number) {
+  return { path: id ? `${journalListPath.value}/${id}` : journalListPath.value, query: journalQuery() }
+}
+
+async function showEntry(id: number): Promise<void> {
+  if (String(route.params.entry) === String(id)) await selectEntry(id)
+  else await router.push(journalEntryLocation(id))
+}
 
 const editorOpen = ref(false)
 const editingId = ref<number | null>(null)
@@ -161,6 +177,22 @@ const editorHeading = computed(() =>
     ? t('journalEditTitle', { no: detail.value?.entry_no ?? '' })
     : t('journalNewTitle'),
 )
+
+const journalAccounts = computed(() => selectableAccounts.value.map((account) => ({
+  value: account.id, label: accountOptionLabel(account),
+})))
+
+function journalContacts(line: LineDraft) {
+  const role = lineContactRole(line)
+  return contacts.value
+    .filter((contact) => role === 'customer' ? contact.is_customer : contact.is_vendor)
+    .map((contact) => ({ value: contact.id, label: contact.display_name }))
+}
+
+function updateLineTax(line: LineDraft, event: Event): void {
+  const value = (event.target as HTMLSelectElement).value
+  line.tax_code_id = value === '' ? null : Number(value)
+}
 
 function accountOptionLabel(account: AccountSummary): string {
   return `${account.code} — ${account.name}`
@@ -286,7 +318,7 @@ async function loadDimensions(): Promise<void> {
   const funds = await references.get<FundRow>(slug.value, 'funds')
   fundOptions.value = funds.items.filter((row) => row.is_active)
   const codes = await references.get<TaxCodeRow>(slug.value, 'tax-codes')
-  taxCodeOptions.value = codes.items.filter((row) => row.is_active)
+  taxCodeOptions.value = codes.items
   contacts.value = await (props.loadContacts?.(slug.value) ?? formContactOptions(slug.value, 'journal'))
   const page = await (props.templates ?? journalTemplatesApi).list(slug.value)
   templates.value = page.items.filter((row) => row.is_active)
@@ -306,7 +338,7 @@ async function selectEntry(id: number): Promise<void> {
     if (stillSelected()) {
       detail.value = entry
       await nextTick()
-      if (stillSelected()) pageHeading.value?.scrollIntoView({ block: 'start' })
+      if (stillSelected()) window.scrollTo({ top: 0 })
     }
   } catch (err) {
     if (stillSelected()) {
@@ -328,9 +360,6 @@ async function openCreate(): Promise<void> {
   lines.value = [blankLine(), blankLine()]
   editorError.value = ''
   errorText.value = ''
-  templateId.value = null
-  templateName.value = ''
-  templateNotice.value = ''
   templateId.value = null
   templateName.value = ''
   templateNotice.value = ''
@@ -380,10 +409,11 @@ async function openEdit(): Promise<void> {
   errorText.value = ''
   editorOpen.value = true
   await nextTick()
-  pageHeading.value?.scrollIntoView({ block: 'start' })
+  window.scrollTo({ top: 0 })
 }
 
 function closeEditor(): void {
+  saveTemplateOpen.value = false
   editorOpen.value = false
   editingId.value = null
   editorError.value = ''
@@ -493,7 +523,15 @@ async function applyTemplate(): Promise<void> {
   }
 }
 
+function openSaveTemplate(): void {
+  templateName.value = ''
+  saveTemplateError.value = ''
+  saveTemplateOpen.value = true
+}
+
 async function saveAsTemplate(): Promise<void> {
+  if (savingTemplate.value) return
+  saveTemplateError.value = ''
   const name = templateName.value.trim()
   if (!name) {
     return
@@ -510,15 +548,21 @@ async function saveAsTemplate(): Promise<void> {
       ...(line.fund_id ? { fund_id: line.fund_id } : {}),
     }))
   if (!payloadLines.length) {
+    saveTemplateError.value = 'Add at least one line before saving a template.'
     return
   }
+  savingTemplate.value = true
   try {
-    const saved = await journalTemplatesApi.create(slug.value, { name, is_active: true, lines: payloadLines })
+    const create = props.templates?.create ?? journalTemplatesApi.create
+    const saved = await create(slug.value, { name, is_active: true, lines: payloadLines })
     templates.value = [...templates.value, saved]
     templateName.value = ''
     templateNotice.value = saved.name
+    saveTemplateOpen.value = false
   } catch (err) {
-    editorError.value = err instanceof Error ? err.message : t('journalUnexpectedError')
+    saveTemplateError.value = err instanceof Error ? err.message : t('journalUnexpectedError')
+  } finally {
+    savingTemplate.value = false
   }
 }
 
@@ -690,7 +734,7 @@ async function saveEntry(confirmWarnings = false): Promise<void> {
         : t('journalCreated', { no: result.entry_no })
       closeEditor()
       await refreshList()
-      await selectEntry(result.entry_id)
+      await showEntry(result.entry_id)
     } catch (err) {
       if (warningRequired(err)) {
         pendingWarning.value = { kind: 'save' }
@@ -741,10 +785,9 @@ async function runAction(action: JournalAction, confirmWarnings = false): Promis
       await refreshList()
       const target = action === 'reverse' ? result.reversal_id : result.entry_id
       if (target) {
-        await selectEntry(target)
+        await showEntry(target)
       } else {
-        detail.value = null
-        selectedId.value = null
+        await router.push(journalEntryLocation())
       }
     } catch (err) {
       if (warningRequired(err)) {
@@ -770,18 +813,26 @@ async function confirmWarning(): Promise<void> {
   await runAction(pending.action, true)
 }
 
-watch(
-  () => [route.params.company, route.params.entry],
-  () => {
-    closeEditor()
-    pendingAction.value = null
-    pendingWarning.value = null
-    selectedId.value = null
-    detail.value = null
-    detailLoading.value = false
-    void loadInitial()
-  },
-)
+watch(slug, () => {
+  closeEditor()
+  pendingAction.value = null
+  pendingWarning.value = null
+  selectedId.value = null
+  detail.value = null
+  detailLoading.value = false
+  void loadInitial()
+})
+
+watch(() => route.params.entry, (entry) => {
+  if (loading.value) return
+  closeEditor()
+  pendingAction.value = null
+  pendingWarning.value = null
+  selectedId.value = null
+  detail.value = null
+  detailLoading.value = false
+  if (typeof entry === 'string' && /^\d+$/.test(entry)) void selectEntry(Number(entry))
+})
 
 onMounted(loadInitial)
 </script>
@@ -790,12 +841,14 @@ onMounted(loadInitial)
   <AppShell>
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 ref="pageHeading" class="mt-1 scroll-mt-4 text-2xl leading-tight font-semibold tracking-tight">{{ editorOpen ? editorHeading : detail ? 'Entry ' + detail.entry_no : t('journalsTitle') }}</h1>
+        <RouterLink v-if="route.params.entry" :to="journalEntryLocation()" class="text-sm text-muted-foreground hover:underline">← Journal entries</RouterLink>
+        <p v-else-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+        <h1 class="mt-1 scroll-mt-4 text-2xl leading-tight font-semibold tracking-tight">{{ editorOpen ? editorHeading : detail ? 'Entry ' + detail.entry_no : t('journalsTitle') }}</h1>
         <p v-if="!editorOpen && !detail" class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('journalsIntro') }}</p>
       </div>
       <button
         type="button"
+        v-if="!editorOpen && !route.params.entry"
         data-testid="new-journal"
         class="ui-button ui-button-primary"
         :disabled="busy"
@@ -858,13 +911,13 @@ onMounted(loadInitial)
 
     <form
       v-if="editorOpen"
-      class="ui-card mt-6 bg-card p-5"
+      class="mt-6 space-y-5"
       data-testid="journal-editor"
       @submit.prevent="saveEntry(false)"
     >
       <Notice v-if="editorError" kind="error" :message="editorError" class="mt-3" />
       <Notice v-if="templateNotice" kind="status" :message="t('journalTemplateApplied', { name: templateNotice })" class="mt-3" />
-      <div v-if="editingId === null" class="mt-4 grid gap-3 sm:grid-cols-3">
+      <div v-if="editingId === null" class="max-w-md">
         <label class="text-sm">
           <span class="font-medium">{{ t('journalTemplate') }}</span>
           <select
@@ -877,27 +930,6 @@ onMounted(loadInitial)
             <option v-for="template in templates" :key="template.id" :value="template.id">{{ template.name }}</option>
           </select>
         </label>
-        <label class="text-sm">
-          <span class="font-medium">{{ t('journalTemplateName') }}</span>
-          <input
-            v-model="templateName"
-            data-testid="journal-template-name"
-            class="ui-field mt-1 px-3 py-2"
-            type="text"
-            maxlength="255"
-          />
-        </label>
-        <div class="flex items-end">
-          <button
-            type="button"
-            data-testid="journal-save-template"
-            class="ui-button ui-button-outline"
-            :disabled="!templateName.trim()"
-            @click="saveAsTemplate"
-          >
-            {{ t('journalSaveTemplate') }}
-          </button>
-        </div>
       </div>
       <div class="mt-4 grid gap-4 sm:grid-cols-3">
         <div>
@@ -932,138 +964,173 @@ onMounted(loadInitial)
         </div>
       </div>
 
-      <h3 class="mt-5 text-sm font-semibold">{{ t('journalLinesHeading') }}</h3>
-      <div class="mt-2 space-y-2" data-testid="journal-line-list">
+      <div class="ui-card" data-testid="journal-line-list">
+        <div :class="journalLineGrid" class="hidden rounded-t-lg bg-muted px-3 py-2 text-sm font-medium text-muted-foreground lg:grid" aria-hidden="true">
+          <span>{{ t('journalLineAccount') }}</span>
+          <span>{{ t('documentLineTax') }}</span>
+          <span class="text-right">{{ t('journalLineDebit') }}</span>
+          <span class="text-right">{{ t('journalLineCredit') }}</span>
+          <span>{{ t('journalLineMemo') }}</span>
+        </div>
+        <div class="divide-y divide-border">
+          <div v-for="(line, index) in lines" :key="line.key" class="space-y-3 p-3" data-testid="journal-line">
+            <div :class="journalLineGrid" class="grid items-start">
+              <div class="min-w-0 space-y-2">
+                <span class="block text-xs font-medium text-muted-foreground lg:hidden">{{ t('journalLineAccount') }}</span>
+                <UiAccountCombo
+                  v-model="line.account_id"
+                  :options="journalAccounts"
+                  :placeholder="t('journalLineAccountPlaceholder')"
+                  :aria-label="t('journalLineAccount')"
+                  data-testid="journal-line-account"
+                  clearable
+                  @change="chooseLineAccount(line)"
+                />
+                <UiContactCombo
+                  v-if="lineContactRole(line)"
+                  v-model="line.contact_id"
+                  v-model:new-name="line.newContactName"
+                  :options="journalContacts(line)"
+                  :create-label="lineContactRole(line) ?? undefined"
+                  :placeholder="`Search or add a ${lineContactRole(line)}…`"
+                  :aria-label="t('journalLineContact')"
+                  new-name-testid="journal-line-new-contact"
+                  data-testid="journal-line-contact"
+                  clearable
+                />
+              </div>
+              <label class="min-w-0">
+                <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineTax') }}</span>
+                <select
+                  :value="line.tax_code_id ?? ''"
+                  class="ui-field text-sm"
+                  :aria-label="t('documentLineTax')"
+                  data-testid="journal-line-tax"
+                  @change="updateLineTax(line, $event)"
+                >
+                  <option value="">{{ t('documentLineTaxPlaceholder') }}</option>
+                  <option
+                    v-if="line.tax_code_id !== null && !taxCodeOptions.some((code) => code.id === line.tax_code_id)"
+                    :value="line.tax_code_id"
+                  >Saved tax code #{{ line.tax_code_id }}</option>
+                  <option v-for="code in taxCodeOptions.filter((code) => code.is_active || code.id === line.tax_code_id)" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
+                </select>
+              </label>
+              <label class="min-w-0">
+                <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('journalLineDebit') }}</span>
+                <input
+                  v-model="line.debit"
+                  data-testid="journal-line-debit"
+                  class="ui-field px-2 py-2 text-right font-mono text-sm"
+                  type="text"
+                  inputmode="decimal"
+                  :aria-label="t('journalLineDebit')"
+                  :placeholder="t('journalLineDebit')"
+                />
+              </label>
+              <label class="min-w-0">
+                <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('journalLineCredit') }}</span>
+                <input
+                  v-model="line.credit"
+                  data-testid="journal-line-credit"
+                  class="ui-field px-2 py-2 text-right font-mono text-sm"
+                  type="text"
+                  inputmode="decimal"
+                  :aria-label="t('journalLineCredit')"
+                  :placeholder="t('journalLineCredit')"
+                />
+              </label>
+              <label class="min-w-0">
+                <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('journalLineMemo') }}</span>
+                <input
+                  v-model="line.memo"
+                  data-testid="journal-line-memo"
+                  class="ui-field px-2 py-2 text-sm"
+                  type="text"
+                  :aria-label="t('journalLineMemo')"
+                  :placeholder="t('journalLineMemo')"
+                />
+              </label>
+              <button
+                type="button"
+                data-testid="remove-line"
+                class="ui-button ui-button-ghost ui-button-sm lg:ui-button-icon"
+                aria-label="Remove line"
+                :disabled="lines.length <= 1"
+                @click="removeLine(index)"
+              >
+                <UiIcon name="x-mark" />
+                <span class="lg:hidden">Remove line</span>
+              </button>
+            </div>
+            <div v-if="lineCurrency(line)" class="grid gap-2 sm:grid-cols-4 lg:col-span-full">
+              <label class="text-xs">{{ t('journalForeignCurrency') }}
+                <input v-model="line.fx_currency" maxlength="3" class="ui-field mt-1 px-2 py-1.5 text-sm" data-testid="journal-line-currency">
+              </label>
+              <label class="text-xs">{{ t('journalForeignRate') }}
+                <input v-model="line.fx_rate" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5 text-sm" data-testid="journal-line-fx-rate">
+              </label>
+              <label class="text-xs">{{ t('journalForeignDebit') }}
+                <input v-model="line.foreign_debit" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5 text-right font-mono text-sm" data-testid="journal-line-foreign-debit">
+              </label>
+              <label class="text-xs">{{ t('journalForeignCredit') }}
+                <input v-model="line.foreign_credit" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5 text-right font-mono text-sm" data-testid="journal-line-foreign-credit">
+              </label>
+            </div>
+            <div
+              v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations') || companyFeatures.enabled('features_funds') || line.fund_id"
+              class="flex flex-col gap-3 sm:flex-row sm:flex-wrap"
+            >
+              <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.class_id" class="ui-field text-sm sm:max-w-56" :aria-label="t('documentLineClass')" data-testid="journal-line-class">
+                <option :value="null">{{ t('documentLineClass') }}: {{ t('documentLineNone') }}</option>
+                <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+              </select>
+              <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.location_id" class="ui-field text-sm sm:max-w-56" :aria-label="t('documentLineLocation')" data-testid="journal-line-location">
+                <option :value="null">{{ t('documentLineLocation') }}: {{ t('documentLineNone') }}</option>
+                <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+              </select>
+              <select v-if="companyFeatures.enabled('features_funds') || line.fund_id" v-model.number="line.fund_id" class="ui-field text-sm sm:max-w-56" :aria-label="t('documentLineFund')" data-testid="journal-line-fund">
+                <option :value="null">{{ t('documentLineFund') }}: {{ t('documentLineNone') }}</option>
+                <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+              </select>
+            </div>
+          </div>
+        </div>
         <div
-          v-for="(line, index) in lines"
-          :key="line.key"
-          class="grid gap-2 rounded-md border border-border p-2 sm:grid-cols-[minmax(0,1.6fr)_7rem_7rem_minmax(0,1fr)_auto]"
-          data-testid="journal-line"
+          :class="journalLineGrid"
+          class="grid gap-y-1 rounded-b-lg border-t border-border bg-muted px-3 py-3 text-sm lg:items-center"
+          data-testid="journal-totals"
         >
-          <div class="grid gap-2 sm:grid-cols-3 lg:col-span-full">
-            <select v-if="lineContactRole(line)" v-model.number="line.contact_id" class="ui-field px-2 py-1.5 text-sm" :aria-label="t('journalLineContact')" data-testid="journal-line-contact">
-              <option :value="null">{{ t('journalLineContactNone') }}</option>
-              <option v-for="contact in contacts.filter((entry) => lineContactRole(line) === 'customer' ? entry.is_customer : entry.is_vendor)" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
-            </select>
-            <NewContactField
-              v-if="lineContactRole(line)"
-              v-model="line.newContactName"
-              :selected="line.contact_id"
-              :label="t('newContactInline')"
-              testid="journal-line-new-contact"
-            />
-            <select v-model.number="line.tax_code_id" class="ui-field px-2 py-1.5 text-sm" :aria-label="t('documentLineTax')" data-testid="journal-line-tax">
-              <option :value="null">{{ t('documentLineTaxPlaceholder') }}</option>
-              <option v-for="code in taxCodeOptions" :key="code.id" :value="code.id">{{ code.code }} · {{ code.rate }}%</option>
-            </select>
-            <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.class_id" class="ui-field px-2 py-1.5 text-sm" :aria-label="t('documentLineClass')" data-testid="journal-line-class">
-              <option :value="null">{{ t('documentLineClass') }}: {{ t('documentLineNone') }}</option>
-              <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-            </select>
-            <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.location_id" class="ui-field px-2 py-1.5 text-sm" :aria-label="t('documentLineLocation')" data-testid="journal-line-location">
-              <option :value="null">{{ t('documentLineLocation') }}: {{ t('documentLineNone') }}</option>
-              <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-            </select>
-            <select v-model.number="line.fund_id" class="ui-field px-2 py-1.5 text-sm" :aria-label="t('documentLineFund')" data-testid="journal-line-fund">
-              <option :value="null">{{ t('documentLineFund') }}: {{ t('documentLineNone') }}</option>
-              <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-            </select>
+          <span class="hidden text-right font-medium lg:col-start-2 lg:block">{{ t('journalTotals') }}</span>
+          <span class="flex justify-between whitespace-nowrap lg:block lg:text-right">
+            <span class="lg:hidden">{{ t('journalDebitTotal') }}</span>
+            <span class="font-mono tabular-nums">{{ formatCents(totals.debit) }}</span>
+          </span>
+          <span class="flex justify-between whitespace-nowrap lg:block lg:text-right">
+            <span class="lg:hidden">{{ t('journalCreditTotal') }}</span>
+            <span class="font-mono tabular-nums">{{ formatCents(totals.credit) }}</span>
+          </span>
+          <div class="flex justify-between gap-2 lg:block">
+            <span class="lg:hidden">Balance</span>
+            <UiBadge data-testid="journal-balance-status" :tone="totals.balanced ? 'positive' : 'warning'">
+              {{ totals.balanced ? t('journalBalanced') : t('journalNotBalanced') }}
+            </UiBadge>
           </div>
-          <div v-if="lineCurrency(line)" class="grid gap-2 sm:grid-cols-4 lg:col-span-full">
-            <label class="text-xs">{{ t('journalForeignCurrency') }}
-              <input v-model="line.fx_currency" maxlength="3" class="ui-field mt-1 px-2 py-1.5 text-sm" data-testid="journal-line-currency">
-            </label>
-            <label class="text-xs">{{ t('journalForeignRate') }}
-              <input v-model="line.fx_rate" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5 text-sm" data-testid="journal-line-fx-rate">
-            </label>
-            <label class="text-xs">{{ t('journalForeignDebit') }}
-              <input v-model="line.foreign_debit" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5 text-right font-mono text-sm" data-testid="journal-line-foreign-debit">
-            </label>
-            <label class="text-xs">{{ t('journalForeignCredit') }}
-              <input v-model="line.foreign_credit" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5 text-right font-mono text-sm" data-testid="journal-line-foreign-credit">
-            </label>
-          </div>
-          <select
-            v-model.number="line.account_id"
-            data-testid="journal-line-account"
-            class="ui-field px-2 py-2 text-sm"
-            :aria-label="t('journalLineAccount')"
-            @change="chooseLineAccount(line)"
-          >
-            <option :value="null">{{ t('journalLineAccountPlaceholder') }}</option>
-            <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
-              {{ accountOptionLabel(account) }}
-            </option>
-          </select>
-          <input
-            v-model="line.debit"
-            data-testid="journal-line-debit"
-            class="ui-field px-2 py-2 text-right font-mono text-sm"
-            type="text"
-            inputmode="decimal"
-            :aria-label="t('journalLineDebit')"
-            :placeholder="t('journalLineDebit')"
-          />
-          <input
-            v-model="line.credit"
-            data-testid="journal-line-credit"
-            class="ui-field px-2 py-2 text-right font-mono text-sm"
-            type="text"
-            inputmode="decimal"
-            :aria-label="t('journalLineCredit')"
-            :placeholder="t('journalLineCredit')"
-          />
-          <input
-            v-model="line.memo"
-            data-testid="journal-line-memo"
-            class="ui-field px-2 py-2 text-sm"
-            type="text"
-            :aria-label="t('journalLineMemo')"
-            :placeholder="t('journalLineMemo')"
-          />
-          <button
-            type="button"
-            data-testid="remove-line"
-            class="ui-button ui-button-outline ui-button-sm h-9 text-xs"
-            :disabled="lines.length <= 1"
-            @click="removeLine(index)"
-          >
-            {{ t('journalRemoveLine') }}
-          </button>
         </div>
       </div>
 
-      <button
-        type="button"
-        data-testid="add-line"
-        class="ui-button ui-button-outline mt-3 h-9"
-        @click="addLine"
-      >
-        {{ t('journalAddLine') }}
-      </button>
-
-      <div
-        class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm"
-        data-testid="journal-totals"
-      >
-        <span>
-          {{ t('journalDebitTotal') }}:
-          <span class="font-mono tabular-nums">{{ formatCents(totals.debit) }}</span>
-        </span>
-        <span>
-          {{ t('journalCreditTotal') }}:
-          <span class="font-mono tabular-nums">{{ formatCents(totals.credit) }}</span>
-        </span>
-        <span
-          data-testid="journal-balance-status"
-          class="rounded-full px-2 py-0.5 text-xs font-medium"
-          :class="totals.balanced ? 'bg-positive-bg text-positive' : 'bg-danger-bg text-destructive'"
-        >
-          {{ totals.balanced ? t('journalBalanced') : t('journalNotBalanced') }}
-        </span>
-      </div>
-
-      <div class="mt-5 flex flex-wrap gap-2">
+      <div class="flex flex-wrap gap-2">
+        <button type="button" data-testid="add-line" class="ui-button ui-button-outline mr-auto" @click="addLine">
+          <UiIcon name="plus" />
+          {{ t('journalAddLine') }}
+        </button>
+        <button
+          v-if="editingId === null"
+          type="button"
+          data-testid="open-journal-save-template"
+          class="ui-button ui-button-ghost"
+          @click="openSaveTemplate"
+        >{{ t('journalSaveTemplate') }}</button>
         <button
           type="submit"
           data-testid="save-journal"
@@ -1083,10 +1150,26 @@ onMounted(loadInitial)
       </div>
     </form>
 
+    <UiModal :open="saveTemplateOpen" label="Save as template" class="max-w-md" @close="saveTemplateOpen = false">
+      <form v-if="saveTemplateOpen" class="space-y-4 p-5" @submit.prevent="saveAsTemplate">
+        <h2 class="text-lg font-semibold">{{ t('journalSaveTemplate') }}</h2>
+        <p class="text-sm text-muted-foreground">Save the current lines as a reusable template for future journal entries.</p>
+        <Notice v-if="saveTemplateError" kind="error" :message="saveTemplateError" />
+        <label class="block text-sm">
+          <span class="font-medium">{{ t('journalTemplateName') }}</span>
+          <input v-model="templateName" data-testid="journal-template-name" class="ui-field mt-1" type="text" maxlength="255" placeholder="e.g. Monthly depreciation" required />
+        </label>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="ui-button ui-button-outline" @click="saveTemplateOpen = false">{{ t('journalCancel') }}</button>
+          <button type="submit" data-testid="journal-save-template" class="ui-button ui-button-primary" :disabled="savingTemplate || !templateName.trim()">Save template</button>
+        </div>
+      </form>
+    </UiModal>
+
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('journalsLoading') }}</p>
 
-    <div v-else class="mt-6 grid min-w-0 gap-6">
-      <section v-if="detail || detailLoading" class="ui-card min-w-0 bg-card p-5" aria-labelledby="journal-detail-heading">
+    <div v-else-if="!editorOpen" class="mt-6 grid min-w-0 gap-6">
+      <section v-if="route.params.entry" class="ui-card min-w-0 bg-card p-5" aria-labelledby="journal-detail-heading">
         <h2 id="journal-detail-heading" class="text-lg font-semibold">{{ t('journalDetailHeading') }}</h2>
         <p v-if="detailLoading" class="mt-3 text-sm text-muted-foreground">
           {{ t('journalDetailLoading') }}
@@ -1238,7 +1321,7 @@ onMounted(loadInitial)
         <p v-else class="mt-3 text-sm text-muted-foreground">{{ t('journalsSelectHint') }}</p>
       </section>
 
-      <section class="ui-card min-w-0 bg-card" aria-label="Journal entries">
+      <section v-else class="ui-card min-w-0 bg-card" aria-label="Journal entries">
         <form class="flex flex-wrap gap-2 border-b border-border p-3" @submit.prevent="applyJournalFilters">
           <input
             v-model="search"
@@ -1266,16 +1349,16 @@ onMounted(loadInitial)
             :key="entry.id"
             type="button"
             class="ui-card block w-full p-4 text-left hover:bg-muted"
-            @click="selectEntry(entry.id)"
+            @click="showEntry(entry.id)"
           >
             <span class="flex items-start justify-between gap-3">
-              <span class="font-mono font-semibold">{{ entry.entry_no }}</span>
+              <span class="min-w-0 truncate font-mono font-semibold" :title="entry.entry_no">{{ entry.entry_no }}</span>
               <UiBadge :tone="statusTone(entry)">{{ statusOf(entry) }}</UiBadge>
             </span>
             <span v-if="entry.memo" class="mt-1 block text-sm wrap-anywhere">{{ entry.memo }}</span>
             <span class="mt-3 flex items-end justify-between gap-2">
-              <span class="text-xs text-muted-foreground">{{ entry.date }}</span>
-              <span class="font-mono font-semibold tabular-nums">{{ entry.total_debit_cents === undefined ? '—' : formatCents(entry.total_debit_cents) }}</span>
+              <span class="text-xs whitespace-nowrap text-muted-foreground">{{ entry.date }}</span>
+              <span class="font-mono font-semibold whitespace-nowrap tabular-nums">{{ entry.total_debit_cents === undefined ? '—' : formatCents(entry.total_debit_cents) }}</span>
             </span>
           </button>
         </div>
@@ -1299,7 +1382,7 @@ onMounted(loadInitial)
               >
                 <td class="whitespace-nowrap">{{ entry.date }}</td>
                 <td>
-                  <button type="button" class="font-mono underline underline-offset-2" @click="selectEntry(entry.id)">
+                  <button type="button" class="block max-w-72 truncate text-left font-mono underline underline-offset-2" :title="entry.entry_no" @click="showEntry(entry.id)">
                     {{ entry.entry_no }}
                   </button>
                 </td>

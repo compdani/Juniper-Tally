@@ -190,4 +190,24 @@ describe('TransfersView', () => {
     expect(fake.acquire).toHaveBeenCalledWith('acme', 'transfers', 'rec-transfer-1', false)
     expect(wrapper.find('[data-testid="transfer-form"]').exists()).toBe(true)
   })
+
+  it('edits, posts and voids from the detail page under a lease', async () => {
+    const press = async (status: string, label: string) => {
+      const fake = makeFake()
+      fake.getTransfer.mockResolvedValue(transfer({ status }))
+      const wrapper = await mountView(fake, undefined, '/acme/transfers/1')
+      const button = wrapper.get('[data-testid="transfer-detail"]').findAll('button').find((node) => node.text() === label)
+      expect(button, label).toBeDefined()
+      await button!.trigger('click')
+      await flushPromises()
+      expect(fake.acquire).toHaveBeenCalledWith('acme', 'transfers', 'rec-transfer-1', false)
+      return { fake, wrapper }
+    }
+    const { fake: posted } = await press('draft', en.transfersPost)
+    expect(posted.runTransferAction).toHaveBeenCalledExactlyOnceWith('acme', 1, 'post', { token: 'lease', version: '1' })
+    const { fake: voided } = await press('posted', en.transfersVoid)
+    expect(voided.runTransferAction).toHaveBeenCalledExactlyOnceWith('acme', 1, 'void', { token: 'lease', version: '1' })
+    const { wrapper: editing } = await press('draft', en.transfersEdit)
+    expect(editing.find('[data-testid="transfer-form"]').exists()).toBe(true)
+  })
 })

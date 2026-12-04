@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import UiAccountCombo from '@/components/ui/UiAccountCombo'
+import UiContactCombo from '@/components/ui/UiContactCombo'
 import { formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -105,6 +107,11 @@ const journals = ref<RecurringJournal[]>([])
 const detail = ref<RecurringJournal | null>(null)
 const generated = ref<RecurringGeneratedJournal[]>([])
 const accounts = ref<AccountSummary[]>([])
+const accountChoices = computed(() => [
+  { value: 0, label: t('recurringJournalsSelectAccount') },
+  ...accounts.value.map((account) => ({ value: account.id, label: `${account.code} — ${account.name}` })),
+])
+
 const templates = ref<JournalTemplateSummary[]>([])
 const loading = ref(true)
 const busy = ref(false)
@@ -937,104 +944,99 @@ watch(
           {{ t('recurringJournalsTemplateLines') }}
         </h3>
         <div class="ui-card mt-3 overflow-x-auto min-w-0">
-          <table class="ui-table" data-testid="recurring-journal-lines">
+          <table class="ui-table table-fixed min-w-[32rem]" data-testid="recurring-journal-lines">
             <thead class="bg-muted/40">
               <tr>
-                <th class="px-3 py-2 text-left font-medium">{{ t('recurringJournalsAccount') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('recurringJournalsDebit') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('recurringJournalsCredit') }}</th>
+                <th class="w-[27%] px-3 py-2 text-left font-medium">{{ t('recurringJournalsAccount') }}</th>
+                <th class="w-24 px-3 py-2 text-right font-medium">{{ t('recurringJournalsDebit') }}</th>
+                <th class="w-24 px-3 py-2 text-right font-medium">{{ t('recurringJournalsCredit') }}</th>
                 <th class="px-3 py-2 text-left font-medium">{{ t('recurringJournalsLineMemo') }}</th>
-                <th v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-3 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
-                <th class="px-3 py-2"></th>
+                <th class="w-12 px-3 py-2"></th>
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="(line, index) in form.lines"
-                :key="line.key"
-                class="border-t border-border"
-                data-testid="recurring-journal-line"
-              >
-                <td class="px-3 py-2 wrap-anywhere">
-                  <select
-                    v-model.number="line.accountId"
-                    class="ui-field px-2 py-1"
-                    :data-testid="`recurring-journal-account-${index}`"
-                  >
-                    <option :value="0">{{ t('recurringJournalsSelectAccount') }}</option>
-                    <option v-for="account in accounts" :key="account.id" :value="account.id">
-                      {{ account.code }} — {{ account.name }}
-                    </option>
-                  </select>
-                  <select
-                    v-if="lineContactRole(line)"
-                    v-model.number="line.contactId"
-                    class="ui-field mt-1 px-2 py-1"
-                    :data-testid="`recurring-journal-contact-${index}`"
-                    :aria-label="t('journalLineContact')"
-                  >
-                    <option :value="null">{{ t('journalLineContactNone') }}</option>
-                    <option v-for="contact in lineContactOptions(line)" :key="contact.id" :value="contact.id">
-                      {{ contact.display_name }}
-                    </option>
-                  </select>
-                </td>
-                <td class="px-3 py-2 wrap-anywhere">
-                  <input
-                    v-model="line.debit"
-                    class="ui-field px-2 py-1 text-right font-mono"
-                    type="text"
-                    inputmode="decimal"
-                    placeholder="0.00"
-                    :data-testid="`recurring-journal-debit-${index}`"
-                  />
-                </td>
-                <td class="px-3 py-2 wrap-anywhere">
-                  <input
-                    v-model="line.credit"
-                    class="ui-field px-2 py-1 text-right font-mono"
-                    type="text"
-                    inputmode="decimal"
-                    placeholder="0.00"
-                    :data-testid="`recurring-journal-credit-${index}`"
-                  />
-                </td>
-                <td class="px-3 py-2 wrap-anywhere">
-                  <input
-                    v-model="line.memo"
-                    class="ui-field px-2 py-1"
-                    type="text"
-                    :data-testid="`recurring-journal-line-memo-${index}`"
-                  />
-                </td>
-                <td v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations')" class="px-3 py-2 wrap-anywhere">
-                  <div class="grid gap-1">
-                    <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" class="ui-field px-2 py-1 text-sm" :data-testid="`recurring-journal-class-${index}`">
-                      <option :value="null">{{ t('documentLineNone') }}</option>
-                      <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                    </select>
-                    <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" class="ui-field px-2 py-1 text-sm" :data-testid="`recurring-journal-location-${index}`">
-                      <option :value="null">{{ t('documentLineNone') }}</option>
-                      <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                    </select>
-                    <select v-model.number="line.fundId" class="ui-field px-2 py-1 text-sm" :data-testid="`recurring-journal-fund-${index}`">
-                      <option :value="null">{{ t('documentLineNone') }}</option>
-                      <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                    </select>
-                  </div>
-                </td>
-                <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                  <button
-                    type="button"
-                    class="ui-button ui-button-outline ui-button-sm text-xs"
-                    :disabled="form.lines.length <= 1"
-                    :data-testid="`recurring-journal-remove-${index}`"
-                    @click="removeLine(index)"
-                  >
-                    {{ t('recurringJournalsRemoveLine') }}
-                  </button>
-                </td>
-              </tr>
+              <template v-for="(line, index) in form.lines" :key="line.key">
+                <tr
+                  class="align-top border-t border-border"
+                  data-testid="recurring-journal-line"
+                >
+                  <td class="px-3 py-2 wrap-anywhere">
+                    <UiAccountCombo
+                      v-model="line.accountId"
+                      :options="accountChoices"
+                      :placeholder="t('recurringJournalsSelectAccount')"
+                      :aria-label="t('recurringJournalsSelectAccount')"
+                      :data-testid="`recurring-journal-account-${index}`"
+                    />
+                    <UiContactCombo
+                      v-if="lineContactRole(line)"
+                      v-model="line.contactId"
+                      :options="lineContactOptions(line).map((contact) => ({ value: contact.id, label: contact.display_name }))"
+                      :placeholder="t('journalLineContactNone')"
+                      :aria-label="t('journalLineContact')"
+                      :data-testid="`recurring-journal-contact-${index}`"
+                      clearable
+                    />
+                  </td>
+                  <td class="px-3 py-2 wrap-anywhere">
+                    <input
+                      v-model="line.debit"
+                      class="ui-field px-2 py-1 text-right font-mono"
+                      type="text"
+                      inputmode="decimal"
+                      placeholder="0.00"
+                      :data-testid="`recurring-journal-debit-${index}`"
+                    />
+                  </td>
+                  <td class="px-3 py-2 wrap-anywhere">
+                    <input
+                      v-model="line.credit"
+                      class="ui-field px-2 py-1 text-right font-mono"
+                      type="text"
+                      inputmode="decimal"
+                      placeholder="0.00"
+                      :data-testid="`recurring-journal-credit-${index}`"
+                    />
+                  </td>
+                  <td class="px-3 py-2 wrap-anywhere">
+                    <input
+                      v-model="line.memo"
+                      class="ui-field px-2 py-1"
+                      type="text"
+                      :data-testid="`recurring-journal-line-memo-${index}`"
+                    />
+                  </td>
+                  <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                    <button
+                      type="button"
+                      class="ui-button ui-button-outline ui-button-sm text-xs"
+                      :disabled="form.lines.length <= 1"
+                      :data-testid="`recurring-journal-remove-${index}`"
+                      @click="removeLine(index)"
+                    >
+                      {{ t('recurringJournalsRemoveLine') }}
+                    </button>
+                  </td>
+                </tr>
+                <tr v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations') || companyFeatures.enabled('features_funds') || line.fundId">
+                  <td colspan="5" class="px-3 pb-3">
+                    <div class="grid gap-2 sm:grid-cols-3">
+                      <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" :aria-label="t('documentLineClass')" class="ui-field px-2 py-1 text-sm" :data-testid="`recurring-journal-class-${index}`">
+                        <option :value="null">{{ t('documentLineClass') + ': ' + t('documentLineNone') }}</option>
+                        <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                      </select>
+                      <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" :aria-label="t('documentLineLocation')" class="ui-field px-2 py-1 text-sm" :data-testid="`recurring-journal-location-${index}`">
+                        <option :value="null">{{ t('documentLineLocation') + ': ' + t('documentLineNone') }}</option>
+                        <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                      </select>
+                      <select v-if="companyFeatures.enabled('features_funds') || line.fundId" v-model.number="line.fundId" :aria-label="t('documentLineFund')" class="ui-field px-2 py-1 text-sm" :data-testid="`recurring-journal-fund-${index}`">
+                        <option :value="null">{{ t('documentLineFund') + ': ' + t('documentLineNone') }}</option>
+                        <option v-for="option in fundOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                      </select>
+                    </div>
+                  </td>
+                </tr>
+              </template>
             </tbody>
             <tfoot class="border-t border-border bg-muted/30">
               <tr>

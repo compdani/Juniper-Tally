@@ -354,7 +354,7 @@ describe('BankingView', () => {
   it('filters cleared rows without changing the remaining running balance', async () => {
     const fake = makeFake()
     const cleared = { ...REGISTER.entries[0], cleared: true }
-    const outstanding = { ...cleared, journal_entry_id: 41, entry_no: 'JE-000041', cleared: false, running_balance_cents: 65000 }
+    const outstanding = { ...cleared, journal_entry_id: 41, entry_no: 'JE-000041', entry_date: '2026-05-04', cleared: false, running_balance_cents: 65000 }
     fake.getAccountRegister.mockResolvedValueOnce({
       ...REGISTER,
       cleared_balance_cents: 12500,
@@ -366,13 +366,85 @@ describe('BankingView', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="register-cleared-balance"]').text()).toBe('125.00')
-    expect(wrapper.get('[data-testid="register-row-0"]').text()).toContain('JE-000040')
+    expect(wrapper.get('[data-testid="register-row-1"]').text()).toContain('JE-000040')
     await wrapper.get('[data-testid="register-show-cleared"]').setValue(false)
     const table = wrapper.get('[data-testid="register-table"]').text()
     expect(table).not.toContain('JE-000040')
     expect(table).toContain('JE-000041')
     expect(table).toContain('650.00')
     expect(fake.getAccountRegister).toHaveBeenCalledOnce()
+  })
+
+  it('sorts in account currency and hides both unsettled void legs with cleared lines', async () => {
+    const fake = makeFake()
+    const first = REGISTER.entries[0]!
+    const rows = [
+      { ...first, entry_no: 'JE-1', entry_date: '2026-05-01', debit_cents: 19000, account_amounts: { signed_cents: 7000, running_balance_cents: 7000, missing: false } },
+      { ...first, entry_no: 'JE-2', entry_date: '2026-05-02', debit_cents: 14000, account_amounts: { signed_cents: 10000, running_balance_cents: 17000, missing: false } },
+      { ...first, entry_no: 'JE-3', entry_date: '2026-05-03', debit_cents: 0, credit_cents: 5000, unsettled_void: true, account_amounts: { signed_cents: 0, running_balance_cents: 17000, missing: true } },
+      { ...first, entry_no: 'JE-4', entry_date: '2026-05-04', debit_cents: 5000, unsettled_void: true, account_amounts: { signed_cents: 0, running_balance_cents: 17000, missing: true } },
+    ]
+    fake.getAccountRegister.mockResolvedValueOnce({
+      ...REGISTER,
+      ledger_balance_cents: 33000,
+      account_currency: { code: 'EUR', home_code: 'USD', opening_balance_cents: 0, closing_balance_cents: 17000, ledger_balance_cents: 17000, cleared_balance_cents: 0 },
+      entries: rows,
+    })
+    const { wrapper } = await mountView(fake)
+    await wrapper.get('[data-testid="tab-register"]').trigger('click')
+    await flushPromises()
+
+    const row = (index: number) => wrapper.get(`[data-testid="register-row-${index}"]`)
+    expect(row(0).text()).toContain('JE-4')
+    expect(wrapper.findAll('[data-testid="register-void-mark"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-testid="missing-account-amount"]')).toHaveLength(2)
+    expect(wrapper.get('[data-testid="account-currency-notice"]').text()).toContain('EUR')
+    expect(wrapper.get('[data-testid="home-ledger-balance"]').text()).toContain('330.00 USD')
+    expect(wrapper.get('[data-testid="register-closing"]').text()).toBe('170.00')
+    const deposit = wrapper.get('[data-testid="register-sort-deposit"]')
+    await deposit.trigger('click')
+    expect(row(0).text()).toMatch(/JE-2.*100.00.*170.00/)
+    expect(deposit.element.parentElement?.getAttribute('aria-sort')).toBe('descending')
+    await deposit.trigger('click')
+    expect(row(0).text()).toContain('JE-4')
+    expect(deposit.element.parentElement?.getAttribute('aria-sort')).toBe('ascending')
+    await wrapper.get('[data-testid="register-show-cleared"]').setValue(false)
+    expect(wrapper.findAll('[data-testid="register-void-mark"]')).toHaveLength(0)
+    expect(row(0).text()).toContain('JE-1')
+  })
+
+  it('pages the sorted register and resets to the first page on sort', async () => {
+    const fake = makeFake()
+    fake.getAccountRegister.mockResolvedValueOnce({
+      ...REGISTER,
+      entries: Array.from({ length: 52 }, (_, i) => ({
+        ...REGISTER.entries[0]!, journal_entry_id: i + 1, entry_no: `JE-${String(i + 1).padStart(3, '0')}`,
+      })),
+    })
+    const { wrapper } = await mountView(fake)
+    await wrapper.get('[data-testid="tab-register"]').trigger('click')
+    await flushPromises()
+    const rows = () => wrapper.findAll('[data-testid^="register-row-"]')
+    expect(rows()).toHaveLength(50)
+    expect(rows()[0]?.text()).toContain('JE-052')
+    await wrapper.get('button[aria-label="Next"]').trigger('click')
+    expect(rows()).toHaveLength(2)
+    expect(rows()[0]?.text()).toContain('JE-002')
+    await wrapper.get('[data-testid="register-sort-date"]').trigger('click')
+    expect(rows()).toHaveLength(50)
+    expect(rows()[0]?.text()).toContain('JE-001')
+  })
+
+  it('loads the register when another account is chosen', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+    await wrapper.get('[data-testid="tab-register"]').trigger('click')
+    await flushPromises()
+    fake.getAccountRegister.mockClear()
+    await wrapper.get('[data-testid="register-account"]').setValue('8')
+    await flushPromises()
+    expect(fake.getAccountRegister).toHaveBeenCalledOnce()
+    expect(fake.getAccountRegister.mock.calls[0]![1 as never]).toBe(8)
   })
 
   it('names each register source in words', async () => {
@@ -383,7 +455,7 @@ describe('BankingView', () => {
     await wrapper.get('[data-testid="tab-register"]').trigger('click')
     await flushPromises()
     Object.values(kinds).forEach((label, index) => {
-      expect(wrapper.findAll(`[data-testid="register-row-${index}"] td`).map((cell) => cell.text())).toContain(label)
+      expect(wrapper.findAll(`[data-testid="register-row-${Object.keys(kinds).length - 1 - index}"] td`).map((cell) => cell.text())).toContain(label)
     })
   })
 

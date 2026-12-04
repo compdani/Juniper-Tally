@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseCombo } from '@/components/ui/comboTestUtils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -146,9 +147,9 @@ describe('JournalEntryTemplatesView', () => {
     const { wrapper, router } = await mountAt('/acme/journal-entry-templates/create', fake)
 
     await wrapper.get('[data-testid="journal-template-name"]').setValue('Monthly rent')
-    await wrapper.get('[data-testid="journal-template-account-0"]').setValue('1')
+    await chooseCombo(wrapper.get('[data-testid="journal-template-account-0"]'), 1)
     await wrapper.get('[data-testid="journal-template-debit-0"]').setValue('1200.00')
-    await wrapper.get('[data-testid="journal-template-account-1"]').setValue('2')
+    await chooseCombo(wrapper.get('[data-testid="journal-template-account-1"]'), 2)
     await wrapper.get('[data-testid="journal-template-credit-1"]').setValue('1200.00')
     await wrapper.get('[data-testid="journal-template-form"]').trigger('submit')
     await flushPromises()
@@ -206,5 +207,15 @@ describe('JournalEntryTemplatesView', () => {
       'Monthly rent',
     )
     expect(wrapper.get('[data-testid="journal-template-lines"]').text()).toContain('1200.00')
+  })
+
+  it('removes the chosen line', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountAt('/acme/journal-entry-templates/create', fake)
+    const add = wrapper.findAll('button').find((node) => /add line/i.test(node.text()))
+    await add!.trigger('click')
+    expect(wrapper.findAll('[data-testid^="journal-template-account-"]')).toHaveLength(3)
+    await wrapper.get('[data-testid="journal-template-remove-1"]').trigger('click')
+    expect(wrapper.findAll('[data-testid^="journal-template-account-"]')).toHaveLength(2)
   })
 })

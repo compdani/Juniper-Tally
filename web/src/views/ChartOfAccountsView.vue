@@ -2,9 +2,10 @@
 import { identifierLabel } from '@/format'
 import BankingActionsMenu from '@/components/BankingActionsMenu.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
+import UiDropdown from '@/components/ui/UiDropdown.vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import { referenceListsApi } from '@/reference/api'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -62,6 +63,7 @@ const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) :
 const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const showInactive = ref(route.query.inactive === '1')
 let searchTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(searchTimer))
 
 function syncQuery(): void {
   const query = { ...route.query }
@@ -86,6 +88,43 @@ watch(showInactive, () => {
 
 const accounts = ref<AccountSummary[]>([])
 const multicurrency = ref(false)
+const accountColumnChoices = [
+  { key: 'subtype', label: 'Subtype' },
+  { key: 'description', label: 'Description' },
+  { key: 'currency', label: 'Currency' },
+  { key: 'balance', label: 'Balance' },
+  { key: 'id', label: 'Account ID (API)' },
+] as const
+type AccountColumn = (typeof accountColumnChoices)[number]['key']
+const columnsOpen = ref(false)
+const columnTrigger = ref<HTMLButtonElement>()
+const availableColumns = computed(() => accountColumnChoices.filter(({ key }) => key !== 'currency' || multicurrency.value))
+const columnStorageKey = computed(() => `lineledger.account-columns:${me.value?.id ?? ''}:${slug.value}`)
+const visibleColumns = ref<AccountColumn[]>([])
+const enabledColumns = computed(() => availableColumns.value.filter(({ key }) => visibleColumns.value.includes(key)).map(({ key }) => key))
+
+watch(columnStorageKey, (key) => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) ?? '["subtype","balance"]')
+    visibleColumns.value = Array.isArray(stored)
+      ? accountColumnChoices.filter(({ key }) => stored.includes(key)).map(({ key }) => key)
+      : ['subtype', 'balance']
+  } catch {
+    visibleColumns.value = ['subtype', 'balance']
+  }
+}, { immediate: true })
+
+function closeColumns(restoreFocus = false): void {
+  if (!columnsOpen.value) return
+  columnsOpen.value = false
+  if (restoreFocus) columnTrigger.value?.focus()
+}
+
+function setAccountColumn(column: AccountColumn, event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked
+  visibleColumns.value = checked ? [...visibleColumns.value, column] : visibleColumns.value.filter((key) => key !== column)
+  localStorage.setItem(columnStorageKey.value, JSON.stringify(visibleColumns.value))
+}
 const currencyOptions = ref<string[]>([])
 const homeCurrency = ref('USD')
 const companyToday = ref(todayDateString())
@@ -221,6 +260,7 @@ const chartResult = computed(() => chartCommit.value ?? chartPreview.value)
 interface AccountRow {
   account: AccountSummary
   depth: number
+  rollup?: number
 }
 
 function compareAccounts(a: AccountSummary, b: AccountSummary): number {
@@ -232,14 +272,15 @@ function compareAccounts(a: AccountSummary, b: AccountSummary): number {
 }
 
 const accountRows = computed<AccountRow[]>(() => {
+  if (search.value.trim()) {
+    return [...accounts.value].sort(compareAccounts).map((account) => ({ account, depth: 0 }))
+  }
   const byId = new Map(accounts.value.map((account) => [account.id, account]))
   const children = new Map<number, AccountSummary[]>()
   const roots: AccountSummary[] = []
   for (const account of accounts.value) {
-    const parentId =
-      account.parent_id && account.parent_id !== account.id && byId.has(account.parent_id)
-        ? account.parent_id
-        : 0
+    const parent = account.parent_id ? byId.get(account.parent_id) : undefined
+    const parentId = parent && parent.id !== account.id && parent.type === account.type ? parent.id : 0
     if (parentId === 0) {
       roots.push(account)
       continue
@@ -255,15 +296,16 @@ const accountRows = computed<AccountRow[]>(() => {
 
   const rows: AccountRow[] = []
   const seen = new Set<number>()
-  function visit(account: AccountSummary, depth: number): void {
-    if (seen.has(account.id)) {
-      return
-    }
+  function visit(account: AccountSummary, depth: number): number {
+    if (seen.has(account.id)) return 0
     seen.add(account.id)
-    rows.push({ account, depth })
-    for (const child of children.get(account.id) ?? []) {
-      visit(child, depth + 1)
-    }
+    const row: AccountRow = { account, depth }
+    rows.push(row)
+    let total = account.balance_cents
+    const descendants = children.get(account.id)?.filter((child) => !seen.has(child.id)) ?? []
+    for (const child of descendants) total += visit(child, depth + 1)
+    if (descendants.length) row.rollup = total
+    return total
   }
   for (const root of roots) {
     visit(root, 0)
@@ -802,6 +844,29 @@ async function loadTaxCodes(): Promise<void> {
             <input v-model="showInactive" type="checkbox" data-testid="accounts-show-inactive" />
             {{ t('accountsShowInactive') }}
           </label>
+          <UiDropdown :open="columnsOpen" end class="ml-auto" @toggle="columnsOpen = true" @close="closeColumns()" @keydown.esc.stop="closeColumns(true)">
+            <template #trigger>
+              <button
+                ref="columnTrigger"
+                type="button"
+                class="ui-button ui-button-ghost ui-button-sm"
+                :aria-expanded="columnsOpen"
+                data-testid="accounts-columns-button"
+                @click="columnsOpen = !columnsOpen"
+              >Columns <UiIcon name="chevron-down" /></button>
+            </template>
+            <fieldset aria-label="Visible account columns">
+              <label v-for="column in availableColumns" :key="column.key" class="ui-menu-item flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  :checked="visibleColumns.includes(column.key)"
+                  :data-testid="`accounts-column-${column.key}`"
+                  @change="setAccountColumn(column.key, $event)"
+                />
+                {{ column.label }}
+              </label>
+            </fieldset>
+          </UiDropdown>
         </div>
 
         <p v-if="!accounts.length" class="rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground">
@@ -814,16 +879,17 @@ async function loadTaxCodes(): Promise<void> {
               <tr>
                 <th class="px-3 py-2 font-medium">{{ t('accountsColCode') }}</th>
                 <th class="px-3 py-2 font-medium">{{ t('accountsColName') }}</th>
-                <th class="hidden lg:table-cell">{{ t('accountsColSubtype') }}</th>
-                <th v-if="multicurrency" class="hidden lg:table-cell">Currency</th>
-                <th class="hidden lg:table-cell">{{ t('accountsColStatus') }}</th>
-                <th class="px-3 py-2 text-right font-medium">{{ t('accountsColBalance') }}</th>
+                <th
+                  v-for="column in availableColumns.filter(({ key }) => enabledColumns.includes(key))"
+                  :key="column.key"
+                  :class="column.key === 'balance' ? 'text-right whitespace-nowrap' : 'hidden lg:table-cell'"
+                >{{ column.label }}</th>
                 <th class="w-12"><span class="sr-only">{{ t('accountsColActions') }}</span></th>
               </tr>
             </thead>
             <tbody v-for="group in accountGroups" :key="group.type">
               <tr>
-                <th scope="rowgroup" :colspan="multicurrency ? 7 : 6" class="bg-secondary text-sm font-semibold">
+                <th scope="rowgroup" :colspan="enabledColumns.length + 3" class="bg-secondary text-sm font-semibold">
                   {{ groupLabels[group.type] || typeLabel(group.type) }}
                 </th>
               </tr>
@@ -834,7 +900,7 @@ async function loadTaxCodes(): Promise<void> {
                 :data-testid="`account-row-${row.account.id}`"
                 :data-depth="row.depth"
               >
-                <td class="px-3 py-2 font-mono wrap-anywhere">
+                <td class="px-3 py-2 font-mono whitespace-nowrap">
                   <RouterLink
                     :to="`/${String(route.params.company)}/reports/general-ledger?account=${row.account.id}`"
                     class="hover:underline"
@@ -847,29 +913,34 @@ async function loadTaxCodes(): Promise<void> {
                     class="hover:underline"
                     :style="{ paddingLeft: `${row.depth}rem` }"
                   >{{ row.account.name }}</RouterLink>
+                  <div class="mt-1 flex flex-wrap gap-1" :style="{ paddingLeft: `${row.depth}rem` }">
+                    <span
+                      v-if="row.account.active"
+                      class="rounded-full bg-positive-bg px-2 py-0.5 text-xs text-positive"
+                    >
+                      {{ t('accountsActiveBadge') }}
+                    </span>
+                    <span v-else class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                      {{ t('accountsInactiveBadge') }}
+                    </span>
+                    <span
+                      v-if="row.account.system"
+                      class="ml-1 rounded-full border border-border px-2 py-0.5 text-xs"
+                    >
+                      {{ t('accountsSystemBadge') }}
+                    </span>
+                  </div>
                 </td>
-                <td class="hidden wrap-anywhere lg:table-cell">{{ subtypeLabel(row.account.subtype) }}</td>
-                <td v-if="multicurrency" class="hidden lg:table-cell">{{ row.account.currency_code || homeCurrency }}</td>
-                <td class="hidden wrap-anywhere lg:table-cell">
-                  <span
-                    v-if="row.account.active"
-                    class="rounded-full bg-positive-bg px-2 py-0.5 text-xs text-positive"
-                  >
-                    {{ t('accountsActiveBadge') }}
-                  </span>
-                  <span v-else class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                    {{ t('accountsInactiveBadge') }}
-                  </span>
-                  <span
-                    v-if="row.account.system"
-                    class="ml-1 rounded-full border border-border px-2 py-0.5 text-xs"
-                  >
-                    {{ t('accountsSystemBadge') }}
-                  </span>
-                </td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                <td v-if="enabledColumns.includes('subtype')" class="hidden wrap-anywhere lg:table-cell">{{ subtypeLabel(row.account.subtype) }}</td>
+                <td v-if="enabledColumns.includes('description')" class="hidden wrap-anywhere lg:table-cell">{{ row.account.description }}</td>
+                <td v-if="enabledColumns.includes('currency')" class="hidden whitespace-nowrap lg:table-cell">{{ row.account.currency_code || homeCurrency }}</td>
+                <td v-if="enabledColumns.includes('balance')" class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ formatCents(row.account.balance_cents) }}
+                  <div v-if="row.rollup !== undefined" class="font-sans text-xs text-muted-foreground" data-testid="account-rollup-balance">
+                    {{ formatCents(row.rollup) }} incl. sub-accounts
+                  </div>
                 </td>
+                <td v-if="enabledColumns.includes('id')" class="hidden font-mono whitespace-nowrap lg:table-cell">{{ row.account.id }}</td>
                 <td>
                   <BankingActionsMenu :label="t('accountsColActions') + ' · ' + row.account.name" compact data-testid="account-row-actions">
                     <RouterLink

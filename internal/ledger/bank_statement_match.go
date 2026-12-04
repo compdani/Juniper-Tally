@@ -747,25 +747,7 @@ func loadCandidateBookLines(
 
 	statementFigureExpr := "0"
 	if isForeign {
-		statementFigureExpr = `
-			CASE WHEN (
-				je.source_kind IN ('bank_statement_import', 'bank_reconciliation')
-				OR EXISTS (
-					SELECT 1
-					FROM ` + CollectionJournalEntries + ` AS orig
-					WHERE orig.id = je.reverses_entry
-					  AND orig.company = je.company
-					  AND orig.source_kind IN ('bank_statement_import', 'bank_reconciliation')
-					  AND NOT EXISTS (
-						  SELECT 1
-						  FROM ` + CollectionJournalLines + ` AS orig_line
-						  WHERE orig_line.journal_entry = orig.id
-							AND orig_line.company = orig.company
-							AND orig_line.account = jl.account
-							AND orig_line.currency_code != ''
-					  )
-				)
-			) THEN 1 ELSE 0 END`
+		statementFigureExpr = bankStatementFigureSQL
 	}
 
 	var rows []candidateRow
@@ -948,6 +930,28 @@ func loadCommittedMatchedJournalLineRecordIDs(
 	}
 	return out, nil
 }
+
+// bankStatementFigureSQL recognizes legacy bank entries written in statement
+// units and their reversals. Callers join journal lines as jl and entries as je.
+const bankStatementFigureSQL = `
+			CASE WHEN (
+				je.source_kind IN ('bank_statement_import', 'bank_reconciliation')
+				OR EXISTS (
+					SELECT 1
+					FROM ` + CollectionJournalEntries + ` AS orig
+					WHERE orig.id = je.reverses_entry
+					  AND orig.company = je.company
+					  AND orig.source_kind IN ('bank_statement_import', 'bank_reconciliation')
+					  AND NOT EXISTS (
+						  SELECT 1
+						  FROM ` + CollectionJournalLines + ` AS orig_line
+						  WHERE orig_line.journal_entry = orig.id
+							AND orig_line.company = orig.company
+							AND orig_line.account = jl.account
+							AND orig_line.currency_code != ''
+					  )
+				)
+			) THEN 1 ELSE 0 END`
 
 // isVoidPairSettledOnAccount reports whether either half of a voided entry pair
 // (original or reversal) has any line on bankAccountRecordID that is cleared,

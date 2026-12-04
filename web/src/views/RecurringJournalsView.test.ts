@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseCombo, comboValue } from '@/components/ui/comboTestUtils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -318,7 +319,7 @@ describe('RecurringJournalsView', () => {
     )
     const { wrapper } = await mountAt('/acme/recurring-journal/rj-1/edit', fake)
     expect(
-      (wrapper.get('[data-testid="recurring-journal-contact-0"]').element as HTMLSelectElement).value,
+      comboValue(wrapper.get('[data-testid="recurring-journal-contact-0"]')),
     ).toBe('7')
   })
 
@@ -370,16 +371,16 @@ describe('RecurringJournalsView', () => {
     const { wrapper } = await mountAt('/acme/recurring-journal/create', fake)
 
     await wrapper.get('[data-testid="recurring-journal-name"]').setValue('Monthly rent')
-    await wrapper.get('[data-testid="recurring-journal-account-0"]').setValue('3')
+    await chooseCombo(wrapper.get('[data-testid="recurring-journal-account-0"]'), 3)
     await wrapper.get('[data-testid="recurring-journal-debit-0"]').setValue('100.00')
-    await wrapper.get('[data-testid="recurring-journal-account-1"]').setValue('1')
+    await chooseCombo(wrapper.get('[data-testid="recurring-journal-account-1"]'), 1)
     await wrapper.get('[data-testid="recurring-journal-credit-1"]').setValue('100.00')
     await wrapper.get('[data-testid="recurring-journal-form"]').trigger('submit')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('Select a customer or vendor')
     expect(fake.createJournal).not.toHaveBeenCalled()
 
-    await wrapper.get('[data-testid="recurring-journal-contact-0"]').setValue('7')
+    await chooseCombo(wrapper.get('[data-testid="recurring-journal-contact-0"]'), 7)
     await wrapper.get('[data-testid="recurring-journal-form"]').trigger('submit')
     await flushPromises()
     expect(fake.createJournal).toHaveBeenCalledWith(
@@ -402,7 +403,7 @@ describe('RecurringJournalsView', () => {
       'November rent',
     )
     expect(
-      (wrapper.get('[data-testid="recurring-journal-contact-0"]').element as HTMLSelectElement).value,
+      comboValue(wrapper.get('[data-testid="recurring-journal-contact-0"]')),
     ).toBe('7')
 
     await wrapper.get('[data-testid="recurring-journal-form"]').trigger('submit')
@@ -425,9 +426,9 @@ describe('RecurringJournalsView', () => {
     const { wrapper } = await mountAt('/acme/recurring-journal/create', fake)
 
     await wrapper.get('[data-testid="recurring-journal-name"]').setValue('Unbalanced')
-    await wrapper.get('[data-testid="recurring-journal-account-0"]').setValue('1')
+    await chooseCombo(wrapper.get('[data-testid="recurring-journal-account-0"]'), 1)
     await wrapper.get('[data-testid="recurring-journal-debit-0"]').setValue('10.00')
-    await wrapper.get('[data-testid="recurring-journal-account-1"]').setValue('2')
+    await chooseCombo(wrapper.get('[data-testid="recurring-journal-account-1"]'), 2)
     await wrapper.get('[data-testid="recurring-journal-credit-1"]').setValue('9.00')
     await wrapper.get('[data-testid="recurring-journal-form"]').trigger('submit')
     await flushPromises()
@@ -444,9 +445,9 @@ describe('RecurringJournalsView', () => {
     const { wrapper } = await mountAt('/acme/recurring-journal/create', fake)
 
     await wrapper.get('[data-testid="recurring-journal-name"]').setValue('Rent')
-    await wrapper.get('[data-testid="recurring-journal-account-0"]').setValue('1')
+    await chooseCombo(wrapper.get('[data-testid="recurring-journal-account-0"]'), 1)
     await wrapper.get('[data-testid="recurring-journal-debit-0"]').setValue('10.00')
-    await wrapper.get('[data-testid="recurring-journal-account-1"]').setValue('2')
+    await chooseCombo(wrapper.get('[data-testid="recurring-journal-account-1"]'), 2)
     await wrapper.get('[data-testid="recurring-journal-credit-1"]').setValue('10.00')
     await wrapper.get('[data-testid="recurring-journal-form"]').trigger('submit')
     await flushPromises()
@@ -454,5 +455,13 @@ describe('RecurringJournalsView', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain(
       'Select a valid account for every journal line.',
     )
+  })
+
+  it('removes the chosen line', async () => {
+    const { wrapper } = await mountAt('/acme/recurring-journal/rj-1/edit', makeFake())
+    const before = wrapper.findAll('[data-testid^="recurring-journal-debit-"]').map((input) => (input.element as HTMLInputElement).value)
+    await wrapper.get('[data-testid="recurring-journal-remove-0"]').trigger('click')
+    const after = wrapper.findAll('[data-testid^="recurring-journal-debit-"]').map((input) => (input.element as HTMLInputElement).value)
+    expect(after).toEqual(before.slice(1))
   })
 })

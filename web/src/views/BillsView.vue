@@ -909,7 +909,8 @@ onMounted(loadInitial)
             class="mt-1"
             @update:model-value="applyVendorDefaults"
             :placeholder="t('billsVendorPlaceholder')"
-            :options="vendors.map((option) => ({ id: option.id, label: option.display_name }))"
+            clearable
+            :options="vendors.map((option) => ({ value: option.id, label: option.display_name }))"
             allow-create
             @create="formNewVendor = $event"
           />
@@ -1018,7 +1019,8 @@ onMounted(loadInitial)
                       :aria-label="t('documentLineItem')"
                       @update:model-value="applyItem(line)"
                       :placeholder="t('documentLineItemPlaceholder')"
-                      :options="itemOptions.map((option) => ({ id: option.id, label: option.name, sublabel: option.sku }))"
+                      clearable
+                      :options="itemOptions.map((option) => ({ value: option.id, label: option.name, sublabel: option.sku }))"
                     />
                 </td>
                 <td class="block xl:table-cell">
@@ -1040,7 +1042,8 @@ onMounted(loadInitial)
                       @update:model-value="selectLineAccount(line)"
                       :aria-label="t('documentLineAccount')"
                       :placeholder="t('documentLineAccountPlaceholder')"
-                      :options="selectableAccounts.map((option) => ({ id: option.id, label: accountOptionLabel(option) }))"
+                      clearable
+                      :options="selectableAccounts.map((option) => ({ value: option.id, label: accountOptionLabel(option) }))"
                     />
                 </td>
                 <td class="block xl:table-cell">
@@ -1088,7 +1091,8 @@ onMounted(loadInitial)
                         @update:model-value="line.tax_overrides = prunePurchaseOverrides(line).tax_overrides"
                         :aria-label="t('documentLineTax')"
                       :placeholder="t('documentLineTaxPlaceholder')"
-                        :options="taxCodeOptions.map((option) => ({ id: option.id, label: taxCodeLabel(option) }))"
+                        clearable
+                        :options="taxCodeOptions.map((option) => ({ value: option.id, label: taxCodeLabel(option) }))"
                       />
                     <div v-if="line.tax_code_id" class="mt-1">
                       <input
@@ -1107,7 +1111,8 @@ onMounted(loadInitial)
                         @update:model-value="line.tax_overrides = prunePurchaseOverrides(line).tax_overrides"
                         :aria-label="t('documentLineSecondTax')"
                       :placeholder="t('documentLineSecondTax')"
-                        :options="taxCodeOptions.map((option) => ({ id: option.id, label: taxCodeLabel(option) }))"
+                        clearable
+                        :options="taxCodeOptions.map((option) => ({ value: option.id, label: taxCodeLabel(option) }))"
                       />
                     <div v-if="line.secondary_tax_code_id" class="mt-1">
                       <input
@@ -1315,7 +1320,8 @@ onMounted(loadInitial)
               class="mt-1"
               @update:model-value="applyPaymentVendorDefaults"
               :placeholder="t('billsVendorPlaceholder')"
-              :options="vendors.map((option) => ({ id: option.id, label: option.display_name }))"
+              clearable
+              :options="vendors.map((option) => ({ value: option.id, label: option.display_name }))"
             />
           </div>
           <div>
@@ -1347,7 +1353,8 @@ onMounted(loadInitial)
               data-testid="payment-account"
               class="mt-1"
               :placeholder="t('paymentAccountPlaceholder')"
-              :options="paymentAccounts.map((option) => ({ id: option.id, label: accountOptionLabel(option) }))"
+              clearable
+              :options="paymentAccounts.map((option) => ({ value: option.id, label: accountOptionLabel(option) }))"
             />
           </div>
           <div>

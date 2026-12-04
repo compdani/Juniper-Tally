@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseCombo } from '@/components/ui/comboTestUtils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -222,6 +223,20 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/deposi
 }
 
 describe('DepositsView', () => {
+  it('saves the account chosen in the other-deposit line picker', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/deposits/create')
+    await wrapper.get('[data-testid="deposit-add-line"]').trigger('click')
+    await chooseCombo(wrapper.get('[data-testid="deposit-line-account"]'), 7)
+    await wrapper.get('[data-testid="deposit-line-description"]').setValue('Utility rebate')
+    await wrapper.get('[data-testid="deposit-line-amount"]').setValue('42.15')
+    await wrapper.get('[data-testid="deposit-form"]').trigger('submit')
+    await flushPromises()
+    expect(fake.createDeposit).toHaveBeenCalledWith('acme', expect.objectContaining({
+      lines: [expect.objectContaining({ account_id: 7, description: 'Utility rebate', amount_cents: 4215 })],
+    }))
+  })
+
   it('lists deposits with bank, amount, and status', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
@@ -442,5 +457,35 @@ describe('DepositsView', () => {
     await flushPromises()
     expect(order()).toEqual(['deposit-receipt-21', 'deposit-receipt-22', 'deposit-receipt-23'])
     expect(header('Date').text()).toContain('↑')
+  })
+
+  it('deletes a draft from the show page only when confirmed', async () => {
+    const fake = makeFake()
+    const remove = vi.mocked((fake.api as unknown as { deleteDeposit: ReturnType<typeof vi.fn> }).deleteDeposit)
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const { wrapper } = await mountView(fake, '/acme/deposits/3', fakeLocks())
+    await flushPromises()
+    const trigger = async () => {
+      if (!wrapper.find('[data-testid="deposit-delete"]').exists()) await wrapper.get('[data-testid="row-actions"]').trigger('click')
+      await wrapper.get('[data-testid="deposit-delete"]').trigger('click')
+      await flushPromises()
+      await flushPromises()
+    }
+    await trigger()
+    expect(remove).not.toHaveBeenCalled()
+    confirm.mockReturnValue(true)
+    await trigger()
+    expect(remove).toHaveBeenCalledExactlyOnceWith('acme', 3, { token: 'tok', version: '9' })
+  })
+
+  it('posts a draft from the show page under a lease', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/deposits/3', fakeLocks())
+    await flushPromises()
+    await wrapper.get('[data-testid="deposit-post"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(fake.runDepositAction).toHaveBeenCalledExactlyOnceWith('acme', 3, 'post', { token: 'tok', version: '9' })
   })
 })

@@ -730,7 +730,7 @@ onMounted(loadInitial)
 
     <form
       v-if="formOpen"
-      class="ui-card mt-6 bg-card p-5"
+      class="mt-6 space-y-6"
       data-testid="asset-form"
       @submit.prevent="saveAsset"
     >
@@ -738,225 +738,253 @@ onMounted(loadInitial)
         Source <RouterLink class="underline" :to="sourceLink(formSource.source_type, formSource.source_id)">{{ sourceName(formSource.source_type) }} #{{ formSource.source_id }}</RouterLink>
       </p>
       <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
-      <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div>
-          <label class="text-sm font-medium" for="asset-name">{{ t('assetsName') }}</label>
-          <input
-            id="asset-name"
-            v-model="formName"
-            data-testid="asset-name"
-            class="ui-field mt-1 px-3 py-2"
-            type="text"
-            autocomplete="off"
-          />
+      <fieldset class="border-t border-border pt-3">
+        <legend class="pr-3 text-sm font-semibold">Identification</legend>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label class="text-sm font-medium" for="asset-number">{{ t('assetsNumber') }}</label>
+              <input
+                id="asset-number"
+                v-model="formNumber"
+                data-testid="asset-number"
+                class="ui-field mt-1 px-3 py-2"
+                type="text"
+                autocomplete="off"
+                :placeholder="t('assetsNumberHint')"
+              />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="asset-name">{{ t('assetsName') }}</label>
+              <input
+                id="asset-name"
+                v-model="formName"
+                data-testid="asset-name"
+                class="ui-field mt-1 px-3 py-2"
+                type="text"
+                autocomplete="off"
+              />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="asset-category">{{ t('assetsCategory') }}</label>
+              <select
+                id="asset-category"
+                v-model.number="formCategory"
+                @change="applyCategoryDefaults"
+                data-testid="asset-category"
+                class="ui-field mt-1 px-3 py-2"
+              >
+                <option :value="null">{{ t('assetsCategoryNone') }}</option>
+                <option v-for="category in categories" :key="category.id" :value="category.id">
+                  {{ category.name }}
+                </option>
+              </select>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="text-sm font-medium" for="asset-description">{{ t('assetsDescription') }}</label>
+              <input
+                id="asset-description"
+                v-model="formDescription"
+                data-testid="asset-description"
+                class="ui-field mt-1 px-3 py-2"
+                type="text"
+              />
+            </div>
         </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-number">{{ t('assetsNumber') }}</label>
-          <input
-            id="asset-number"
-            v-model="formNumber"
-            data-testid="asset-number"
-            class="ui-field mt-1 px-3 py-2"
-            type="text"
-            autocomplete="off"
-            :placeholder="t('assetsNumberHint')"
-          />
+      </fieldset>
+      <fieldset class="border-t border-border pt-3">
+        <legend class="pr-3 text-sm font-semibold">Acquisition</legend>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label class="text-sm font-medium" for="asset-acquired">{{ t('assetsAcquiredDate') }}</label>
+              <input
+                id="asset-acquired"
+                v-model="formAcquired"
+                data-testid="asset-acquired"
+                class="ui-field mt-1 px-3 py-2"
+                type="date"
+              />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="asset-in-service">{{ t('assetsInServiceDate') }}</label>
+              <input
+                id="asset-in-service"
+                v-model="formInService"
+                data-testid="asset-in-service"
+                class="ui-field mt-1 px-3 py-2"
+                type="date"
+              />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="asset-cost">{{ t('assetsCost') }}</label>
+              <input
+                id="asset-cost"
+                v-model="formCost"
+                data-testid="asset-cost"
+                class="ui-field mt-1 px-3 py-2 text-right font-mono"
+                type="text"
+                inputmode="decimal"
+              />
+            </div>
         </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-life">{{ t('assetsUsefulLife') }}</label>
-          <input
-            id="asset-life"
-            v-model="formLife"
-            data-testid="asset-life"
-            class="ui-field mt-1 px-3 py-2"
-            type="number"
-            min="1"
-            max="1200"
-          />
+      </fieldset>
+      <fieldset class="border-t border-border pt-3">
+        <legend class="pr-3 text-sm font-semibold">GL accounts</legend>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label class="text-sm font-medium" for="asset-account">{{ t('assetsAssetAccount') }}</label>
+              <select
+                id="asset-account"
+                v-model.number="formAssetAccount"
+                data-testid="asset-account"
+                class="ui-field mt-1 px-3 py-2"
+              >
+                <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
+                <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
+                  {{ accountOptionLabel(account) }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="asset-accum-account">{{ t('assetsAccumAccount') }}</label>
+              <select
+                id="asset-accum-account"
+                v-model.number="formAccumAccount"
+                data-testid="asset-accum-account"
+                class="ui-field mt-1 px-3 py-2"
+              >
+                <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
+                <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
+                  {{ accountOptionLabel(account) }}
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="asset-expense-account">{{ t('assetsExpenseAccount') }}</label>
+              <select
+                id="asset-expense-account"
+                v-model.number="formExpenseAccount"
+                data-testid="asset-expense-account"
+                class="ui-field mt-1 px-3 py-2"
+              >
+                <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
+                <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
+                  {{ accountOptionLabel(account) }}
+                </option>
+              </select>
+            </div>
         </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-acquired">{{ t('assetsAcquiredDate') }}</label>
-          <input
-            id="asset-acquired"
-            v-model="formAcquired"
-            data-testid="asset-acquired"
-            class="ui-field mt-1 px-3 py-2"
-            type="date"
-          />
+      </fieldset>
+      <fieldset class="border-t border-border pt-3">
+        <legend class="pr-3 text-sm font-semibold">Details</legend>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label class="text-sm font-medium" for="asset-serial">{{ t('assetsSerial') }}</label>
+              <input
+                id="asset-serial"
+                v-model="formSerial"
+                data-testid="asset-serial"
+                class="ui-field mt-1 px-3 py-2"
+                type="text"
+              />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="asset-location">{{ t('assetsLocation') }}</label>
+              <input
+                id="asset-location"
+                v-model="formLocation"
+                data-testid="asset-location"
+                class="ui-field mt-1 px-3 py-2"
+                type="text"
+              />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="text-sm font-medium" for="asset-notes">{{ t('assetsNotes') }}</label>
+              <input
+                id="asset-notes"
+                v-model="formNotes"
+                data-testid="asset-notes"
+                class="ui-field mt-1 px-3 py-2"
+                type="text"
+              />
+            </div>
         </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-in-service">{{ t('assetsInServiceDate') }}</label>
-          <input
-            id="asset-in-service"
-            v-model="formInService"
-            data-testid="asset-in-service"
-            class="ui-field mt-1 px-3 py-2"
-            type="date"
-          />
+      </fieldset>
+      <fieldset class="border-t border-border pt-3">
+        <legend class="pr-3 text-sm font-semibold">Depreciation</legend>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label class="text-sm font-medium" for="asset-life">{{ t('assetsUsefulLife') }}</label>
+              <input
+                id="asset-life"
+                v-model="formLife"
+                data-testid="asset-life"
+                class="ui-field mt-1 px-3 py-2"
+                type="number"
+                min="1"
+                max="1200"
+              />
+            </div>
+            <div>
+              <label class="text-sm font-medium" for="asset-salvage">{{ t('assetsSalvage') }}</label>
+              <input
+                id="asset-salvage"
+                v-model="formSalvage"
+                data-testid="asset-salvage"
+                class="ui-field mt-1 px-3 py-2 text-right font-mono"
+                type="text"
+                inputmode="decimal"
+              />
+            </div>
+            <label class="flex items-center gap-2 text-sm font-medium">
+              <input v-model="formAuto" type="checkbox" data-testid="asset-auto" />
+              {{ t('assetsAutoDepreciate') }}
+            </label>
         </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-cost">{{ t('assetsCost') }}</label>
-          <input
-            id="asset-cost"
-            v-model="formCost"
-            data-testid="asset-cost"
-            class="ui-field mt-1 px-3 py-2 text-right font-mono"
-            type="text"
-            inputmode="decimal"
-          />
+      </fieldset>
+      <fieldset class="border-t border-border pt-3">
+        <legend class="pr-3 text-sm font-semibold">Status</legend>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label class="text-sm font-medium" for="asset-status">{{ t('assetsStatus') }}</label>
+              <select
+                id="asset-status"
+                v-model="formStatus"
+                data-testid="asset-status"
+                class="ui-field mt-1 px-3 py-2"
+              >
+                <option value="disposed">{{ t('assetsStatusDisposed') }}</option>
+                <option value="sold">{{ t('assetsStatusSold') }}</option>
+                <option value="lost">{{ t('assetsStatusLost') }}</option>
+                <option value="in-service">{{ t('assetsStatusInService') }}</option>
+              </select>
+            </div>
+            <div v-if="formStatus !== 'in-service' || formDisposedAt || formDisposalNotes">
+              <label class="text-sm font-medium" for="asset-disposed-at">{{ t('assetsDisposedAt') }}</label>
+              <input
+                id="asset-disposed-at"
+                v-model="formDisposedAt"
+                data-testid="asset-disposed-at"
+                class="ui-field mt-1 px-3 py-2"
+                type="date"
+              />
+            </div>
+            <div v-if="formStatus !== 'in-service' || formDisposedAt || formDisposalNotes" class="sm:col-span-2">
+              <label class="text-sm font-medium" for="asset-disposal-notes">{{ t('assetsDisposalNotes') }}</label>
+              <input
+                id="asset-disposal-notes"
+                v-model="formDisposalNotes"
+                data-testid="asset-disposal-notes"
+                class="ui-field mt-1 px-3 py-2"
+                type="text"
+              />
+            </div>
+            <label class="flex items-center gap-2 text-sm font-medium">
+              <input v-model="formActive" type="checkbox" data-testid="asset-active" />
+              {{ t('assetsActive') }}
+            </label>
         </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-salvage">{{ t('assetsSalvage') }}</label>
-          <input
-            id="asset-salvage"
-            v-model="formSalvage"
-            data-testid="asset-salvage"
-            class="ui-field mt-1 px-3 py-2 text-right font-mono"
-            type="text"
-            inputmode="decimal"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-account">{{ t('assetsAssetAccount') }}</label>
-          <select
-            id="asset-account"
-            v-model.number="formAssetAccount"
-            data-testid="asset-account"
-            class="ui-field mt-1 px-3 py-2"
-          >
-            <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
-            <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
-              {{ accountOptionLabel(account) }}
-            </option>
-          </select>
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-accum-account">{{ t('assetsAccumAccount') }}</label>
-          <select
-            id="asset-accum-account"
-            v-model.number="formAccumAccount"
-            data-testid="asset-accum-account"
-            class="ui-field mt-1 px-3 py-2"
-          >
-            <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
-            <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
-              {{ accountOptionLabel(account) }}
-            </option>
-          </select>
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-expense-account">{{ t('assetsExpenseAccount') }}</label>
-          <select
-            id="asset-expense-account"
-            v-model.number="formExpenseAccount"
-            data-testid="asset-expense-account"
-            class="ui-field mt-1 px-3 py-2"
-          >
-            <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
-            <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
-              {{ accountOptionLabel(account) }}
-            </option>
-          </select>
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-category">{{ t('assetsCategory') }}</label>
-          <select
-            id="asset-category"
-            v-model.number="formCategory"
-            @change="applyCategoryDefaults"
-            data-testid="asset-category"
-            class="ui-field mt-1 px-3 py-2"
-          >
-            <option :value="null">{{ t('assetsCategoryNone') }}</option>
-            <option v-for="category in categories" :key="category.id" :value="category.id">
-              {{ category.name }}
-            </option>
-          </select>
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-status">{{ t('assetsStatus') }}</label>
-          <select
-            id="asset-status"
-            v-model="formStatus"
-            data-testid="asset-status"
-            class="ui-field mt-1 px-3 py-2"
-          >
-            <option value="disposed">{{ t('assetsStatusDisposed') }}</option>
-            <option value="sold">{{ t('assetsStatusSold') }}</option>
-            <option value="lost">{{ t('assetsStatusLost') }}</option>
-            <option value="in-service">{{ t('assetsStatusInService') }}</option>
-          </select>
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-serial">{{ t('assetsSerial') }}</label>
-          <input
-            id="asset-serial"
-            v-model="formSerial"
-            data-testid="asset-serial"
-            class="ui-field mt-1 px-3 py-2"
-            type="text"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-location">{{ t('assetsLocation') }}</label>
-          <input
-            id="asset-location"
-            v-model="formLocation"
-            data-testid="asset-location"
-            class="ui-field mt-1 px-3 py-2"
-            type="text"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="asset-disposed-at">{{ t('assetsDisposedAt') }}</label>
-          <input
-            id="asset-disposed-at"
-            v-model="formDisposedAt"
-            data-testid="asset-disposed-at"
-            class="ui-field mt-1 px-3 py-2"
-            type="date"
-          />
-        </div>
-        <div class="sm:col-span-2">
-          <label class="text-sm font-medium" for="asset-description">{{ t('assetsDescription') }}</label>
-          <input
-            id="asset-description"
-            v-model="formDescription"
-            data-testid="asset-description"
-            class="ui-field mt-1 px-3 py-2"
-            type="text"
-          />
-        </div>
-        <div class="sm:col-span-2">
-          <label class="text-sm font-medium" for="asset-notes">{{ t('assetsNotes') }}</label>
-          <input
-            id="asset-notes"
-            v-model="formNotes"
-            data-testid="asset-notes"
-            class="ui-field mt-1 px-3 py-2"
-            type="text"
-          />
-        </div>
-        <div class="sm:col-span-2">
-          <label class="text-sm font-medium" for="asset-disposal-notes">{{ t('assetsDisposalNotes') }}</label>
-          <input
-            id="asset-disposal-notes"
-            v-model="formDisposalNotes"
-            data-testid="asset-disposal-notes"
-            class="ui-field mt-1 px-3 py-2"
-            type="text"
-          />
-        </div>
-        <label class="flex items-center gap-2 text-sm font-medium">
-          <input v-model="formAuto" type="checkbox" data-testid="asset-auto" />
-          {{ t('assetsAutoDepreciate') }}
-        </label>
-        <label class="flex items-center gap-2 text-sm font-medium">
-          <input v-model="formActive" type="checkbox" data-testid="asset-active" />
-          {{ t('assetsActive') }}
-        </label>
-      </div>
-      <div class="mt-5 flex flex-wrap gap-2">
+      </fieldset>
+      <div class="flex flex-wrap justify-end gap-2">
         <button
           type="submit"
           data-testid="save-asset"
@@ -1260,10 +1288,10 @@ onMounted(loadInitial)
               class="border-t border-border align-top"
               :data-testid="`asset-row-${asset.id}`"
             >
-              <td class="px-3 py-2 font-medium wrap-anywhere">{{ asset.asset_no }}</td>
+              <td class="max-w-40 truncate px-3 py-2 font-medium" :title="asset.asset_no">{{ asset.asset_no }}</td>
               <td class="px-3 py-2 wrap-anywhere">{{ asset.name }}</td>
-              <td class="px-3 py-2 wrap-anywhere">{{ asset.acquired_date }}</td>
-              <td class="px-3 py-2 wrap-anywhere">{{ asset.in_service_date || '—' }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ asset.acquired_date }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ asset.in_service_date || '—' }}</td>
               <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                 {{ formatCents(asset.cost_cents) }}
               </td>

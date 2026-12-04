@@ -343,7 +343,8 @@ onMounted(load)
 
 <template>
   <AppShell>
-    <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+    <RouterLink v-if="showMode || formMode" :to="{ name: 'banking-transfers', params: { company: slug } }" class="text-sm text-muted-foreground hover:underline">← Transfers</RouterLink>
+    <p v-else-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
     <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ showMode && detail ? 'Transfer ' + detail.transfer_no : formMode ? (editing ? 'Edit transfer' : t('transfersNew')) : t('transfersTitle') }}</h1>
@@ -372,7 +373,7 @@ onMounted(load)
 
     <form
       v-if="formOpen"
-      class="ui-card mt-6 bg-card p-4"
+      class="mt-6 space-y-5"
       data-testid="transfer-form"
       @submit.prevent="save(false)"
     >
@@ -412,7 +413,18 @@ onMounted(load)
           />
         </label>
         <label class="text-sm font-medium">
-          {{ t('transfersAmount') }} ({{ fromCurrency }})
+          {{ t('transfersNumber') }}
+          <input
+            v-model="formNumber"
+            data-testid="transfer-number"
+            class="ui-field mt-1 px-3 py-2"
+            type="text"
+          />
+        </label>
+      </div>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <label class="text-sm font-medium">
+          {{ isCrossCurrency ? `Amount sent (${fromCurrency})` : t('transfersAmount') }}
           <input
             v-model="formAmount"
             data-testid="transfer-amount"
@@ -422,7 +434,7 @@ onMounted(load)
           />
         </label>
         <label v-if="isCrossCurrency" class="text-sm font-medium">
-          {{ t('transfersAmount') }} ({{ toCurrency }})
+          Amount received ({{ toCurrency }})
           <input
             v-model="formToAmount"
             data-testid="transfer-to-amount"
@@ -431,30 +443,21 @@ onMounted(load)
             inputmode="decimal"
           />
         </label>
-        <p v-if="isCrossCurrency" class="text-sm text-muted-foreground sm:col-span-2">
-          {{ t('transfersCrossCurrency') }} — {{ t('transfersRateHint', { currency: toCurrency }) }}
-        </p>
-        <label class="text-sm font-medium">
-          {{ t('transfersNumber') }}
-          <input
-            v-model="formNumber"
-            data-testid="transfer-number"
-            class="ui-field mt-1 px-3 py-2"
-            type="text"
-          />
-        </label>
-        <label class="text-sm font-medium sm:col-span-2">
-          {{ t('transfersMemo') }}
-          <input
-            v-model="formMemo"
-            data-testid="transfer-memo"
-            class="ui-field mt-1 px-3 py-2"
-            type="text"
-          />
-        </label>
       </div>
+      <p v-if="isCrossCurrency" class="ui-card bg-muted p-3 text-sm text-muted-foreground">
+        This is a cross-currency transfer. Any difference in home-currency value posts to Exchange Gain or Loss.
+      </p>
+      <label class="block text-sm font-medium">
+        {{ t('transfersMemo') }}
+        <input
+          v-model="formMemo"
+          data-testid="transfer-memo"
+          class="ui-field mt-1 px-3 py-2"
+          type="text"
+        />
+      </label>
       <p v-if="formError" class="mt-3 text-sm text-destructive" data-testid="transfer-form-error">{{ formError }}</p>
-      <div class="mt-4 flex gap-2">
+      <div class="flex flex-wrap justify-end gap-2">
         <button
           type="submit"
           data-testid="save-transfer"
@@ -483,27 +486,42 @@ onMounted(load)
     </form>
 
     <section v-if="!loading && showMode && detail" class="mt-6 space-y-4" data-testid="transfer-detail">
-      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
-        <div><dt class="text-muted-foreground">{{ t('transfersNumber') }}</dt><dd class="font-mono">{{ detail.transfer_no }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('transfersDate') }}</dt><dd>{{ detail.transfer_date }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('transfersFrom') }}</dt><dd>{{ savedAccountLabel(detail.from_account_id, detail.from_account_label) }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('transfersTo') }}</dt><dd>{{ savedAccountLabel(detail.to_account_id, detail.to_account_label) }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('transfersAmount') }}</dt><dd class="font-mono">{{ savedAmount(detail.from_amount_cents, detail.from_currency_code) }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('transfersAmount') }}</dt><dd class="font-mono">{{ savedAmount(detail.to_amount_cents, detail.to_currency_code) }}</dd></div>
-        <div v-if="detail.has_home_amount_cents && detail.from_currency_code !== detail.to_currency_code">
-          <dt class="text-muted-foreground">Home value</dt>
-          <dd class="font-mono">{{ savedAmount(detail.home_amount_cents ?? 0, detail.home_currency_code) }}</dd>
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p class="text-sm text-muted-foreground">{{ detail.transfer_date }} · {{ savedAccountLabel(detail.from_account_id, detail.from_account_label) }} → {{ savedAccountLabel(detail.to_account_id, detail.to_account_label) }}</p>
+          <div class="mt-2 flex items-center gap-2">
+            <UiBadge :tone="detail.status === 'posted' ? 'positive' : detail.status === 'draft' ? 'warning' : 'neutral'">{{ documentStatusLabel(detail.status) }}</UiBadge>
+            <RouterLink v-if="detail.journal_entry_id" :to="`/${slug}/accounting/journal-entries/${detail.journal_entry_id}`" class="text-sm underline">GL entry</RouterLink>
+          </div>
         </div>
-        <div><dt class="text-muted-foreground">{{ t('transfersStatus') }}</dt><dd>{{ documentStatusLabel(detail.status) }}</dd></div>
-        <div v-if="detail.journal_entry_id">
-          <RouterLink :to="`/${slug}/accounting/journal-entries/${detail.journal_entry_id}`" class="underline">GL entry</RouterLink>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button v-if="detail.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="openEdit(detail)">{{ t('transfersEdit') }}</button>
+          <button v-if="detail.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="postTransfer(detail)">{{ t('transfersPost') }}</button>
+          <button v-if="detail.status === 'posted'" type="button" :class="buttonClass" :disabled="busy" @click="voidTransfer(detail)">{{ t('transfersVoid') }}</button>
         </div>
-      </dl>
-      <div class="flex flex-wrap gap-2">
-        <button v-if="detail.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="openEdit(detail)">{{ t('transfersEdit') }}</button>
-        <button v-if="detail.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="postTransfer(detail)">{{ t('transfersPost') }}</button>
-        <button v-if="detail.status === 'posted'" type="button" :class="buttonClass" :disabled="busy" @click="voidTransfer(detail)">{{ t('transfersVoid') }}</button>
       </div>
+      <div class="ui-card overflow-x-auto">
+        <table class="ui-table" aria-label="Transfer amounts">
+          <tbody>
+            <tr>
+              <th scope="row" class="text-muted-foreground">{{ t('transfersFrom') }}</th>
+              <td class="text-right wrap-anywhere">{{ savedAccountLabel(detail.from_account_id, detail.from_account_label) }}</td>
+              <td class="text-right font-mono whitespace-nowrap">{{ savedAmount(detail.from_amount_cents, detail.from_currency_code) }}</td>
+            </tr>
+            <tr>
+              <th scope="row" class="text-muted-foreground">{{ t('transfersTo') }}</th>
+              <td class="text-right wrap-anywhere">{{ savedAccountLabel(detail.to_account_id, detail.to_account_label) }}</td>
+              <td class="text-right font-mono whitespace-nowrap">{{ savedAmount(detail.to_amount_cents, detail.to_currency_code) }}</td>
+            </tr>
+            <tr v-if="detail.has_home_amount_cents && detail.from_currency_code !== detail.to_currency_code">
+              <th scope="row" class="text-muted-foreground">Home value</th>
+              <td></td>
+              <td class="text-right font-mono whitespace-nowrap">{{ savedAmount(detail.home_amount_cents ?? 0, detail.home_currency_code) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-if="detail.memo" class="text-sm text-muted-foreground">{{ detail.memo }}</p>
     </section>
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('transfersLoading') }}</p>
@@ -552,7 +570,7 @@ onMounted(load)
           <tr v-for="transfer in transfers" :key="transfer.id" class="border-t border-border">
             <td class="whitespace-nowrap">{{ transfer.transfer_date }}</td>
             <td class="px-3 py-2 font-mono wrap-anywhere">
-              <RouterLink :to="{ name: 'banking-transfers-show', params: { company: slug, id: String(transfer.id) } }" class="underline">
+              <RouterLink :to="{ name: 'banking-transfers-show', params: { company: slug, id: String(transfer.id) } }" class="inline-block max-w-40 truncate align-bottom underline" :title="transfer.transfer_no">
                 {{ transfer.transfer_no }}
               </RouterLink>
             </td>

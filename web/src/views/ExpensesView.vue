@@ -1222,7 +1222,8 @@ onBeforeUnmount(() => {
             data-testid="expense-account"
             :aria-label="t('expensesPaidFrom')"
             :placeholder="t('expensesSelect')"
-            :options="options.payment_accounts.map((option) => ({ id: option.id, label: optionText(option.code, option.name, option.active) }))"
+            clearable
+            :options="options.payment_accounts.map((option) => ({ value: option.id, label: optionText(option.code, option.name, option.active) }))"
             @update:model-value="onPaymentAccountChange"
           />
           <span class="mt-1 block font-normal text-muted-foreground">{{ t('expensesPaidFromHint') }}</span>
@@ -1263,7 +1264,8 @@ onBeforeUnmount(() => {
               data-testid="expense-payee"
               :aria-label="t('expensesPaidTo')"
               :placeholder="t('expensesPayeeNameOnly')"
-              :options="options.payees.map((option) => ({ id: option.id, label: namedLabel(option.id, options.payees) }))"
+              clearable
+              :options="options.payees.map((option) => ({ value: option.id, label: namedLabel(option.id, options.payees) }))"
               @update:model-value="onPayeeChange"
               allow-create
               @create="newPayeeName = $event"
@@ -1306,7 +1308,8 @@ onBeforeUnmount(() => {
                   data-testid="line-account"
                   :aria-label="t('documentLineAccount')"
                   :placeholder="t('expensesSelect')"
-                  :options="options.line_accounts.filter((option) => lineAccountFits(option.currency_code)).map((option) => ({ id: option.id, label: optionText(option.code, option.name, option.active) }))"
+                  clearable
+                  :options="options.line_accounts.filter((option) => lineAccountFits(option.currency_code)).map((option) => ({ value: option.id, label: optionText(option.code, option.name, option.active) }))"
                   @update:model-value="line.accountId = $event"
                 />
               </td>
@@ -1322,7 +1325,8 @@ onBeforeUnmount(() => {
                   data-testid="line-tax"
                   :aria-label="t('documentLineTax')"
                   :placeholder="t('expensesNone')"
-                  :options="options.tax_codes.map((option) => ({ id: option.id, label: taxOptionText(option) }))"
+                  clearable
+                  :options="options.tax_codes.map((option) => ({ value: option.id, label: taxOptionText(option) }))"
                   @update:model-value="setLineTax(line, 'taxCodeId', $event)"
                 />
                 <input
@@ -1340,7 +1344,8 @@ onBeforeUnmount(() => {
                   data-testid="line-secondary-tax"
                   :aria-label="t('documentLineSecondTax')"
                   :placeholder="t('expensesSecondaryTax')"
-                  :options="options.tax_codes.filter((option) => option.id !== line.taxCodeId).map((option) => ({ id: option.id, label: taxOptionText(option) }))"
+                  clearable
+                  :options="options.tax_codes.filter((option) => option.id !== line.taxCodeId).map((option) => ({ value: option.id, label: taxOptionText(option) }))"
                   @update:model-value="setLineTax(line, 'secondaryTaxCodeId', $event)"
                 />
                 <input

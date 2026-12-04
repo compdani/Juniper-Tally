@@ -460,7 +460,8 @@ async function submitPay(): Promise<void> {
               v-model="employee" data-testid="reimbursement-employee" class="mt-1"
               placeholder="Select an employee"
               aria-label="Employee"
-              :options="options.employees.map((option) => ({ id: option.id, label: option.name }))"
+              clearable
+              :options="options.employees.map((option) => ({ value: option.id, label: option.name }))"
             />
           </label>
           <label class="space-y-1 text-sm">Reimbursement #
@@ -506,7 +507,8 @@ async function submitPay(): Promise<void> {
                     data-testid="reimbursement-line-account"
                     placeholder="Select an account"
                     aria-label="Expense account"
-                    :options="options.expense_accounts.map((option) => ({ id: option.id, label: `${option.code} · ${option.name}` }))"
+                    clearable
+                    :options="options.expense_accounts.map((option) => ({ value: option.id, label: `${option.code} · ${option.name}` }))"
                   />
                 </td>
                 <td class="block lg:table-cell">
@@ -528,7 +530,8 @@ async function submitPay(): Promise<void> {
                     data-testid="reimbursement-line-tax-code"
                     placeholder="None"
                     aria-label="Tax"
-                    :options="options.tax_codes.map((option) => ({ id: option.id, label: `${option.code} · ${option.rate}%` }))"
+                    clearable
+                    :options="options.tax_codes.map((option) => ({ value: option.id, label: `${option.code} · ${option.rate}%` }))"
                     @update:model-value="line.tax_overrides = prunePurchaseOverrides(line).tax_overrides"
                   />
                   <label v-if="line.tax_code_id" class="block text-xs text-muted-foreground">
@@ -539,7 +542,8 @@ async function submitPay(): Promise<void> {
                     v-model="line.secondary_tax_code_id"
                     aria-label="Second tax"
                     placeholder="Second tax"
-                    :options="options.tax_codes.map((option) => ({ id: option.id, label: `${option.code} · ${option.rate}%` }))"
+                    clearable
+                    :options="options.tax_codes.map((option) => ({ value: option.id, label: `${option.code} · ${option.rate}%` }))"
                     @update:model-value="line.tax_overrides = prunePurchaseOverrides(line).tax_overrides"
                   />
                   <label v-if="line.secondary_tax_code_id" class="block text-xs text-muted-foreground">

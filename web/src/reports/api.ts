@@ -161,6 +161,12 @@ export interface AccountRegisterEntry {
   credit_cents: number
   running_balance_cents: number
   cleared?: boolean
+  unsettled_void?: boolean
+  account_amounts?: {
+    signed_cents: number
+    running_balance_cents: number
+    missing: boolean
+  }
 }
 
 export interface RegisterAccount {
@@ -177,6 +183,14 @@ export interface AccountRegisterResult {
   closing_balance_cents: number
   ledger_balance_cents?: number
   cleared_balance_cents?: number
+  account_currency?: {
+    code: string
+    home_code: string
+    opening_balance_cents: number
+    closing_balance_cents: number
+    ledger_balance_cents: number
+    cleared_balance_cents: number
+  }
   entries: AccountRegisterEntry[]
 }
 

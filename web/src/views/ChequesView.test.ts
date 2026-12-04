@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseCombo, comboValue } from '@/components/ui/comboTestUtils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -233,11 +234,11 @@ describe('ChequesView', () => {
 
     await wrapper.get('[data-testid="cheque-number"]').setValue('1002')
     await wrapper.get('[data-testid="cheque-payee-name"]').setValue('')
+    await wrapper.get('[data-testid="cheque-payee"]').setValue('Quick Payee')
     await wrapper.get('[data-testid="cheque-new-payee-start"]').trigger('click')
-    await wrapper.get('[data-testid="cheque-new-payee"]').setValue('Quick Payee')
-    await wrapper.get('[data-testid="cheque-line-account"]').setValue('8')
+    await chooseCombo(wrapper.get('[data-testid="cheque-line-account"]'), 8)
+    await wrapper.get('[data-testid="cheque-line-contact"]').setValue('Line Vendor')
     await wrapper.get('[data-testid="cheque-line-new-contact-start"]').trigger('click')
-    await wrapper.get('[data-testid="cheque-line-new-contact"]').setValue('Line Vendor')
     await wrapper.get('[data-testid="cheque-line-description"]').setValue('Bill')
     await wrapper.get('[data-testid="cheque-line-amount"]').setValue('10.00')
     await flushPromises()
@@ -288,10 +289,10 @@ describe('ChequesView', () => {
       account(8, '2000', 'Accounts Payable', 'liability', 'accounts_payable'),
     ])
     const { wrapper } = await mountView(fake, '/acme/cheques/create')
-    await wrapper.get('[data-testid="cheque-payee"]').setValue('4')
+    await chooseCombo(wrapper.get('[data-testid="cheque-payee"]'), 4)
     await flushPromises()
-    await wrapper.get('[data-testid="cheque-line-account"]').setValue('8')
-    expect((wrapper.get('[data-testid="cheque-line-contact"]').element as HTMLSelectElement).value).toBe('4')
+    await chooseCombo(wrapper.get('[data-testid="cheque-line-account"]'), 8)
+    expect(comboValue(wrapper.get('[data-testid="cheque-line-contact"]'))).toBe('4')
   })
 
   it('uses a purchase account default, preserves a chosen tax, and clears tax on AP', async () => {
@@ -312,15 +313,30 @@ describe('ChequesView', () => {
     const { wrapper } = await mountView(fake, '/acme/cheques/create')
     const accountSelect = wrapper.get('[data-testid="cheque-line-account"]')
     const tax = wrapper.get<HTMLSelectElement>('[data-testid="cheque-line-tax"]')
-    await accountSelect.setValue('4')
+    await chooseCombo(accountSelect, 4)
     expect(tax.element.value).toBe('No tax')
-    await accountSelect.setValue('7')
+    await chooseCombo(accountSelect, 7)
     expect(tax.element.value).toBe('7')
-    await accountSelect.setValue('9')
+    await chooseCombo(accountSelect, 9)
     expect(tax.element.value).toBe('7')
-    await accountSelect.setValue('8')
-    await accountSelect.setValue('9')
+    await chooseCombo(accountSelect, 8)
+    await chooseCombo(accountSelect, 9)
     expect(tax.element.value).toBe('9')
+  })
+
+  it('folds the mailing address, lets the user edit it, and keeps the summary current', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/cheques/create')
+    const toggle = wrapper.get('[data-testid="cheque-address-toggle"]')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('[data-testid="cheque-address-summary"]').text()).toBe('No address')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get<HTMLElement>('#cheque-payee-address').element.style.display).not.toBe('none')
+    await wrapper.get('[data-testid="cheque-payee-line1"]').setValue('15 First Street')
+    await toggle.trigger('click')
+    expect(wrapper.get<HTMLElement>('#cheque-payee-address').element.style.display).toBe('none')
+    expect(wrapper.get('[data-testid="cheque-address-summary"]').text()).toBe('15 First Street')
   })
 
   it('creates a cheque with tax and computed total', async () => {
@@ -329,7 +345,7 @@ describe('ChequesView', () => {
 
     await wrapper.get('[data-testid="cheque-number"]').setValue('1001')
     await wrapper.get('[data-testid="cheque-payee-name"]').setValue('Hydro One')
-    await wrapper.get('[data-testid="cheque-line-account"]').setValue('7')
+    await chooseCombo(wrapper.get('[data-testid="cheque-line-account"]'), 7)
     await wrapper.get('[data-testid="cheque-line-description"]').setValue('May power')
     await wrapper.get('[data-testid="cheque-line-amount"]').setValue('100.00')
     await wrapper.get('[data-testid="cheque-line-tax"]').setValue('7')
@@ -403,12 +419,51 @@ describe('ChequesView', () => {
 
     await wrapper.get('[data-testid="cheque-number"]').setValue('1001')
     await wrapper.get('[data-testid="cheque-payee-name"]').setValue('Hydro One')
-    await wrapper.get('[data-testid="cheque-line-account"]').setValue('7')
+    await chooseCombo(wrapper.get('[data-testid="cheque-line-account"]'), 7)
     await wrapper.get('[data-testid="cheque-line-amount"]').setValue('10.00')
     await wrapper.get('[data-testid="cheque-form"]').trigger('submit')
     await flushPromises()
     await flushPromises()
 
     expect(wrapper.get('[role="alert"]').text()).toContain('The cheque no has already been taken.')
+  })
+
+  it('deletes a draft from the show page only when confirmed', async () => {
+    const fake = makeFake()
+    const remove = vi.mocked((fake.api as unknown as { deleteCheque: ReturnType<typeof vi.fn> }).deleteCheque)
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const { wrapper } = await mountView(fake, '/acme/cheques/8', fakeLocks())
+    await flushPromises()
+    const trigger = async () => {
+      if (!wrapper.find('[data-testid="cheque-delete"]').exists()) await wrapper.get('[data-testid="cheque-actions-menu"] button').trigger('click')
+      await wrapper.get('[data-testid="cheque-delete"]').trigger('click')
+      await flushPromises()
+      await flushPromises()
+    }
+    await trigger()
+    expect(remove).not.toHaveBeenCalled()
+    confirm.mockReturnValue(true)
+    await trigger()
+    expect(remove).toHaveBeenCalledExactlyOnceWith('acme', 8, { token: 'tok', version: '7' })
+  })
+
+  it('voids a posted check from the show page only when confirmed', async () => {
+    const fake = makeFake(cheque({ status: 'posted' }))
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const { wrapper } = await mountView(fake, '/acme/cheques/8', fakeLocks())
+    await flushPromises()
+    const trigger = async () => {
+      if (!wrapper.find('[data-testid="cheque-void"]').exists()) await wrapper.get('[data-testid="cheque-actions-menu"] button').trigger('click')
+      await wrapper.get('[data-testid="cheque-void"]').trigger('click')
+      await flushPromises()
+      await flushPromises()
+    }
+    await trigger()
+    expect(fake.runChequeAction).not.toHaveBeenCalled()
+    confirm.mockReturnValue(true)
+    await trigger()
+    expect(fake.runChequeAction).toHaveBeenCalledExactlyOnceWith('acme', 8, 'void', { token: 'tok', version: '7' })
   })
 })

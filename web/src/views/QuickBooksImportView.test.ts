@@ -667,6 +667,30 @@ describe('QuickBooksImportView', () => {
     expect(wrapper.text()).toContain('Removed 4 journal entries.')
   })
 
+  it('closes the abandon confirmation on native dialog cancellation', async () => {
+    const fake = makeFakeApi()
+    const { wrapper } = await mountView(fake.api)
+    const opener = wrapper.get('[data-testid="abandon"]')
+    await opener.trigger('click')
+    const dialog = wrapper.get<HTMLDialogElement>('dialog[aria-label="Abandon migration"]')
+    expect(dialog.element.open).toBe(true)
+    expect(dialog.text()).toContain('Already-imported data stays in the company.')
+    await dialog.trigger('cancel')
+    expect(dialog.element.open).toBe(false)
+    expect(wrapper.find('[data-testid="abandon-confirm"]').exists()).toBe(false)
+    expect(fake.api.abandonRun).not.toHaveBeenCalled()
+  })
+
+  it('keeps the import when abandoning is declined', async () => {
+    const fake = makeFakeApi()
+    const { wrapper } = await mountView(fake.api)
+    await wrapper.get('[data-testid="abandon"]').trigger('click')
+    const dialog = wrapper.get<HTMLDialogElement>('dialog[aria-label="Abandon migration"]')
+    await dialog.findAll('button').find((node) => node.text() === en.quickbooksAbandonNo)!.trigger('click')
+    expect(dialog.element.open).toBe(false)
+    expect(fake.api.abandonRun).not.toHaveBeenCalled()
+  })
+
   it('abandons the import and returns to the dashboard', async () => {
     const fake = makeFakeApi()
     const { wrapper, router } = await mountView(fake.api)

@@ -2,6 +2,7 @@
 import { identifierLabel } from '@/format'
 import { formAccountOptions, type FormAccountOption } from '@/reference/api'
 import UiIcon from '@/components/ui/UiIcon.vue'
+import UiPagination from '@/components/ui/UiPagination.vue'
 import BankingActionsMenu from '@/components/BankingActionsMenu.vue'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import type { DepositReceiptOption } from '@/banking/api'
@@ -24,6 +25,7 @@ import {
   ReportsApiError,
   reportsApi,
   type AccountRegisterResult,
+  type AccountRegisterEntry,
   type ChequeSummary,
   type ChequeWritePayload,
   type DepositLineInput,
@@ -118,7 +120,69 @@ const registerTo = ref(todayDateString())
 const registerSource = ref('')
 const register = ref<AccountRegisterResult | null>(null)
 const showCleared = ref(true)
-const displayedRegisterEntries = computed(() => register.value?.entries.filter(entry => showCleared.value || !entry.cleared) ?? [])
+const registerColumns = [
+  { key: 'cleared', label: 'Cleared', direction: 'asc' },
+  { key: 'date', label: t('bankingRegisterColDate'), direction: 'desc' },
+  { key: 'entry', label: t('bankingRegisterColEntry'), direction: 'desc' },
+  { key: 'memo', label: t('bankingRegisterColMemo'), direction: 'asc' },
+  { key: 'source', label: t('bankingRegisterColSource') },
+  { key: 'payment', label: t('bankingRegisterColCredit'), direction: 'desc', numeric: true },
+  { key: 'deposit', label: t('bankingRegisterColDebit'), direction: 'desc', numeric: true },
+  { key: 'balance', label: t('bankingRegisterColBalance'), numeric: true },
+] as const
+type RegisterColumn = (typeof registerColumns)[number]
+type RegisterSort = Extract<RegisterColumn, { direction: 'asc' | 'desc' }>
+const registerSort = ref<{ key: RegisterSort['key']; direction: 'asc' | 'desc' }>({ key: 'date', direction: 'desc' })
+const registerPage = ref(1)
+const registerPageSize = 50
+let registerRequest = 0
+const registerCurrency = computed(() => register.value?.account_currency)
+const registerTotals = computed(() => registerCurrency.value ?? register.value)
+
+function registerSide(entry: AccountRegisterEntry, side: 'payment' | 'deposit'): number {
+  if (!entry.account_amounts) return side === 'payment' ? entry.credit_cents : entry.debit_cents
+  const signed = entry.account_amounts.signed_cents
+  return Math.max(0, side === 'payment' ? -signed : signed)
+}
+
+function showRegisterSide(entry: AccountRegisterEntry, side: 'payment' | 'deposit'): boolean {
+  return registerSide(entry, side) !== 0 || Boolean(entry.account_amounts && entry.account_amounts.signed_cents === 0 &&
+    (side === 'payment' ? entry.credit_cents : entry.debit_cents) > 0)
+}
+
+function sortRegister(column: RegisterSort): void {
+  const current = registerSort.value
+  registerSort.value = {
+    key: column.key,
+    direction: current.key === column.key ? (current.direction === 'asc' ? 'desc' : 'asc') : column.direction,
+  }
+}
+
+const displayedRegisterEntries = computed(() => {
+  const { key, direction } = registerSort.value
+  const sign = direction === 'asc' ? 1 : -1
+  const compare = (a: AccountRegisterEntry, b: AccountRegisterEntry) => {
+    switch (key) {
+      case 'cleared': return Number(Boolean(a.cleared)) - Number(Boolean(b.cleared))
+      case 'date': return a.entry_date.localeCompare(b.entry_date)
+      case 'entry': return a.entry_no.localeCompare(b.entry_no)
+      case 'memo': return a.memo.localeCompare(b.memo)
+      case 'payment':
+      case 'deposit': return registerSide(a, key) - registerSide(b, key)
+    }
+  }
+  const tieSign = key === 'date' || key === 'entry' ? sign : -1
+  return (register.value?.entries ?? [])
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => showCleared.value || (!entry.cleared && !entry.unsettled_void))
+    .sort((a, b) => sign * compare(a.entry, b.entry) ||
+      tieSign * (a.entry.entry_date.localeCompare(b.entry.entry_date) || a.index - b.index))
+    .map(({ entry }) => entry)
+})
+const registerTotalPages = computed(() => Math.max(1, Math.ceil(displayedRegisterEntries.value.length / registerPageSize)))
+const currentRegisterRows = computed(() => displayedRegisterEntries.value.slice((registerPage.value - 1) * registerPageSize, registerPage.value * registerPageSize))
+watch([register, showCleared, registerSort], () => { registerPage.value = 1 })
+
 const registerRange = ref({ from: registerFrom.value, to: registerTo.value })
 const registerLoading = ref(false)
 const registerError = ref('')
@@ -615,8 +679,13 @@ async function openRegister(): Promise<void> {
 }
 
 async function loadRegister(): Promise<void> {
+  const request = ++registerRequest
+  const companySlug = slug.value
+  const account = registerAccount.value
+  const isCurrent = () => request === registerRequest && companySlug === slug.value
   registerError.value = ''
-  if (!registerAccount.value) {
+  if (!account) {
+    registerLoading.value = false
     registerError.value = t('bankingRegisterRequiredAccount')
     register.value = null
     return
@@ -624,21 +693,25 @@ async function loadRegister(): Promise<void> {
   const from = registerFrom.value.trim()
   const to = registerTo.value.trim()
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) {
+    registerLoading.value = false
     registerError.value = t('bankingRegisterRequiredDates')
     register.value = null
     return
   }
   registerLoading.value = true
   try {
-    register.value = registerSource.value
-      ? await api.getAccountRegister(slug.value, registerAccount.value, from, to, registerSource.value)
-      : await api.getAccountRegister(slug.value, registerAccount.value, from, to)
+    const result = registerSource.value
+      ? await api.getAccountRegister(companySlug, account, from, to, registerSource.value)
+      : await api.getAccountRegister(companySlug, account, from, to)
+    if (!isCurrent()) return
+    register.value = result
     registerRange.value = { from, to }
   } catch (err) {
+    if (!isCurrent()) return
     registerError.value = describe(err)
     register.value = null
   } finally {
-    registerLoading.value = false
+    if (isCurrent()) registerLoading.value = false
   }
 }
 
@@ -1317,6 +1390,7 @@ onMounted(loadInitial)
               id="register-account"
               v-model.number="registerAccount"
               data-testid="register-account"
+              @change="loadRegister"
               class="ui-field mt-1 px-3 py-2"
             >
               <option :value="null">{{ t('bankingRegisterAccountPlaceholder') }}</option>
@@ -1379,15 +1453,21 @@ onMounted(loadInitial)
           {{ t('bankingRegisterLoading') }}
         </p>
 
-        <div v-else-if="register" class="mt-4 space-y-4">
+        <div v-else-if="register && registerTotals" class="mt-4 space-y-4">
+          <p v-if="registerCurrency" class="text-sm text-muted-foreground" data-testid="account-currency-notice">
+            Amounts are in {{ registerCurrency.code }}, the currency of this account and its statements.
+          </p>
           <dl v-if="register.ledger_balance_cents !== undefined" class="grid gap-4 sm:grid-cols-2">
             <div class="ui-card p-3">
               <dt class="text-sm text-muted-foreground">Ledger balance</dt>
-              <dd class="font-mono text-lg tabular-nums">{{ formatCents(register.ledger_balance_cents) }}</dd>
+              <dd class="font-mono text-lg tabular-nums">{{ formatCents(registerTotals.ledger_balance_cents ?? 0) }}</dd>
+              <dd v-if="registerCurrency" class="text-xs text-muted-foreground" data-testid="home-ledger-balance">
+                {{ formatCents(register.ledger_balance_cents) }} {{ registerCurrency.home_code }} in the general ledger
+              </dd>
             </div>
             <div class="ui-card p-3">
               <dt class="text-sm text-muted-foreground">Cleared balance</dt>
-              <dd class="font-mono text-lg tabular-nums" data-testid="register-cleared-balance">{{ formatCents(register.cleared_balance_cents ?? 0) }}</dd>
+              <dd class="font-mono text-lg tabular-nums" data-testid="register-cleared-balance">{{ formatCents(registerTotals.cleared_balance_cents ?? 0) }}</dd>
             </div>
           </dl>
           <label class="flex w-fit items-center gap-2 text-sm">
@@ -1400,7 +1480,7 @@ onMounted(loadInitial)
           <p class="mt-1 text-sm">
             {{ t('bankingRegisterOpening') }}:
             <span class="font-mono tabular-nums" data-testid="register-opening">
-              {{ formatCents(register.opening_balance_cents) }}
+              {{ formatCents(registerTotals.opening_balance_cents) }}
             </span>
           </p>
 
@@ -1415,31 +1495,44 @@ onMounted(loadInitial)
             <table class="ui-table min-w-[40rem]" data-testid="register-table">
               <thead class="bg-muted">
                 <tr>
-                  <th scope="col" class="w-20 text-center">Cleared</th>
-                  <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColDate') }}</th>
-                  <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColEntry') }}</th>
-                  <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColMemo') }}</th>
-                  <th class="px-3 py-2 font-medium">{{ t('bankingRegisterColSource') }}</th>
-                  <th class="px-3 py-2 text-right font-medium">{{ t('bankingRegisterColCredit') }}</th>
-                  <th class="px-3 py-2 text-right font-medium">{{ t('bankingRegisterColDebit') }}</th>
-                  <th class="px-3 py-2 text-right font-medium">{{ t('bankingRegisterColBalance') }}</th>
+                  <th
+                    v-for="column in registerColumns"
+                    :key="column.key"
+                    scope="col"
+                    class="whitespace-nowrap"
+                    :class="['numeric' in column ? 'text-right' : '', column.key === 'cleared' ? 'w-20 text-center' : '']"
+                    :aria-sort="registerSort.key === column.key ? (registerSort.direction === 'asc' ? 'ascending' : 'descending') : undefined"
+                  >
+                    <button
+                      v-if="'direction' in column"
+                      type="button"
+                      class="inline-flex items-center gap-1 hover:underline"
+                      :data-testid="`register-sort-${column.key}`"
+                      @click="sortRegister(column)"
+                    >
+                      {{ column.label }}
+                      <span v-if="registerSort.key === column.key" aria-hidden="true">{{ registerSort.direction === 'asc' ? '↑' : '↓' }}</span>
+                    </button>
+                    <template v-else>{{ column.label }}</template>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 <tr
-                  v-for="(entry, index) in displayedRegisterEntries"
+                  v-for="(entry, index) in currentRegisterRows"
                   :key="`${entry.journal_entry_id}-${index}`"
                   class="border-t border-border"
-                  :class="{ 'bg-positive-bg': entry.cleared }"
+                  :class="{ 'bg-positive-bg': entry.cleared, 'text-muted-foreground': entry.unsettled_void }"
                   :data-testid="`register-row-${index}`"
                 >
                   <td class="px-3 py-2 text-center">
                     <UiIcon v-if="entry.cleared" name="check" class="inline-block text-positive" />
+                    <span v-else-if="entry.unsettled_void" data-testid="register-void-mark" title="Voided — this and its reversal cancel out and never reach the bank" aria-hidden="true">⊘</span>
                     <span v-else class="inline-block size-4 rounded border border-border" aria-hidden="true"></span>
-                    <span class="sr-only">{{ entry.cleared ? 'Cleared' : 'Not cleared' }}</span>
+                    <span class="sr-only">{{ entry.cleared ? 'Cleared' : entry.unsettled_void ? 'Voided' : 'Not cleared' }}</span>
                   </td>
                   <td class="px-3 py-2 whitespace-nowrap">{{ entry.entry_date }}</td>
-                  <td class="px-3 py-2 font-mono wrap-anywhere">{{ entry.entry_no }}</td>
+                  <td class="px-3 py-2 font-mono whitespace-nowrap">{{ entry.entry_no }}</td>
                   <td class="px-3 py-2 wrap-anywhere">{{ entry.memo }}</td>
                   <td class="px-3 py-2 wrap-anywhere">
                     <RouterLink
@@ -1452,24 +1545,35 @@ onMounted(loadInitial)
                     </RouterLink>
                     <span v-else>{{ sourceLabel(entry.source_kind) }}</span>
                   </td>
-                  <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
-                    {{ entry.credit_cents ? formatCents(entry.credit_cents) : '' }}
+                  <td v-for="side in (['payment', 'deposit'] as const)" :key="side" class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                    <template v-if="showRegisterSide(entry, side)">
+                      <span
+                        v-if="entry.account_amounts?.missing"
+                        class="mr-1 text-warning"
+                        data-testid="missing-account-amount"
+                        :title="`No ${registerCurrency?.code} amount was recorded for this transaction. Its home value is ${formatCents(Math.abs(entry.debit_cents - entry.credit_cents))} ${registerCurrency?.home_code}.`"
+                      >⚠</span>
+                      {{ formatCents(registerSide(entry, side)) }}
+                    </template>
                   </td>
                   <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
-                    {{ entry.debit_cents ? formatCents(entry.debit_cents) : '' }}
-                  </td>
-                  <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
-                    {{ formatCents(entry.running_balance_cents) }}
+                    {{ formatCents(entry.account_amounts?.running_balance_cents ?? entry.running_balance_cents) }}
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
 
+          <UiPagination
+            v-if="registerTotalPages > 1"
+            :page="registerPage"
+            :pages="registerTotalPages"
+            @change="registerPage = $event"
+          />
           <p class="mt-3 text-sm font-medium">
             {{ t('bankingRegisterClosing') }}:
             <span class="font-mono tabular-nums" data-testid="register-closing">
-              {{ formatCents(register.closing_balance_cents) }}
+              {{ formatCents(registerTotals.closing_balance_cents) }}
             </span>
           </p>
         </div>

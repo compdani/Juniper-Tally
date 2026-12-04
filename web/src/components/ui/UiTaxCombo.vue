@@ -1,4 +1,4 @@
 <script lang="ts">
-import UiCombo from './UiOptionCombo.vue'
+import UiCombo from './UiCombo.vue'
 export default UiCombo
 </script>

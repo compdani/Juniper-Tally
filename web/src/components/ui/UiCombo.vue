@@ -13,6 +13,8 @@ const props = withDefaults(defineProps<{
   emptyText?: string
   disabled?: boolean
   required?: boolean
+  clearable?: boolean
+  allowCreate?: boolean
   createLabel?: string
   newNameTestid?: string
 }>(), {
@@ -40,15 +42,17 @@ const selected = computed(() => props.options.find((option) => option.value === 
 const displayed = computed(() => newName.value || (selected.value?.value ? selected.value.label : ''))
 const displayedPlaceholder = computed(() => selected.value?.value ? props.placeholder : selected.value?.label ?? props.placeholder)
 const normalizedQuery = computed(() => query.value.trim().toLocaleLowerCase())
-const filtered = computed(() => rankOptions(props.options, query.value, (option) => `${option.label} ${option.search ?? ''}`))
-const pendingName = computed(() => props.createLabel && normalizedQuery.value &&
+const filtered = computed(() => rankOptions(props.options, query.value, (option) => `${option.label} ${option.search ?? ''} ${option.sublabel ?? ''}`))
+const pendingName = computed(() => (props.createLabel || props.allowCreate) && normalizedQuery.value &&
   !props.options.some((option) => option.label.trim().toLocaleLowerCase() === normalizedQuery.value)
   ? query.value.trim()
   : '')
 const choices = computed(() => [
   ...filtered.value.map((option) => ({ option, label: option.label })),
-  ...(pendingName.value ? [{ option: null, label: `Add ${props.createLabel} “${pendingName.value}”` }] : []),
+  ...(pendingName.value ? [{ option: null, label: `Add ${props.createLabel ? props.createLabel + ' ' : ''}“${pendingName.value}”` }] : []),
 ])
+
+const canClear = computed(() => props.clearable && props.modelValue != null && props.modelValue !== '' && props.modelValue !== 0)
 
 function position(): void {
   const bounds = input.value?.getBoundingClientRect()
@@ -58,16 +62,19 @@ function position(): void {
   const placeAbove = below < 160 && above > below
   const width = Math.min(Math.max(bounds.width, 128), window.innerWidth - 16)
   popupStyle.value = {
-    left: `${Math.min(bounds.left, window.innerWidth - width - 8)}px`,
+    left: `${Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8))}px`,
     width: `${width}px`,
     top: placeAbove ? undefined : `${bounds.bottom + 4}px`,
     bottom: placeAbove ? `${window.innerHeight - bounds.top + 4}px` : undefined,
-    maxHeight: `${Math.min(240, placeAbove ? above : below)}px`,
+    maxHeight: `${Math.max(0, Math.min(240, placeAbove ? above : below))}px`,
   }
 }
 
 watch(open, (expanded, _previous, onCleanup) => {
   if (!expanded) return
+  void nextTick(() => {
+    if (open.value && popup.value?.isConnected) popup.value.showPopover?.()
+  })
   const followField = (event: Event) => {
     if (event.target !== popup.value) position()
   }
@@ -89,6 +96,7 @@ function expand(): void {
 
 function close(): void {
   open.value = false
+  query.value = ''
   active.value = -1
 }
 
@@ -100,7 +108,7 @@ function type(event: Event): void {
   }
   expand()
   query.value = value
-  active.value = -1
+  active.value = props.clearable && value.trim() ? choices.value.findIndex((choice) => !choice.option?.disabled) : -1
 }
 
 function choose(index: number): void {
@@ -114,17 +122,15 @@ function choose(index: number): void {
     emit('change', choice.option.value)
   } else {
     const name = pendingName.value
-    const empty = props.options.find((option) => !option.value)
-    if (empty && props.modelValue !== empty.value) {
-      emit('update:modelValue', empty.value)
-      emit('change', empty.value)
+    if (canClear.value || (props.modelValue && props.options.some((option) => !option.value))) clearSelection()
+    if (props.createLabel) {
+      creating.value = true
+      newName.value = name
     }
-    creating.value = true
-    newName.value = name
     emit('create', name)
   }
-  close()
   input.value?.focus()
+  close()
 }
 
 function keydown(event: KeyboardEvent): void {
@@ -149,6 +155,20 @@ function keydown(event: KeyboardEvent): void {
     void nextTick(() => document.getElementById(`${listId}-${active.value}`)?.scrollIntoView?.({ block: 'nearest' }))
   }
 }
+
+function clearSelection(): void {
+  const empty = props.options.find((option) => !option.value)?.value ?? null
+  emit('update:modelValue', empty as Value)
+  emit('change', empty as Value)
+}
+
+function clear(): void {
+  clearSelection()
+  input.value?.focus()
+  close()
+}
+
+watch(() => props.disabled, (disabled) => { if (disabled) close() })
 
 function clearName(): void {
   creating.value = false
@@ -182,6 +202,7 @@ function toggle(): void {
       :aria-activedescendant="open && active >= 0 ? `${listId}-${active}` : undefined"
       :aria-required="required || undefined"
       :data-value="modelValue"
+      :data-selected-id="modelValue ?? undefined"
       :disabled="disabled"
       :required="required"
       :placeholder="open ? placeholder : displayedPlaceholder"
@@ -189,10 +210,20 @@ function toggle(): void {
       :data-testid="!open && isCreating && newNameTestid ? newNameTestid : attrs['data-testid']"
       @input="type"
       @click="!isCreating && expand()"
+      @focus="clearable && expand()"
       @keydown="keydown"
       @blur="close"
     />
     <button
+      v-if="canClear && !isCreating && !disabled"
+      type="button"
+      class="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-muted-foreground hover:text-foreground"
+      aria-label="Clear selection"
+      @pointerdown.prevent
+      @click="clear"
+    ><UiIcon name="x-mark" class="size-4" /></button>
+    <button
+      v-else
       type="button"
       tabindex="-1"
       :disabled="disabled"
@@ -210,7 +241,8 @@ function toggle(): void {
       ref="popup"
       role="listbox"
       :aria-label="String(attrs['aria-label'] ?? placeholder)"
-      class="fixed z-50 overflow-auto rounded-lg border border-border bg-card p-1 shadow-lg"
+      popover="manual"
+      class="fixed inset-auto z-50 m-0 overflow-auto rounded-lg border border-border bg-card p-1 text-foreground shadow-lg"
       :style="popupStyle"
     >
       <li
@@ -219,6 +251,7 @@ function toggle(): void {
         :key="choice.option ? String(choice.option.value) : 'create'"
         role="option"
         :data-value="choice.option ? String(choice.option.value ?? '') : undefined"
+        :data-option-id="choice.option?.value ?? undefined"
         :data-testid="!choice.option && newNameTestid ? `${newNameTestid}-start` : undefined"
         :aria-selected="choice.option ? choice.option.value === modelValue : false"
         :aria-disabled="choice.option?.disabled || undefined"
@@ -227,7 +260,10 @@ function toggle(): void {
         @pointermove="active = index"
         @pointerdown.prevent
         @click="choose(index)"
-      >{{ choice.label }}</li>
+      >
+        {{ choice.label }}
+        <small v-if="choice.option?.sublabel" class="block text-muted-foreground">{{ choice.option.sublabel }}</small>
+      </li>
       <li v-if="!choices.length" role="presentation" class="px-2 py-1.5 text-sm text-muted-foreground">{{ emptyText }}</li>
     </ul>
   </div>

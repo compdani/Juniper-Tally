@@ -13,3 +13,13 @@ it('follows the order of the Laravel account picker', () => {
   expect(find('rent 99')).toEqual([])
   expect(find('—')).toEqual([])
 })
+
+it('gives a code prefix priority only when the query starts with a number', () => {
+  const mixed = ['1000 — A24 fees', 'A240 — Other fees']
+  expect(rankOptions(mixed, 'a24', (option) => option)).toEqual(mixed)
+  expect(find('24 rent')).toEqual(['1240 — Rent'])
+})
+
+it('ranks word starts ahead of substrings even when substrings appear first', () => {
+  expect(rankOptions(['Parent', 'Rent'], 'rent', (option) => option)).toEqual(['Rent', 'Parent'])
+})

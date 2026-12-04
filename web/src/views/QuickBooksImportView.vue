@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiModal from '@/components/ui/UiModal.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -633,24 +634,7 @@ onBeforeUnmount(stopReplayPoll)
         <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('quickbooksImportTitle') }}</h1>
         <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('quickbooksImportIntro') }}</p>
       </div>
-      <div v-if="run" class="flex flex-wrap gap-2">
-        <button
-          type="button"
-          data-testid="finish-later"
-          class="ui-button ui-button-outline"
-          @click="finishLater"
-        >
-          {{ t('quickbooksFinishLater') }}
-        </button>
-        <button
-          type="button"
-          data-testid="abandon"
-          class="inline-flex h-10 items-center justify-center rounded-md border border-destructive px-4 text-sm font-medium text-destructive hover:bg-danger-bg"
-          @click="abandonConfirm = true"
-        >
-          {{ t('quickbooksAbandon') }}
-        </button>
-      </div>
+
     </div>
 
     <fieldset v-if="run" class="mt-5">
@@ -673,30 +657,34 @@ onBeforeUnmount(stopReplayPoll)
           {{ t(mode === 'opening_balance' ? 'quickbooksModeOpening' : 'quickbooksModeFull') }}
         </label>
       </div>
+      <p class="mt-2 text-xs text-muted-foreground">{{ setup.mode === 'full_history' ? 'Replay historical transactions from a QuickBooks Desktop Journal CSV.' : 'Import balances as of a conversion date, then lock the books.' }}</p>
       <p v-if="!run.is_fresh" class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksModeLocked') }}</p>
     </fieldset>
 
-    <div v-if="abandonConfirm" class="mt-4 rounded-md border border-destructive bg-danger-bg p-4">
-      <p class="text-sm font-medium">{{ t('quickbooksAbandonConfirm') }}</p>
-      <div class="mt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          data-testid="abandon-confirm"
-          class="ui-button ui-button-danger"
-          :disabled="busy"
-          @click="abandon"
-        >
-          {{ t('quickbooksAbandonYes') }}
-        </button>
-        <button
-          type="button"
-          class="ui-button ui-button-outline"
-          @click="abandonConfirm = false"
-        >
-          {{ t('quickbooksAbandonNo') }}
-        </button>
+    <UiModal :open="abandonConfirm" label="Abandon migration" @close="abandonConfirm = false">
+      <div v-if="abandonConfirm" class="p-5">
+        <h2 class="mb-2 text-lg font-semibold">Abandon migration</h2>
+        <p class="text-sm font-medium">{{ setup.mode === 'full_history' ? 'Replayed transaction history will be removed.' : 'Already-imported data stays in the company.' }}</p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-testid="abandon-confirm"
+            class="ui-button ui-button-danger"
+            :disabled="busy"
+            @click="abandon"
+          >
+            {{ t('quickbooksAbandonYes') }}
+          </button>
+          <button
+            type="button"
+            class="ui-button ui-button-outline"
+            @click="abandonConfirm = false"
+          >
+            {{ t('quickbooksAbandonNo') }}
+          </button>
+        </div>
       </div>
-    </div>
+    </UiModal>
 
     <div class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />
@@ -706,7 +694,7 @@ onBeforeUnmount(stopReplayPoll)
 
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('quickbooksLoading') }}</p>
 
-    <div v-else-if="run" class="mt-6 grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
+    <div v-else-if="run" class="mt-6 grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
       <nav :aria-label="t('quickbooksStepsNav')">
         <ol class="ui-card space-y-1 bg-card p-3" data-testid="step-nav">
           <li v-for="(step, index) in steps" :key="step">
@@ -719,7 +707,9 @@ onBeforeUnmount(stopReplayPoll)
               @click="selectStep(step)"
             >
               <span class="inline-flex min-w-0 items-center gap-2">
-                <span class="grid size-6 shrink-0 place-items-center rounded-full border border-border text-xs tabular-nums" aria-hidden="true">{{ index + 1 }}</span>
+                <span class="grid size-6 shrink-0 place-items-center rounded-full border border-border text-xs tabular-nums" aria-hidden="true"
+                  :class="{ 'border-positive bg-positive-bg text-positive': ['committed', 'skipped'].includes(stepState(run, step)) }"
+                >{{ ['committed', 'skipped'].includes(stepState(run, step)) ? '✓' : index + 1 }}</span>
                 {{ stepLabel(step) }}
               </span>
               <span
@@ -737,6 +727,24 @@ onBeforeUnmount(stopReplayPoll)
             </button>
           </li>
         </ol>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-testid="finish-later"
+            class="ui-button ui-button-ghost ui-button-sm"
+            @click="finishLater"
+          >
+            {{ t('quickbooksFinishLater') }}
+          </button>
+          <button
+            type="button"
+            data-testid="abandon"
+            class="ui-button ui-button-ghost ui-button-sm"
+            @click="abandonConfirm = true"
+          >
+            {{ t('quickbooksAbandon') }}
+          </button>
+        </div>
       </nav>
 
       <section class="ui-card bg-card p-5" :aria-labelledby="'wizard-step-heading'">
