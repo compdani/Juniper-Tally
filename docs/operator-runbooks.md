@@ -181,6 +181,22 @@ replacement, update the client, then revoke the previous key.
    against the mounted data directory during the restart. PocketBase saves
    the SMTP settings in the database. Verify delivery after the change.
 
+#### OTP mail fails before reaching Brevo
+
+If PocketBase logs `Failed to send OTP email` with `exit status 1`, check
+**PocketBase Dashboard (`/_/`) → Settings → Mail settings → Use SMTP mail
+server** on the running instance. With native SMTP disabled, PocketBase calls
+the container's local `sendmail`, which fails when no local relay is listening.
+This leaves no transaction in Brevo. [PocketBase mail client](https://pocketbase.io/docs/go-sending-emails/)
+
+Enable SMTP, save the settings, and use the dashboard's test email action.
+For Brevo, use `smtp-relay.brevo.com`, the SMTP login and SMTP key from Brevo,
+and a verified From address. Port `587` uses STARTTLS. If configuring via
+Railway Variables, set `LINELEDGER_SMTP_ENABLED=true` and use the
+[settings-only bootstrap command](#operator-superuser) to apply the values to
+the mounted database. Recheck the test email before requesting another OTP.
+[Brevo SMTP settings](https://help.brevo.com/hc/en-us/articles/7924908994450-Send-transactional-emails-using-Brevo-SMTP)
+
 ## 4. Full-instance backup and restore
 
 1. Use native PocketBase backups from the restricted Dashboard or backup API.

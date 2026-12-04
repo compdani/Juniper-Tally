@@ -22,6 +22,29 @@ describe('GET /api/lineledger/me', () => {
     expect(parseMe({ ...me, audience: 'employee', companies: [] }).companies).toEqual([])
   })
 
+  it('accepts the same-origin legal notices returned by /me', () => {
+    const pending = {
+      ...me,
+      outstandingLegal: [
+        { key: 'terms' as const, version: '2026-11-26', url: '/terms.html' },
+        { key: 'privacy' as const, version: '2026-11-26', url: '/privacy.html' },
+      ],
+    }
+    expect(parseMe(pending).outstandingLegal).toEqual(pending.outstandingLegal)
+    expect(parseMe({
+      ...me,
+      outstandingLegal: [{ key: 'terms', version: '2026-07-28', url: 'https://lineledger.ca/terms' }],
+    }).outstandingLegal?.[0]?.url).toBe('https://lineledger.ca/terms')
+    expect(() => parseMe({
+      ...me,
+      outstandingLegal: [{ key: 'terms', version: '2026-11-26', url: 'http://example.test/terms.html' }],
+    })).toThrow(MeContractError)
+    expect(() => parseMe({
+      ...me,
+      outstandingLegal: [{ key: 'terms', version: '2026-11-26', url: '//example.test/terms.html' }],
+    })).toThrow(MeContractError)
+  })
+
   it('rejects a drifted payload', () => {
     expect(() => parseMe({ ...me, audience: 'superuser' })).toThrow(MeContractError)
     expect(() => parseMe({ ...me, companies: [{ id: 'c1', slug: 'Bad Slug', name: 'Acme', role: 'owner' }] })).toThrow(MeContractError)

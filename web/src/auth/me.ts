@@ -127,7 +127,7 @@ function parseLegalDocuments(value: unknown): LegalDocument[] {
     const key = document.key
     const version = requiredString(document.version)
     const url = requiredString(document.url)
-    if ((key !== 'terms' && key !== 'privacy') || !version || !url.startsWith('https://')) {
+    if ((key !== 'terms' && key !== 'privacy') || !version || !isLegalDocumentURL(url)) {
       throw new MeContractError()
     }
     return { key, version, url }
@@ -148,6 +148,20 @@ function parseCompany(value: unknown, companyAccess: unknown): CompanyMembership
     role: requiredString(row.role),
     ...(Array.isArray(access?.sections) && { sections: access.sections.map(requiredString) }),
     ...(Array.isArray(access?.disabled_sections) && { disabled_sections: access.disabled_sections.map(requiredString) }),
+  }
+}
+
+// The access service links the fork notices at /terms.html and /privacy.html.
+// Absolute https URLs remain valid.
+function isLegalDocumentURL(url: string): boolean {
+  if (url === '/terms.html' || url === '/privacy.html') {
+    return true
+  }
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' && parsed.username === '' && parsed.password === ''
+  } catch {
+    return false
   }
 }
 
