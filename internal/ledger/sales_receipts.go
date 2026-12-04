@@ -34,6 +34,9 @@ type SalesReceiptLineInput struct {
 
 type SalesReceiptLineResult struct {
 	DocumentLineResult
+	AccountLabel      string `json:"account_label,omitempty"`
+	TaxLabel          string `json:"tax_label,omitempty"`
+	SecondaryTaxLabel string `json:"secondary_tax_label,omitempty"`
 }
 
 type SalesReceiptInput struct {
@@ -60,7 +63,9 @@ type SalesReceiptResult struct {
 	SalesReceiptNo     string                   `json:"sales_receipt_no"`
 	ReceiptDate        string                   `json:"receipt_date"`
 	DepositToAccountID int64                    `json:"deposit_to_account_id"`
+	DepositAccountName string                   `json:"deposit_account_name,omitempty"`
 	PaymentMethodID    int64                    `json:"payment_method_id,omitempty"`
+	PaymentMethodName  string                   `json:"payment_method_name,omitempty"`
 	Reference          string                   `json:"reference"`
 	Memo               string                   `json:"memo"`
 	CurrencyCode       string                   `json:"currency_code,omitempty"`
@@ -428,17 +433,42 @@ func ReadSalesReceipt(app core.App, record *core.Record, withLines bool) (SalesR
 		}
 	}
 	if withLines {
-		lines, err := loadDocLineRecords(app, record.GetString("company"), CollectionSalesReceiptLines, salesReceiptSource, record.Id)
+		company := record.GetString("company")
+		result.DepositAccountName = salesReceiptChoiceLabel(app, company, CollectionAccounts, record.GetString("deposit_to_account"), false)
+		result.PaymentMethodName = salesReceiptChoiceLabel(app, company, "payment_methods", record.GetString("payment_method"), false)
+		lines, err := loadDocLineRecords(app, company, CollectionSalesReceiptLines, salesReceiptSource, record.Id)
 		if err != nil {
 			return SalesReceiptResult{}, err
 		}
 		for _, line := range lines {
 			result.Lines = append(result.Lines, SalesReceiptLineResult{
 				DocumentLineResult: projectDocumentLine(app, line),
+				AccountLabel:       salesReceiptChoiceLabel(app, company, CollectionAccounts, line.GetString("account"), true),
+				TaxLabel:           salesReceiptChoiceLabel(app, company, CollectionTaxCodes, line.GetString("tax_code"), false),
+				SecondaryTaxLabel:  salesReceiptChoiceLabel(app, company, CollectionTaxCodes, line.GetString("secondary_tax_code"), false),
 			})
 		}
 	}
 	return result, nil
+}
+
+func salesReceiptChoiceLabel(app core.App, company, collection, id string, withCode bool) string {
+	if id == "" {
+		return ""
+	}
+	record, err := app.FindRecordById(collection, id)
+	if err != nil || record.GetString("company") != company {
+		return ""
+	}
+	name := record.GetString("name")
+	code := record.GetString("code")
+	if name == "" {
+		return code
+	}
+	if withCode && code != "" {
+		return code + " — " + name
+	}
+	return name
 }
 
 func isSalesReceiptDepositAccount(account *core.Record) bool {

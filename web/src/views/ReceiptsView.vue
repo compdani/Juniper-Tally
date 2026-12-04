@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSalesListSearch } from '@/documents/useSalesListSearch'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
 import UiModal from '@/components/ui/UiModal.vue'
@@ -126,6 +127,10 @@ const appliedCents = computed(() => applyRows.value.reduce((sum, row) => {
 const amountCents = computed(() => parseDecimalToCents(amount.value) ?? 0)
 const unappliedCents = computed(() => Math.max(0, amountCents.value - appliedCents.value - (receipt.value?.refunded_cents ?? 0)))
 const customerInvoices = computed(() => openInvoices.value.filter((invoice) => invoice.contact_id === customer.value))
+const recentInvoices = computed(() => openInvoices.value
+  .filter((invoice) => balanceOf(invoice) > 0)
+  .sort((a, b) => b.invoice_date.localeCompare(a.invoice_date) || b.id - a.id)
+  .slice(0, 20))
 const refundBankAccounts = computed(() => options.value?.accounts.filter((account) => account.active && account.subtype === 'bank') ?? [])
 const refundDepositAccounts = computed(() => options.value?.deposit_accounts.filter((account) => account.active) ?? [])
 
@@ -182,6 +187,24 @@ function chooseCustomer(): void {
   if (!editing.value) applyPreferredPaymentMethod()
   applyRows.value = buildApplyRows(receipt.value ?? undefined)
   autoApply()
+}
+
+function pickInvoice(invoice: InvoiceSummary): void {
+  customer.value = invoice.contact_id ?? null
+  newCustomerName.value = ''
+  applyPreferredPaymentMethod()
+  const balance = balanceOf(invoice)
+  amount.value = centsToDecimalString(balance)
+  applyRows.value = buildApplyRows().map((row) => row.invoice_id === invoice.id
+    ? { ...row, apply: centsToDecimalString(balance) }
+    : row)
+}
+
+function chooseRecentInvoice(event: Event): void {
+  const select = event.target as HTMLSelectElement
+  const invoice = recentInvoices.value.find((row) => row.id === Number(select.value))
+  if (invoice) pickInvoice(invoice)
+  select.value = ''
 }
 
 function onAmountInput(): void {
@@ -295,16 +318,10 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
       try {
         const invoice = await api.getInvoice(company, invoiceID)
         if (cancelled) return
-        customer.value = invoice.contact_id
-        applyPreferredPaymentMethod()
-        amount.value = centsToDecimalString(balanceOf(invoice))
         if (!openInvoices.value.some((row) => row.id === invoice.id)) {
           openInvoices.value = [...openInvoices.value, invoice]
         }
-        applyRows.value = buildApplyRows()
-        applyRows.value = applyRows.value.map((row) => row.invoice_id === invoice.id
-          ? { ...row, apply: centsToDecimalString(balanceOf(invoice)) }
-          : { ...row, apply: '0.00' })
+        pickInvoice(invoice)
       } catch {
         // Leave the form blank when the linked invoice is gone.
       }
@@ -443,7 +460,7 @@ async function submitRefund(): Promise<void> {
     }, lock.credentials.value)
     receipt.value = await api.getCustomerReceipt(slug.value, current.id)
     options.value = await api.getSalesDocumentOptions(slug.value, 'customer-receipts')
-    notice.value = refundMethod.value === 'cheque' ? 'Draft refund cheque recorded.' : 'Card refund recorded.'
+    notice.value = refundMethod.value === 'cheque' ? 'Draft refund check recorded.' : 'Card refund recorded.'
     refunding.value = false
   } catch (err) {
     refundError.value = describe(err)
@@ -452,6 +469,7 @@ async function submitRefund(): Promise<void> {
     busy.value = false
   }
 }
+const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
 </script>
 
 <template>
@@ -459,7 +477,7 @@ async function submitRefund(): Promise<void> {
     <RouterLink v-if="!listing" :to="{ name: 'receipts', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
       <UiIcon name="chevron-left" /> Receipts
     </RouterLink>
-    <UiPageHeader :title="listing ? 'Receipts' : editing ? 'Edit receipt' : form ? 'Receive payment' : (receipt ? `Receipt ${receipt.receipt_no}` : 'Receipt')" :description="listing ? 'Customer payments received.' : !form && receipt ? [receipt.contact_name, receipt.receipt_date].filter(Boolean).join(' · ') : undefined">
+    <UiPageHeader :title="listing ? 'Receipts' : form ? 'Receive payment' : (receipt ? `Receipt ${receipt.receipt_no}` : 'Receipt')" :description="listing ? 'Customer payments received.' : !form && receipt ? [receipt.contact_name, receipt.receipt_date].filter(Boolean).join(' · ') : undefined">
       <RouterLink v-if="listing" :to="{ name: 'receipts-create', params }" :class="primary"><UiIcon name="plus" /> New receipt</RouterLink>
       <DocumentPrintButton :company="slug" :path="`receipts/${receipt.id}/print`" v-if="receipt && !form" />
       <button v-if="receipt && !form && receipt.status !== 'voided' && !receipt.credit_memo_id && !receipt.refunded_receipt_id"
@@ -484,7 +502,7 @@ async function submitRefund(): Promise<void> {
 
     <section v-else-if="listing" class="mt-5">
       <div class="mb-4 flex flex-wrap gap-3">
-        <input v-model="search" type="search" aria-label="Search receipts" placeholder="Search receipt # or customer…" :class="field" class="max-w-sm" @change="applyReceiptSearch">
+        <input v-model="search" type="search" aria-label="Search receipts" placeholder="Search receipt # or customer…" :class="field" class="max-w-sm" @input="scheduleSearch">
         <button type="button" :class="button" @click="applyReceiptSearch">Search</button>
       </div>
       <div v-if="visibleRows.length" class="ui-card overflow-x-auto sales-card-list">
@@ -520,8 +538,17 @@ async function submitRefund(): Promise<void> {
 
     <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="receipt-form" @submit.prevent="save(false)">
       <Notice kind="status" :message="lock.message.value" />
-      <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <fieldset :disabled="busy || lock.blocked.value" class="min-w-0 space-y-5">
+        <label v-if="!editing && recentInvoices.length" class="block space-y-1 text-sm md:max-w-md">
+          Quick pick from a recent invoice
+          <select class="ui-field" data-testid="receipt-recent-invoices" @change="chooseRecentInvoice">
+            <option value="">Recent invoices…</option>
+            <option v-for="invoice in recentInvoices" :key="invoice.id" :value="invoice.id">
+              {{ invoice.invoice_no }} — {{ invoice.contact_name }} ({{ invoice.invoice_date }})
+            </option>
+          </select>
+        </label>
+        <div class="grid gap-4 md:grid-cols-2">
           <label class="space-y-1 text-sm">Customer
             <UiContactCombo v-model="customer" data-testid="receipt-contact" :required="!newCustomerName.trim()" :class="field" @change="chooseCustomer"
               :options="comboOptions(options.customers, (row) => ({ value: row.id, label: row.display_name }), { value: null, label: 'Select a customer' })" v-model:new-name="newCustomerName" new-name-testid="receipt-new-customer" create-label="customer" placeholder="Search or type to add new…"
@@ -554,10 +581,10 @@ async function submitRefund(): Promise<void> {
           <label class="space-y-1 text-sm">Reference
             <input v-model="reference" maxlength="100" :class="field">
           </label>
-          <label class="space-y-1 text-sm sm:col-span-2">Memo
-            <input v-model="memo" :class="field">
-          </label>
         </div>
+        <label class="block space-y-1 text-sm">Memo
+          <input v-model="memo" :class="field">
+        </label>
 
         <div v-if="applyRows.length">
           <h2 class="mb-2 font-semibold">Apply to invoices</h2>

@@ -112,6 +112,21 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/receip
 }
 
 describe('ReceiptsView', () => {
+  it('quick-picks a recent invoice and fills only that invoice application', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake, '/acme/receipts/create')
+    const picker = wrapper.get('[data-testid="receipt-recent-invoices"]')
+    const choices = picker.findAll('option').slice(1)
+    expect(choices).toHaveLength(2)
+    await picker.setValue(choices[1]!.element.value)
+    const applied = wrapper.findAll<HTMLInputElement>('[data-testid="apply-input"]')
+    const selected = applied.find((input) => input.element.value !== '0.00')
+    expect(selected).toBeDefined()
+    expect(applied.filter((input) => input.element.value !== '0.00')).toHaveLength(1)
+    expect(selected!.element.closest('tr')?.textContent).toContain(choices[1]!.text().split(' — ')[0])
+    expect((wrapper.get('[data-testid="receipt-amount"]').element as HTMLInputElement).value).toBe(selected!.element.value)
+  })
+
   it('lists receipts with amounts, method and status', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
@@ -167,6 +182,10 @@ describe('ReceiptsView', () => {
     const fake = makeFake()
     const lease = locks(true)
     const { wrapper } = await mountView(fake, '/acme/receipts/12', lease)
+    await wrapper.get('[data-testid="refund-receipt"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('dialog').trigger('cancel')
+    expect(wrapper.find('[data-testid="refund-form"]').exists()).toBe(false)
     await wrapper.get('[data-testid="refund-receipt"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="refund-form"]').trigger('submit')

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useSalesListSearch } from '@/documents/useSalesListSearch'
+import SalesLineTable from '@/documents/SalesLineTable.vue'
+import SalesLineHeading from '@/documents/SalesLineHeading.vue'
 import { documentStatusLabel } from '@/format'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
 import UiPagination from '@/components/ui/UiPagination.vue'
@@ -736,6 +739,7 @@ async function deleteOrder(): Promise<void> {
     })
   })
 }
+const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
 </script>
 
 <template>
@@ -768,16 +772,16 @@ async function deleteOrder(): Promise<void> {
     <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">{{ t('salesOrdersLoading') }}</p>
 
     <section v-else-if="!isForm && !isShow" class="mt-5">
-      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="applySalesOrderFilters">
-        <input v-model="search" type="search" :placeholder="t('salesOrdersSearch')" class="ui-field px-3 py-2 text-sm sm:max-w-md" data-testid="sales-order-search">
-        <select v-model="statusFilter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="sales-order-status-filter" @change="applySalesOrderFilters">
+      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="searchNow">
+        <input v-model="search" type="search" :placeholder="t('salesOrdersSearch')" class="ui-field px-3 py-2 text-sm sm:max-w-md" data-testid="sales-order-search" @input="scheduleSearch">
+        <select v-model="statusFilter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="sales-order-status-filter" @change="searchNow">
           <option value="all">{{ t('salesOrdersAllStatuses') }}</option>
           <option value="open">{{ t('salesOrdersStatusOpen') }}</option>
           <option value="partial">{{ t('salesOrdersStatusPartial') }}</option>
           <option value="closed">{{ t('salesOrdersStatusClosed') }}</option>
           <option value="cancelled">{{ t('salesOrdersStatusCancelled') }}</option>
         </select>
-        <button type="submit" class="ui-button ui-button-outline">{{ t('submit') }}</button>
+        <button type="submit" class="ui-button ui-button-outline">Search</button>
       </form>
 
       <p v-if="visibleOrders.length === 0" class="mt-6 text-sm text-muted-foreground">{{ t('salesOrdersEmpty') }}</p>
@@ -818,12 +822,12 @@ async function deleteOrder(): Promise<void> {
       <Notice v-if="formError" kind="error" :message="formError" class="mb-3" />
       <Notice v-if="lock.message.value" kind="error" :message="lock.message.value" class="mb-3" />
       <form class="space-y-5" data-testid="sales-order-form" @submit.prevent="save">
-        <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
+        <fieldset :disabled="busy || lock.blocked.value" class="min-w-0 space-y-5">
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersCustomer') }}</span>
               <UiContactCombo v-model="formCustomer" @change="chooseCustomer" class="ui-field px-3 py-2" data-testid="sales-order-customer"
-                :options="comboOptions(customers, (customer) => ({ value: customer.id, label: customer.display_name }), { value: null, label: t('salesOrdersCustomerPlaceholder') })" v-model:new-name="formNewCustomer" new-name-testid="sales-order-new-customer" create-label="customer" placeholder="Search or type to add new…"
+                :options="comboOptions(customers, (customer) => ({ value: customer.id, label: customer.display_name }), { value: null, label: t('salesOrdersCustomerPlaceholder') })" v-model:new-name="formNewCustomer" new-name-testid="sales-order-new-customer" create-label="customer" placeholder="Search or type to add a new customer…"
               />
             </label>
             <label class="block text-sm">
@@ -847,6 +851,13 @@ async function deleteOrder(): Promise<void> {
               </select>
             </label>
             <label class="block text-sm">
+              <span class="font-medium">{{ t('salesOrdersSalesRep') }}</span>
+              <select v-model="formSalesRep" class="ui-field px-3 py-2" data-testid="sales-order-rep">
+                <option :value="null">{{ t('salesOrdersSalesRepNone') }}</option>
+                <option v-for="employee in employees" :key="employee.id" :value="employee.id">{{ employee.display_name }}</option>
+              </select>
+            </label>
+            <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersCustomerPO') }}</span>
               <input v-model="formCustomerPO" maxlength="100" class="ui-field px-3 py-2" data-testid="sales-order-customer-po">
             </label>
@@ -866,129 +877,129 @@ async function deleteOrder(): Promise<void> {
               <span class="font-medium">{{ t('salesOrdersTrackingNo') }}</span>
               <input v-model="formTrackingNo" maxlength="255" class="ui-field px-3 py-2" data-testid="sales-order-tracking-no">
             </label>
-            <label class="block text-sm">
-              <span class="font-medium">{{ t('salesOrdersSalesRep') }}</span>
-              <select v-model="formSalesRep" class="ui-field px-3 py-2" data-testid="sales-order-rep">
-                <option :value="null">{{ t('salesOrdersSalesRepNone') }}</option>
-                <option v-for="employee in employees" :key="employee.id" :value="employee.id">{{ employee.display_name }}</option>
-              </select>
-            </label>
-            <label class="block text-sm sm:col-span-2">
+          </div>
+          <label class="block text-sm ">
               <span class="font-medium">{{ t('salesOrdersMemo') }}</span>
               <input v-model="formMemo" class="ui-field px-3 py-2" data-testid="sales-order-memo">
             </label>
-            <label class="block text-sm sm:col-span-2">
+          <label class="block text-sm ">
               <span class="font-medium">{{ t('salesOrdersCustomerMessage') }}</span>
-              <input v-model="formMessage" class="ui-field px-3 py-2" data-testid="sales-order-message">
+              <textarea v-model="formMessage" rows="2" class="ui-field px-3 py-2" data-testid="sales-order-message"></textarea>
+              <span class="mt-1 block text-xs text-muted-foreground">Shown to the customer on the printed sales order.</span>
             </label>
-          </div>
 
           <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <h2 class="text-lg font-semibold">{{ t('documentLinesHeading') }}</h2>
-              <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" data-testid="sales-order-add-line" @click="addLine">{{ t('salesOrdersAddLine') }}</button>
-            </div>
-            <div class="ui-card sales-line-editor">
-              <table class="ui-table table-fixed" aria-label="Line items" role="table">
-                <thead role="rowgroup" class="bg-muted">
-                  <tr role="row">
-                    <th scope="col" role="columnheader" class="sales-col-item">Item</th>
-                    <th scope="col" role="columnheader" class="sales-col-description">Description</th>
-                    <th scope="col" role="columnheader" class="sales-col-account">Account</th>
-                    <th scope="col" role="columnheader" class="sales-col-quantity text-right">Qty</th>
-                    <th scope="col" role="columnheader" class="sales-col-price text-right">Unit price</th>
-                    <th scope="col" role="columnheader" class="sales-col-tax">Tax</th>
-                    <th scope="col" role="columnheader" class="sales-col-amount text-right">Amount</th>
-                    <th scope="col" role="columnheader" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
-                  </tr>
-                </thead>
-                <tbody v-for="(line, index) in formLines" :key="line.key" role="rowgroup">
-                  <tr role="row" class="sales-line-primary">
-                    <td role="cell">
-                      <label class="block min-w-0 text-sm">
-                        <span class="sales-line-label"><span>{{ t('salesOrdersLineItem') }}</span></span>
-                        <UiItemCombo v-model="line.item_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-item' : undefined" @change="onItem(line)"
-                          :options="comboOptions(catalogItems, (item) => ({ value: item.id, label: item.name }), { value: null, label: t('salesOrdersLineNoItem') })" placeholder="Search items…"
-                        />
-                      </label>
-                    </td>
-                    <td role="cell">
-                      <label class="block min-w-0 text-sm">
-                        <span class="sales-line-label"><span>{{ t('salesOrdersLineDescription') }}</span></span>
-                        <input v-model="line.description" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-description' : undefined">
-                      </label>
-                    </td>
-                    <td role="cell">
-                      <label class="block min-w-0 text-sm">
-                        <span class="sales-line-label"><span>{{ t('salesOrdersLineAccount') }}</span></span>
-                        <UiAccountCombo v-model="line.account_id" @change="onAccount(line)" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-account' : undefined"
-                          :options="comboOptions(selectableAccounts, (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: null, label: t('salesOrdersLineChooseAccount') })" placeholder="Search accounts…"
-                        />
-                      </label>
-                    </td>
-                    <td role="cell">
-                      <label class="block min-w-0 text-sm">
-                        <span class="sales-line-label"><span>{{ t('salesOrdersLineQuantity') }}</span></span>
-                        <input v-model="line.quantity" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-quantity' : undefined">
-                      </label>
-                    </td>
-                    <td role="cell">
-                      <label class="block min-w-0 text-sm">
-                        <span class="sales-line-label"><span>{{ t('salesOrdersLineUnitPrice') }}</span></span>
-                        <input v-model="line.unit_price" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-unit-price' : undefined">
-                      </label>
-                    </td>
-                    <td role="cell">
-                      <label class="block min-w-0 text-sm">
-                        <span class="sales-line-label"><span>{{ t('salesOrdersLineTax') }}</span></span>
-                        <UiCombo v-model="line.tax_code_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-tax' : undefined"
-                          :options="comboOptions(taxCodes, (code) => ({ value: code.id, label: `${code.code} ${code.rate}%` }), { value: null, label: t('salesOrdersLineNoTax') })" placeholder="Search tax codes…"
-                        />
-                      </label>
-                    </td>
-                    <td role="cell" class="whitespace-nowrap text-right"><output class="text-sm tabular-nums">{{ formatCents(lineAmounts(line).total) }}</output></td>
-                    <td role="cell" class="text-right"><button type="button" class="ui-button ui-button-ghost ui-button-sm" @click="removeLine(index)">{{ t('salesOrdersRemoveLine') }}</button></td>
-                  </tr>
-                  <tr role="row" class="sales-line-details">
-                    <td role="cell" colspan="8">
-                      <div class="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
-                        <label class="block min-w-0 text-xs text-muted-foreground">
-                          <span>{{ t('documentLineServiceDate') }}</span>
-                          <input v-model="line.service_date" type="date" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-service-date' : undefined">
-                        </label>
-                        <label class="block min-w-0 text-xs text-muted-foreground">
-                          <span>{{ t('salesOrdersLineDiscount') }}</span>
-                          <input v-model="line.discount_pct" inputmode="decimal" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-discount' : undefined">
-                        </label>
-                        <label class="block min-w-0 text-xs text-muted-foreground">
+            <SalesLineTable :company="slug" layout="sales-order-lines" @add-line="addLine">
+              <thead role="rowgroup" class="bg-muted">
+                <tr role="row">
+                  <SalesLineHeading column="item">Item</SalesLineHeading>
+                  <th scope="col" role="columnheader" data-col-flex>Description</th>
+                  <SalesLineHeading column="service-date">Service date</SalesLineHeading>
+                  <SalesLineHeading column="account">Account</SalesLineHeading>
+                  <SalesLineHeading column="qty" numeric>Qty</SalesLineHeading>
+                  <SalesLineHeading column="unit-price" numeric>Unit price</SalesLineHeading>
+                  <SalesLineHeading column="discount" numeric>Disc %</SalesLineHeading>
+                  <SalesLineHeading column="tax">Tax</SalesLineHeading>
+                  <SalesLineHeading column="class" v-if="companyFeatures.enabled('features_classes')">Class</SalesLineHeading>
+                  <SalesLineHeading column="location" v-if="companyFeatures.enabled('features_locations')">Location</SalesLineHeading>
+                  <SalesLineHeading column="amount" numeric>Amount</SalesLineHeading>
+                  <th scope="col" role="columnheader" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
+                </tr>
+              </thead>
+              <tbody v-for="(line, index) in formLines" :key="line.key" role="rowgroup">
+                <tr role="row" class="sales-line-primary" data-line-row>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label"><span>{{ t('salesOrdersLineItem') }}</span></span>
+                      <UiItemCombo v-model="line.item_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-item' : undefined" @change="onItem(line)"
+                        :options="comboOptions(catalogItems, (item) => ({ value: item.id, label: item.name }), { value: null, label: t('salesOrdersLineNoItem') })" placeholder="Search items…"
+                      />
+                    </label>
+                  </td>
+                  <td role="cell" data-line-description>
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label"><span>{{ t('salesOrdersLineDescription') }}</span></span>
+                      <input v-model="line.description" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-description' : undefined">
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Service date</span>
+                      <input aria-label="Service date" v-model="line.service_date" type="date" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-service-date' : undefined">
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label"><span>{{ t('salesOrdersLineAccount') }}</span></span>
+                      <UiAccountCombo v-model="line.account_id" @change="onAccount(line)" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-account' : undefined"
+                        :options="comboOptions(selectableAccounts, (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: null, label: t('salesOrdersLineChooseAccount') })" placeholder="Search accounts…"
+                      />
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label"><span>{{ t('salesOrdersLineQuantity') }}</span></span>
+                      <input v-model="line.quantity" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-quantity' : undefined">
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label"><span>{{ t('salesOrdersLineUnitPrice') }}</span></span>
+                      <input v-model="line.unit_price" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-unit-price' : undefined">
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Disc %</span>
+                      <input aria-label="Disc %" v-model="line.discount_pct" inputmode="decimal" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-discount' : undefined">
+                    </label>
+                  </td>
+                  <td role="cell">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label"><span>{{ t('salesOrdersLineTax') }}</span></span>
+                      <UiCombo v-model="line.tax_code_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-tax' : undefined"
+                        :options="comboOptions(taxCodes, (code) => ({ value: code.id, label: `${code.code} ${code.rate}%` }), { value: null, label: t('salesOrdersLineNoTax') })" placeholder="Search tax codes…"
+                      />
+                    </label>
+                    <details class="mt-1 text-xs">
+                      <summary class="cursor-pointer text-muted-foreground">Tax details</summary>
+                      <div class="mt-1 space-y-2">
+                        <label class="block min-w-0 text-xs">
                           <span>{{ t('salesOrdersLineSecondaryTax') }}</span>
                           <UiCombo v-model="line.secondary_tax_code_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-secondary-tax' : undefined"
                             :options="comboOptions(taxCodes, (code) => ({ value: code.id, label: `${code.code} ${code.rate}%` }), { value: null, label: t('salesOrdersLineNoTax') })" placeholder="Search tax codes…"
                           />
                         </label>
-                        <label v-if="companyFeatures.enabled('features_classes')" class="block min-w-0 text-xs text-muted-foreground">
-                          <span>{{ t('documentLineClass') }}</span>
-                          <select v-model="line.class_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-class' : undefined">
-                            <option :value="null">{{ t('documentLineNone') }}</option>
-                            <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
-                          </select>
-                        </label>
-                        <label v-if="companyFeatures.enabled('features_locations')" class="block min-w-0 text-xs text-muted-foreground">
-                          <span>{{ t('documentLineLocation') }}</span>
-                          <select v-model="line.location_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-location' : undefined">
-                            <option :value="null">{{ t('documentLineNone') }}</option>
-                            <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
-                          </select>
-                        </label>
                       </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+                    </details>
+                  </td>
+                  <td role="cell" v-if="companyFeatures.enabled('features_classes')">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Class</span>
+                      <select aria-label="Class" v-model="line.class_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-class' : undefined">
+                          <option :value="null">{{ t('documentLineNone') }}</option>
+                          <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
+                        </select>
+                    </label>
+                  </td>
+                  <td role="cell" v-if="companyFeatures.enabled('features_locations')">
+                    <label class="block min-w-0 text-sm">
+                      <span class="sales-line-label">Location</span>
+                      <select aria-label="Location" v-model="line.location_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-location' : undefined">
+                          <option :value="null">{{ t('documentLineNone') }}</option>
+                          <option v-for="option in locations" :key="option.id" :value="option.id">{{ option.name }}</option>
+                        </select>
+                    </label>
+                  </td>
+                  <td role="cell" class="whitespace-nowrap text-right"><output class="text-sm tabular-nums">{{ formatCents(lineAmounts(line).total) }}</output></td>
+                  <td role="cell" class="text-right"><button type="button" class="ui-button ui-button-ghost ui-button-icon ui-button-sm" @click="removeLine(index)" tabindex="-1" aria-label="Remove line"><UiIcon name="x-mark" /></button></td>
+                </tr>
+              </tbody>
+            </SalesLineTable>
           </div>
 
           <div class="sales-totals flex flex-wrap justify-end gap-x-6 gap-y-1 text-sm">
+            <button type="button" class="ui-button ui-button-outline mr-auto" data-testid="sales-order-add-line" @click="addLine">{{ t('salesOrdersAddLine') }}</button>
             <span>{{ t('salesOrdersSubtotal') }}: <span class="font-mono" data-testid="sales-order-subtotal">{{ formatCents(formTotals.subtotal) }}</span></span>
             <span>{{ t('salesOrdersTax') }}: <span class="font-mono" data-testid="sales-order-tax">{{ formatCents(formTotals.tax) }}</span></span>
             <span class="font-semibold">{{ t('salesOrdersTotal') }}: <span class="font-mono" data-testid="sales-order-total">{{ formatCents(formTotals.total) }}</span></span>

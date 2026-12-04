@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useSalesListSearch } from '@/documents/useSalesListSearch'
+import SalesLineTable from '@/documents/SalesLineTable.vue'
+import SalesLineHeading from '@/documents/SalesLineHeading.vue'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
@@ -718,6 +721,7 @@ async function deleteEstimate(): Promise<void> {
     await run()
   }
 }
+const { scheduleSearch, searchNow } = useSalesListSearch(applyEstimateFilters)
 </script>
 
 <template>
@@ -733,19 +737,20 @@ async function deleteEstimate(): Promise<void> {
         </RouterLink>
       </UiPageHeader>
 
-      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="refreshList">
+      <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="searchNow">
         <input
           v-model="search"
           type="search"
           class="ui-field px-3 py-2 text-sm sm:max-w-md"
           :placeholder="t('estimatesSearch')"
           data-testid="estimate-search"
+          @input="scheduleSearch"
         />
         <select
           v-model="statusFilter"
           class="rounded-md border border-border bg-card px-3 py-2 text-sm"
           data-testid="estimate-status-filter"
-          @change="applyEstimateFilters"
+          @change="searchNow"
         >
           <option value="all">{{ t('estimatesAllStatuses') }}</option>
           <option value="pending">{{ t('estimatesStatusPending') }}</option>
@@ -754,7 +759,7 @@ async function deleteEstimate(): Promise<void> {
           <option value="converted">{{ t('estimatesStatusConverted') }}</option>
           <option value="expired">{{ t('estimatesStatusExpired') }}</option>
         </select>
-        <button type="submit" class="ui-button ui-button-outline">{{ t('submit') }}</button>
+        <button type="submit" class="ui-button ui-button-outline">Search</button>
       </form>
 
       <Notice v-if="loadError" kind="error" :message="loadError" class="mt-3" />
@@ -803,12 +808,12 @@ async function deleteEstimate(): Promise<void> {
       <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
       <Notice v-if="errorText" kind="error" :message="errorText" class="mt-3" />
       <Notice v-if="loadError" kind="error" :message="loadError" class="mt-3" />
-      <form class="mt-4 space-y-4" data-testid="estimate-form" @submit.prevent="saveEstimate">
+      <form class="mt-4 min-w-0 space-y-4" data-testid="estimate-form" @submit.prevent="saveEstimate">
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="block text-sm">
             <span class="font-medium">{{ t('estimatesCustomer') }}</span>
             <UiContactCombo v-model="formCustomer" @change="chooseCustomer" class="ui-field px-3 py-2" data-testid="estimate-customer"
-              :options="comboOptions(customers, (customer) => ({ value: customer.id, label: customer.display_name }), { value: null, label: t('estimatesCustomerPlaceholder') })" v-model:new-name="formNewCustomer" new-name-testid="estimate-new-customer" create-label="customer" placeholder="Search or type to add new…"
+              :options="comboOptions(customers, (customer) => ({ value: customer.id, label: customer.display_name }), { value: null, label: t('estimatesCustomerPlaceholder') })" v-model:new-name="formNewCustomer" new-name-testid="estimate-new-customer" create-label="customer" placeholder="Search or type to add a new customer…"
             />
           </label>
           <label class="block text-sm">
@@ -835,117 +840,125 @@ async function deleteEstimate(): Promise<void> {
             <span class="font-medium">{{ t('estimatesCustomerPO') }}</span>
             <input v-model="formPO" class="ui-field px-3 py-2" data-testid="estimate-po" />
           </label>
-          <label class="block text-sm">
+        </div>
+        <label class="block text-sm">
             <span class="font-medium">{{ t('estimatesMemo') }}</span>
             <input v-model="formMemo" class="ui-field px-3 py-2" data-testid="estimate-memo" />
           </label>
-        </div>
         <label class="block text-sm">
           <span class="font-medium">{{ t('estimatesCustomerMessage') }}</span>
           <textarea v-model="formMessage" rows="2" class="ui-field px-3 py-2" data-testid="estimate-message" />
+          <span class="mt-1 block text-xs text-muted-foreground">Shown to the customer on the printed estimate.</span>
         </label>
 
         <div class="space-y-3">
-          <div class="ui-card sales-line-editor">
-            <table class="ui-table table-fixed" aria-label="Line items" role="table">
-              <thead role="rowgroup" class="bg-muted">
-                <tr role="row">
-                  <th scope="col" role="columnheader" class="sales-col-item">Item</th>
-                  <th scope="col" role="columnheader" class="sales-col-description">Description</th>
-                  <th scope="col" role="columnheader" class="sales-col-account">Account</th>
-                  <th scope="col" role="columnheader" class="sales-col-quantity text-right">Qty</th>
-                  <th scope="col" role="columnheader" class="sales-col-price text-right">Unit price</th>
-                  <th scope="col" role="columnheader" class="sales-col-tax">Tax</th>
-                  <th scope="col" role="columnheader" class="sales-col-amount text-right">Amount</th>
-                  <th scope="col" role="columnheader" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
-                </tr>
-              </thead>
-              <tbody v-for="(line, index) in formLines" :key="line.key" role="rowgroup">
-                <tr role="row" class="sales-line-primary">
-                  <td role="cell">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label"><span>{{ t('estimatesLineItem') }}</span></span>
-                      <UiItemCombo v-model="line.item_id" :data-testid="index === 0 ? 'estimate-line-item' : undefined" class="ui-field px-2 py-1.5" @change="onItem(line)"
-                        :options="comboOptions(catalogItems, (item) => ({ value: item.id, label: item.name }), { value: null, label: t('estimatesLineNoItem') })" placeholder="Search items…"
-                      />
-                    </label>
-                  </td>
-                  <td role="cell">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label"><span>{{ t('estimatesLineDescription') }}</span></span>
-                      <input v-model="line.description" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-description' : undefined" />
-                    </label>
-                  </td>
-                  <td role="cell">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label"><span>{{ t('estimatesLineAccount') }}</span></span>
-                      <UiAccountCombo v-model="line.account_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-account' : undefined" @change="onAccount(line)"
-                        :options="comboOptions(selectableAccounts, (account) => ({ value: account.id, label: accountOptionLabel(account) }), { value: null, label: t('estimatesLineChooseAccount') })" placeholder="Search accounts…"
-                      />
-                    </label>
-                  </td>
-                  <td role="cell">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label"><span>{{ t('estimatesLineQuantity') }}</span></span>
-                      <input v-model="line.quantity" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-quantity' : undefined" />
-                    </label>
-                  </td>
-                  <td role="cell">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label"><span>{{ t('estimatesLineUnitPrice') }}</span></span>
-                      <input v-model="line.unit_price" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-unit-price' : undefined" />
-                    </label>
-                  </td>
-                  <td role="cell">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label"><span>{{ t('estimatesLineTax') }}</span></span>
-                      <UiCombo v-model="line.tax_code_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-tax' : undefined"
-                        :options="comboOptions(salesTaxCodes, (code) => ({ value: code.id, label: `${code.code} ${code.rate}%` }), { value: null, label: t('estimatesLineNoTax') })" placeholder="Search tax codes…"
-                      />
-                    </label>
-                  </td>
-                  <td role="cell" class="whitespace-nowrap text-right"><output class="text-sm tabular-nums">{{ formatCents(lineAmounts(line).total) }}</output></td>
-                  <td role="cell" class="text-right"><button type="button" class="ui-button ui-button-ghost ui-button-sm" @click="removeLine(index)">
-                  {{ t('estimatesRemoveLine') }}
-                </button></td>
-                </tr>
-                <tr role="row" class="sales-line-details">
-                  <td role="cell" colspan="8">
-                    <div class="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
-                      <label class="block min-w-0 text-xs text-muted-foreground">
-                        <span>{{ t('estimatesLineServiceDate') }}</span>
-                        <input v-model="line.service_date" type="date" class="ui-field px-2 py-1.5" />
-                      </label>
-                      <label class="block min-w-0 text-xs text-muted-foreground">
-                        <span>{{ t('estimatesLineDiscount') }}</span>
-                        <input v-model="line.discount_pct" inputmode="decimal" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-discount' : undefined" />
-                      </label>
-                      <label v-if="companyFeatures.enabled('features_classes')" class="block min-w-0 text-xs text-muted-foreground">
-                        <span>{{ t('documentLineClass') }}</span>
-                        <select v-model.number="line.class_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-class' : undefined">
-                          <option :value="null">{{ t('documentLineNone') }}</option>
-                          <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                        </select>
-                      </label>
-                      <label v-if="companyFeatures.enabled('features_locations')" class="block min-w-0 text-xs text-muted-foreground">
-                        <span>{{ t('documentLineLocation') }}</span>
-                        <select v-model.number="line.location_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-location' : undefined">
-                          <option :value="null">{{ t('documentLineNone') }}</option>
-                          <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                        </select>
-                      </label>
-                      <label class="block min-w-0 text-xs text-muted-foreground">
+          <SalesLineTable :company="slug" layout="estimate-lines" @add-line="addLine">
+            <thead role="rowgroup" class="bg-muted">
+              <tr role="row">
+                <SalesLineHeading column="item">Item</SalesLineHeading>
+                <th scope="col" role="columnheader" data-col-flex>Description</th>
+                <SalesLineHeading column="service-date">Service date</SalesLineHeading>
+                <SalesLineHeading column="account">Account</SalesLineHeading>
+                <SalesLineHeading column="qty" numeric>Qty</SalesLineHeading>
+                <SalesLineHeading column="unit-price" numeric>Unit price</SalesLineHeading>
+                <SalesLineHeading column="discount" numeric>Disc %</SalesLineHeading>
+                <SalesLineHeading column="tax">Tax</SalesLineHeading>
+                <SalesLineHeading column="class" v-if="companyFeatures.enabled('features_classes')">Class</SalesLineHeading>
+                <SalesLineHeading column="location" v-if="companyFeatures.enabled('features_locations')">Location</SalesLineHeading>
+                <SalesLineHeading column="amount" numeric>Amount</SalesLineHeading>
+                <th scope="col" role="columnheader" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
+              </tr>
+            </thead>
+            <tbody v-for="(line, index) in formLines" :key="line.key" role="rowgroup">
+              <tr role="row" class="sales-line-primary" data-line-row>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label"><span>{{ t('estimatesLineItem') }}</span></span>
+                    <UiItemCombo v-model="line.item_id" :data-testid="index === 0 ? 'estimate-line-item' : undefined" class="ui-field px-2 py-1.5" @change="onItem(line)"
+                      :options="comboOptions(catalogItems, (item) => ({ value: item.id, label: item.name }), { value: null, label: t('estimatesLineNoItem') })" placeholder="Search items…"
+                    />
+                  </label>
+                </td>
+                <td role="cell" data-line-description>
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label"><span>{{ t('estimatesLineDescription') }}</span></span>
+                    <input v-model="line.description" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-description' : undefined" />
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Service date</span>
+                    <input aria-label="Service date" v-model="line.service_date" type="date" class="ui-field px-2 py-1.5" />
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label"><span>{{ t('estimatesLineAccount') }}</span></span>
+                    <UiAccountCombo v-model="line.account_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-account' : undefined" @change="onAccount(line)"
+                      :options="comboOptions(selectableAccounts, (account) => ({ value: account.id, label: accountOptionLabel(account) }), { value: null, label: t('estimatesLineChooseAccount') })" placeholder="Search accounts…"
+                    />
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label"><span>{{ t('estimatesLineQuantity') }}</span></span>
+                    <input v-model="line.quantity" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-quantity' : undefined" />
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label"><span>{{ t('estimatesLineUnitPrice') }}</span></span>
+                    <input v-model="line.unit_price" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-unit-price' : undefined" />
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Disc %</span>
+                    <input aria-label="Disc %" v-model="line.discount_pct" inputmode="decimal" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-discount' : undefined" />
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label"><span>{{ t('estimatesLineTax') }}</span></span>
+                    <UiCombo v-model="line.tax_code_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-tax' : undefined"
+                      :options="comboOptions(salesTaxCodes, (code) => ({ value: code.id, label: `${code.code} ${code.rate}%` }), { value: null, label: t('estimatesLineNoTax') })" placeholder="Search tax codes…"
+                    />
+                  </label>
+                  <details class="mt-1 text-xs">
+                    <summary class="cursor-pointer text-muted-foreground">Tax details</summary>
+                    <div class="mt-1 space-y-2">
+                      <label class="block min-w-0 text-xs">
                         <span>{{ t('estimatesLineSecondaryTax') }}</span>
                         <UiCombo v-model="line.secondary_tax_code_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-secondary-tax' : undefined"
                           :options="comboOptions(salesTaxCodes, (code) => ({ value: code.id, label: `${code.code} ${code.rate}%` }), { value: null, label: t('estimatesLineNoTax') })" placeholder="Search tax codes…"
                         />
                       </label>
                     </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+                  </details>
+                </td>
+                <td role="cell" v-if="companyFeatures.enabled('features_classes')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Class</span>
+                    <select aria-label="Class" v-model.number="line.class_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-class' : undefined">
+                        <option :value="null">{{ t('documentLineNone') }}</option>
+                        <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                      </select>
+                  </label>
+                </td>
+                <td role="cell" v-if="companyFeatures.enabled('features_locations')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Location</span>
+                    <select aria-label="Location" v-model.number="line.location_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-location' : undefined">
+                        <option :value="null">{{ t('documentLineNone') }}</option>
+                        <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
+                      </select>
+                  </label>
+                </td>
+                <td role="cell" class="whitespace-nowrap text-right"><output class="text-sm tabular-nums">{{ formatCents(lineAmounts(line).total) }}</output></td>
+                <td role="cell" class="text-right"><button type="button" class="ui-button ui-button-ghost ui-button-icon ui-button-sm" @click="removeLine(index)" tabindex="-1" aria-label="Remove line"><UiIcon name="x-mark" /></button></td>
+              </tr>
+            </tbody>
+          </SalesLineTable>
         </div>
 
         <div class="sales-totals flex flex-wrap items-center justify-between gap-3">

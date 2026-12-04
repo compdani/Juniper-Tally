@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSalesListSearch } from '@/documents/useSalesListSearch'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
@@ -239,6 +240,7 @@ async function voidDonation(): Promise<void> {
 watch(() => route.fullPath, () => void load())
 onMounted(load)
 onBeforeUnmount(() => void lock.release())
+const { scheduleSearch, searchNow } = useSalesListSearch(applyDonationsFilters)
 </script>
 
 <template>
@@ -282,14 +284,14 @@ onBeforeUnmount(() => void lock.release())
     </div>
 
     <template v-if="!isForm && !isShow">
-      <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="applyDonationsFilters">
+      <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="searchNow">
         <label class="text-sm">
           <span class="block font-medium">{{ t('nonprofitSearch') }}</span>
-          <input v-model="query" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="donation-search" />
+          <input v-model="query" type="search" placeholder="Donation # or donor" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="donation-search" @input="scheduleSearch" />
         </label>
         <label class="text-sm">
           <span class="block font-medium">{{ t('nonprofitStatus') }}</span>
-          <select v-model="filterStatus" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="donation-status">
+          <select v-model="filterStatus" @change="searchNow" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="donation-status">
             <option value="">{{ t('nonprofitAllStatuses') }}</option>
             <option value="draft">Draft</option>
             <option value="posted">Posted</option>
@@ -367,6 +369,7 @@ onBeforeUnmount(() => void lock.release())
         <UiAccountCombo v-model="form.deposit_to_account_id" class="ui-field px-3 py-2" data-testid="donation-deposit-account"
           :options="comboOptions(options?.deposit_accounts ?? [], (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: null, label: t('nonprofitSelectAccount') })" placeholder="Search accounts…"
         />
+        <span class="mt-1 block text-xs text-muted-foreground">Bank or undeposited funds for cash, or the asset account for an in-kind gift.</span>
       </label>
       <label class="block text-sm">
         <span class="font-medium">{{ t('donationsRevenueAccount') }}</span>
@@ -376,7 +379,7 @@ onBeforeUnmount(() => void lock.release())
       </label>
       <label class="flex items-center gap-2 text-sm">
         <input v-model="form.is_restricted" type="checkbox" data-testid="donation-restricted" />
-        <span>{{ t('donationsRestrictedGift') }}</span>
+        <span>{{ t('donationsRestrictedGift') }}<span class="block text-xs text-muted-foreground">The donor restricted how this gift may be used.</span></span>
       </label>
       <div v-if="form.is_restricted" class="space-y-4 rounded-lg border border-border p-4">
         <label v-if="options?.tracks_funds" class="block text-sm">
@@ -409,7 +412,7 @@ onBeforeUnmount(() => void lock.release())
 
     <section v-else-if="current" class="mt-6 max-w-2xl space-y-4" data-testid="donation-show">
       <div class="flex flex-wrap items-center gap-3">
-        <span class="rounded-full border border-border px-2 py-1 text-xs" data-testid="donation-status">{{ documentStatusLabel(current.status) }}</span>
+        <UiBadge :tone="current.status === 'posted' ? 'positive' : current.status === 'draft' ? 'warning' : 'neutral'" data-testid="donation-status">{{ documentStatusLabel(current.status) }}</UiBadge>
         <span v-if="current.is_restricted" class="rounded-full border border-amber-300 px-2 py-1 text-xs text-amber-700">{{ t('donationsRestricted') }}</span>
       </div>
       <p class="text-sm text-muted-foreground">{{ current.contact_name || t('donationsAnonymous') }}</p>

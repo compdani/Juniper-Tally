@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { useCompanyInvoiceSettingsWrite } from '@/documents/useCompanyInvoiceSettingsWrite'
+import SalesFieldMenu from '@/documents/SalesFieldMenu.vue'
+import { useSalesListSearch } from '@/documents/useSalesListSearch'
+import SalesLineTable from '@/documents/SalesLineTable.vue'
+import SalesLineHeading from '@/documents/SalesLineHeading.vue'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
 import UiModal from '@/components/ui/UiModal.vue'
@@ -21,7 +26,7 @@ import {
   formatCents,
   parseDecimalToCents,
 } from '@/accounting/api'
-import { invoiceSettingsApi, type InvoiceSettings } from '@/companies/invoiceSettings'
+import { invoiceSettingsApi, type InvoiceSettings, type InvoiceSettingsApi } from '@/companies/invoiceSettings'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
@@ -42,10 +47,11 @@ import { lineAdjustmentCents, taxCentsFromPercent } from '@/documents/salesTax'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 
-const props = defineProps<{ api?: DocumentsApi; locks?: EditLocksApi }>()
+const props = defineProps<{ api?: DocumentsApi; locks?: EditLocksApi; settings?: InvoiceSettingsApi }>()
 const api = props.api ?? documentsApi
 const route = useRoute()
 const router = useRouter()
+const settings = props.settings ?? invoiceSettingsApi
 const slug = computed(() => String(route.params.company ?? ''))
 const companyFeatures = useCompanyFeatures(slug)
 void companyFeatures.load()
@@ -114,6 +120,7 @@ const date = ref('')
 const salesRep = ref<number | null>(null)
 const memo = ref('')
 const customerMessage = ref('')
+const fieldWrite = useCompanyInvoiceSettingsWrite(slug, props.locks)
 const visibility = ref<Partial<InvoiceSettings> | null>(null)
 const lines = ref<Line[]>([newLine()])
 const refunding = ref(false)
@@ -307,10 +314,10 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
     const loaded = await api.getSalesDocumentOptions(company, 'credit-memos')
     if (cancelled) return
     options.value = loaded
-    void invoiceSettingsApi.forDocuments(slug.value).then((value) => {
-      visibility.value = value
+    void settings.forDocuments(company).then((value) => {
+      if (!cancelled) visibility.value = value
     }).catch(() => {
-      visibility.value = null
+      if (!cancelled) visibility.value = null
     })
     if (!form.value) {
       if (!current) error.value = 'Credit memo not found.'
@@ -364,24 +371,28 @@ function showField(key: VisibilityKey, fallback = true): boolean {
 }
 
 async function toggleField(key: VisibilityKey, event: Event): Promise<void> {
-  const checked = (event.target as HTMLInputElement).checked
+  const input = event.target as HTMLInputElement
+  const checked = input.checked
+  const company = slug.value
   const previous = visibility.value
-  if (previous) {
-    visibility.value = { ...previous, [key]: checked }
-  }
+  visibility.value = { ...previous, [key]: checked }
   try {
-    visibility.value = await invoiceSettingsApi.update(slug.value, { [key]: checked } as never)
-  } catch {
+    const saved = await fieldWrite.save((lease) => settings.update(company, { [key]: checked }, lease))
+    if (slug.value === company) visibility.value = saved
+  } catch (err) {
+    if (slug.value !== company) return
     visibility.value = previous
+    input.checked = showField(key)
+    error.value = err instanceof Error ? err.message : 'Could not save field visibility.'
   }
 }
 
 const fieldOptions = computed(() => {
   const rows = [
     ['show_sales_rep', 'Sales rep'], ['show_memo', 'Memo'],
-    ['show_customer_message', 'Customer message'], ['show_item_column', 'Item column'],
-    ['show_qty_column', 'Qty column'], ['show_tax_column', 'Tax column'],
-    ['show_service_date_column', 'Service date column'], ['show_account_column', 'Account column'],
+    ['show_customer_message', 'Customer message'], ['show_item_column', 'Item'],
+    ['show_qty_column', 'Qty'], ['show_tax_column', 'Tax'],
+    ['show_service_date_column', 'Service date'], ['show_account_column', 'Account'],
   ] as const
   return companyFeatures.enabled('features_employees')
     ? rows
@@ -522,7 +533,7 @@ async function submitRefund(): Promise<void> {
       ...(refundReference.value.trim() ? { reference: refundReference.value.trim() } : {}),
     }, lock.credentials.value)
     memoRecord.value = await api.getCreditMemo(slug.value, current.id)
-    notice.value = refundMethod.value === 'cheque' ? 'Draft refund cheque recorded.' : 'Card refund recorded.'
+    notice.value = refundMethod.value === 'cheque' ? 'Draft refund check recorded.' : 'Card refund recorded.'
     refunding.value = false
   } catch (err) {
     refundError.value = describe(err)
@@ -531,6 +542,7 @@ async function submitRefund(): Promise<void> {
     busy.value = false
   }
 }
+const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
 </script>
 
 <template>
@@ -539,7 +551,9 @@ async function submitRefund(): Promise<void> {
       <UiIcon name="chevron-left" /> Credit memos
     </RouterLink>
     <UiPageHeader :title="listing ? 'Credit memos' : editing ? 'Edit credit memo' : form ? 'New credit memo' : (memoRecord ? `Credit memo ${memoRecord.credit_memo_no}` : 'Credit memo')" :description="listing ? 'Customer credit memos.' : !form && memoRecord ? [memoRecord.contact_name, memoRecord.credit_memo_date].filter(Boolean).join(' · ') : undefined">
-      <div class="flex flex-wrap items-center gap-2">
+      <SalesFieldMenu v-if="form && options" prefix="credit-memo" :options="fieldOptions" :visible="showField"
+        :disabled="busy || lock.blocked.value" :read-only="!fieldWrite.canWrite.value || fieldWrite.saving.value" @change="toggleField" />
+      <div v-if="listing || (memoRecord && !form)" class="flex flex-wrap items-center gap-2">
         <RouterLink v-if="listing" :to="{ name: 'credit-memos-create', params }" :class="primary" data-testid="new-credit-memo"><UiIcon name="plus" /> New credit memo</RouterLink>
         <DocumentPrintButton :company="slug" :path="`credit-memos/${memoRecord.id}/print`" v-if="memoRecord && !form" />
         <button v-if="memoRecord && !form && memoRecord.status !== 'voided'" type="button" :class="button"
@@ -563,7 +577,7 @@ async function submitRefund(): Promise<void> {
 
     <section v-else-if="listing" class="mt-5">
       <div class="mb-4 flex flex-wrap gap-3">
-        <input v-model="search" type="search" aria-label="Search credit memos" placeholder="Search credit memo # or customer…" :class="field" class="max-w-sm" @change="applyCreditMemoFilters">
+        <input v-model="search" type="search" aria-label="Search credit memos" placeholder="Search credit memo # or customer…" :class="field" class="max-w-sm" @input="scheduleSearch">
         <select v-model="status" aria-label="Filter by status" :class="field" class="max-w-40" @change="applyCreditMemoFilters">
           <option value="">All statuses</option>
           <option value="draft">Draft</option>
@@ -602,25 +616,11 @@ async function submitRefund(): Promise<void> {
 
     <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="credit-memo-form" @submit.prevent="save(false)">
       <Notice kind="status" :message="lock.message.value" />
-      <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
-        <details class="rounded-md border border-border p-3" data-testid="credit-memo-field-visibility">
-          <summary class="cursor-pointer text-sm font-medium">Fields</summary>
-          <div class="mt-3 grid gap-2 text-sm sm:grid-cols-3 lg:grid-cols-4">
-            <label v-for="option in fieldOptions" :key="option[0]" class="flex items-center gap-2">
-              <input
-                type="checkbox"
-                :checked="showField(option[0])"
-                :data-testid="`credit-memo-field-${option[0]}`"
-                @change="toggleField(option[0], $event)"
-              />
-              <span>{{ option[1] }}</span>
-            </label>
-          </div>
-        </details>
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label class="space-y-1 text-sm sm:col-span-2">Customer
+      <fieldset :disabled="busy || lock.blocked.value" class="min-w-0 space-y-5">
+        <div class="grid gap-4 md:grid-cols-2">
+          <label class="space-y-1 text-sm">Customer
             <UiContactCombo v-model="customer" @change="chooseCustomer" data-testid="credit-memo-customer" :required="!newCustomerName.trim()" :class="field"
-              :options="comboOptions(options.customers, (row) => ({ value: row.id, label: row.display_name }), { value: null, label: 'Select a customer' })" v-model:new-name="newCustomerName" new-name-testid="credit-memo-new-customer" create-label="customer" placeholder="Search or type to add new…"
+              :options="comboOptions(options.customers, (row) => ({ value: row.id, label: row.display_name }), { value: null, label: 'Select a customer' })" v-model:new-name="newCustomerName" new-name-testid="credit-memo-new-customer" create-label="customer" placeholder="Search or type to add a new customer…"
             />
           </label>
           <label class="space-y-1 text-sm">Credit memo #
@@ -635,111 +635,124 @@ async function submitRefund(): Promise<void> {
               <option v-for="row in options.sales_reps" :key="row.id" :value="row.id">{{ row.name }}</option>
             </select>
           </label>
-          <label v-if="showField('show_memo')" class="space-y-1 text-sm sm:col-span-3">Memo
+        </div>
+          <label v-if="showField('show_memo')" class="block space-y-1 text-sm">Memo
             <input v-model="memo" :class="field">
           </label>
-          <label v-if="showField('show_customer_message')" class="space-y-1 text-sm sm:col-span-3">Customer message
+          <label v-if="showField('show_customer_message')" class="block space-y-1 text-sm">Message displayed on credit memo
             <input v-model="customerMessage" :class="field">
           </label>
-        </div>
 
         <div class="space-y-3">
-          <div class="ui-card sales-line-editor">
-            <table class="ui-table table-fixed" aria-label="Line items" role="table">
-              <thead role="rowgroup" class="bg-muted">
-                <tr role="row">
-                  <th scope="col" role="columnheader" v-if="showField('show_item_column')" class="sales-col-item">Item</th>
-                  <th scope="col" role="columnheader" class="sales-col-description">Description</th>
-                  <th scope="col" role="columnheader" v-if="showField('show_account_column')" class="sales-col-account">Account</th>
-                  <th scope="col" role="columnheader" v-if="showField('show_qty_column')" class="sales-col-quantity text-right">Qty</th>
-                  <th scope="col" role="columnheader" class="sales-col-price text-right">Unit price</th>
-                  <th scope="col" role="columnheader" v-if="showField('show_tax_column')" class="sales-col-tax">Tax</th>
-                  <th scope="col" role="columnheader" class="sales-col-amount text-right">Amount</th>
-                  <th scope="col" role="columnheader" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
-                </tr>
-              </thead>
-              <tbody v-for="(line, index) in lines" :key="line.key" data-testid="credit-memo-line" role="rowgroup">
-                <tr role="row" class="sales-line-primary">
-                  <td role="cell" v-if="showField('show_item_column')">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label">Item</span>
-                      <UiItemCombo v-model="line.item_id" data-testid="credit-memo-line-item" :class="field" @change="chooseItem(line)"
-                        :options="comboOptions(catalogItems, (item) => ({ value: item.id, label: item.name }), { value: null, label: 'No item' })" placeholder="Search items…"
-                      />
-                    </label>
-                  </td>
-                  <td role="cell">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label">Description</span>
-                      <input v-model="line.description" data-testid="credit-memo-line-description" :class="field">
-                    </label>
-                  </td>
-                  <td role="cell" v-if="showField('show_account_column')">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label">Account</span>
-                      <UiAccountCombo v-model="line.account_id" data-testid="credit-memo-line-account" :class="field" @change="chooseAccount(line)"
-                        :options="comboOptions(incomeAccounts, (account) => ({ value: account.id, label: `${account.code} · ${account.name}` }), { value: null, label: 'Select an account', disabled: true })" placeholder="Search accounts…"
-                      />
-                    </label>
-                  </td>
-                  <td role="cell" v-if="showField('show_qty_column')">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label">Quantity</span>
-                      <input v-model="line.quantity" data-testid="credit-memo-line-quantity" inputmode="decimal" :class="field" class="text-right tabular-nums">
-                    </label>
-                  </td>
-                  <td role="cell">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label">Unit price</span>
-                      <input v-model="line.unit_price" data-testid="credit-memo-line-unit-price" inputmode="decimal" :class="field" class="text-right tabular-nums">
-                    </label>
-                  </td>
-                  <td role="cell" v-if="showField('show_tax_column')">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label">Tax</span>
-                      <UiCombo v-model="line.tax_code_id" data-testid="credit-memo-line-tax-code" :class="field"
-                        :options="comboOptions(options.tax_codes, (code) => ({ value: code.id, label: `${code.code} · ${code.rate}%` }), { value: null, label: 'None' })" placeholder="Search tax codes…"
-                      />
-                    </label>
-                  </td>
-                  <td role="cell" class="whitespace-nowrap text-right"><output class="text-sm tabular-nums">{{ formatCents(lineAmounts(line).total) }}</output></td>
-                  <td role="cell" class="text-right"><button v-if="lines.length > 1" type="button" class="ui-button ui-button-ghost ui-button-sm" @click="removeLine(index)">Remove</button></td>
-                </tr>
-                <tr role="row" class="sales-line-details">
-                  <td role="cell" :colspan="4 + Number(showField('show_item_column')) + Number(showField('show_account_column')) + Number(showField('show_qty_column')) + Number(showField('show_tax_column'))">
-                    <div class="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
-                      <label v-if="showField('show_service_date_column')" class="block min-w-0 text-xs text-muted-foreground">Service date
-                        <input v-model="line.service_date" type="date" :class="field">
-                      </label>
-                      <label v-if="showField('show_tax_column')" class="block min-w-0 text-xs text-muted-foreground">Second tax
+          <SalesLineTable :company="slug" layout="credit-memo-lines" @add-line="addLine">
+            <thead role="rowgroup" class="bg-muted">
+              <tr role="row">
+                <SalesLineHeading column="item" v-if="showField('show_item_column')">Item</SalesLineHeading>
+                <th scope="col" role="columnheader" data-col-flex>Description</th>
+                <SalesLineHeading column="service-date" v-if="showField('show_service_date_column')">Service date</SalesLineHeading>
+                <SalesLineHeading column="account" v-if="showField('show_account_column')">Account</SalesLineHeading>
+                <SalesLineHeading column="qty" v-if="showField('show_qty_column')" numeric>Qty</SalesLineHeading>
+                <SalesLineHeading column="unit-price" numeric>Unit price</SalesLineHeading>
+                <SalesLineHeading column="discount" numeric>Disc %</SalesLineHeading>
+                <SalesLineHeading column="tax" v-if="showField('show_tax_column')">Tax</SalesLineHeading>
+                <SalesLineHeading column="class" v-if="companyFeatures.enabled('features_classes')">Class</SalesLineHeading>
+                <SalesLineHeading column="location" v-if="companyFeatures.enabled('features_locations')">Location</SalesLineHeading>
+                <SalesLineHeading column="amount" numeric>Amount</SalesLineHeading>
+                <th scope="col" role="columnheader" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
+              </tr>
+            </thead>
+            <tbody v-for="(line, index) in lines" :key="line.key" data-testid="credit-memo-line" role="rowgroup">
+              <tr role="row" class="sales-line-primary" data-line-row>
+                <td role="cell" v-if="showField('show_item_column')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Item</span>
+                    <UiItemCombo v-model="line.item_id" data-testid="credit-memo-line-item" :class="field" @change="chooseItem(line)"
+                      :options="comboOptions(catalogItems, (item) => ({ value: item.id, label: item.name }), { value: null, label: 'No item' })" placeholder="Search items…"
+                    />
+                  </label>
+                </td>
+                <td role="cell" data-line-description>
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Description</span>
+                    <input v-model="line.description" data-testid="credit-memo-line-description" :class="field">
+                  </label>
+                </td>
+                <td role="cell" v-if="showField('show_service_date_column')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Service date</span>
+                    <input aria-label="Service date" v-model="line.service_date" type="date" :class="field">
+                  </label>
+                </td>
+                <td role="cell" v-if="showField('show_account_column')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Account</span>
+                    <UiAccountCombo v-model="line.account_id" data-testid="credit-memo-line-account" :class="field" @change="chooseAccount(line)"
+                      :options="comboOptions(incomeAccounts, (account) => ({ value: account.id, label: `${account.code} · ${account.name}` }), { value: null, label: 'Select an account', disabled: true })" placeholder="Search accounts…"
+                    />
+                  </label>
+                </td>
+                <td role="cell" v-if="showField('show_qty_column')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Quantity</span>
+                    <input v-model="line.quantity" data-testid="credit-memo-line-quantity" inputmode="decimal" :class="field" class="text-right tabular-nums">
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Unit price</span>
+                    <input v-model="line.unit_price" data-testid="credit-memo-line-unit-price" inputmode="decimal" :class="field" class="text-right tabular-nums">
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Disc %</span>
+                    <input aria-label="Disc %" v-model="line.discount_pct" inputmode="decimal" :class="field">
+                  </label>
+                </td>
+                <td role="cell" v-if="showField('show_tax_column')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Tax</span>
+                    <UiCombo v-model="line.tax_code_id" data-testid="credit-memo-line-tax-code" :class="field"
+                      :options="comboOptions(options.tax_codes, (code) => ({ value: code.id, label: `${code.code} · ${code.rate}%` }), { value: null, label: 'None' })" placeholder="Search tax codes…"
+                    />
+                  </label>
+                  <details class="mt-1 text-xs">
+                    <summary class="cursor-pointer text-muted-foreground">Tax details</summary>
+                    <div class="mt-1 space-y-2">
+                      <label v-if="showField('show_tax_column')" class="block min-w-0 text-xs">Second tax
                         <UiCombo v-model="line.secondary_tax_code_id" data-testid="credit-memo-line-secondary-tax" :class="field"
                           :options="comboOptions(options.tax_codes, (code) => ({ value: code.id, label: `${code.code} · ${code.rate}%` }), { value: null, label: 'None' })" placeholder="Search tax codes…"
                         />
                       </label>
-                      <label class="block min-w-0 text-xs text-muted-foreground">Discount %
-                        <input v-model="line.discount_pct" inputmode="decimal" :class="field">
-                      </label>
-                      <label class="block min-w-0 text-xs text-muted-foreground">Tax amount (uncoded)
+                      <label class="block min-w-0 text-xs">Tax amount (uncoded)
                         <input v-model="line.tax" data-testid="credit-memo-line-tax" inputmode="decimal" :class="field">
                       </label>
-                      <label v-if="companyFeatures.enabled('features_classes')" class="block min-w-0 text-xs text-muted-foreground">Class
-                        <select v-model.number="line.class_id" :class="field">
-                          <option :value="null">None</option>
-                          <option v-for="row in options.classes" :key="row.id" :value="row.id">{{ row.name }}</option>
-                        </select>
-                      </label>
-                      <label v-if="companyFeatures.enabled('features_locations')" class="block min-w-0 text-xs text-muted-foreground">Location
-                        <select v-model.number="line.location_id" :class="field">
-                          <option :value="null">None</option>
-                          <option v-for="row in options.locations" :key="row.id" :value="row.id">{{ row.name }}</option>
-                        </select>
-                      </label>
                     </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+                  </details>
+                </td>
+                <td role="cell" v-if="companyFeatures.enabled('features_classes')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Class</span>
+                    <select aria-label="Class" v-model.number="line.class_id" :class="field">
+                        <option :value="null">None</option>
+                        <option v-for="row in options.classes" :key="row.id" :value="row.id">{{ row.name }}</option>
+                      </select>
+                  </label>
+                </td>
+                <td role="cell" v-if="companyFeatures.enabled('features_locations')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Location</span>
+                    <select aria-label="Location" v-model.number="line.location_id" :class="field">
+                        <option :value="null">None</option>
+                        <option v-for="row in options.locations" :key="row.id" :value="row.id">{{ row.name }}</option>
+                      </select>
+                  </label>
+                </td>
+                <td role="cell" class="whitespace-nowrap text-right"><output class="text-sm tabular-nums">{{ formatCents(lineAmounts(line).total) }}</output></td>
+                <td role="cell" class="text-right"><button v-if="lines.length > 1" type="button" class="ui-button ui-button-ghost ui-button-icon ui-button-sm" @click="removeLine(index)" tabindex="-1" aria-label="Remove line"><UiIcon name="x-mark" /></button></td>
+              </tr>
+            </tbody>
+          </SalesLineTable>
           <div class="sales-totals flex flex-wrap items-center justify-between gap-3">
             <button type="button" data-testid="add-credit-memo-line" :class="button" @click="addLine">Add line</button>
             <div class="flex gap-4 text-sm">

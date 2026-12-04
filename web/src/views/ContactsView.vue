@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSalesListSearch } from '@/documents/useSalesListSearch'
 import UiCombo from '@/components/ui/UiCombo.vue'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import '@/styles/sales.css'
@@ -86,8 +87,11 @@ const referenceLabels: Record<string, string> = {
   bills: 'contactsRefBills',
   bill_payments: 'contactsRefBillPayments',
   deposit_lines: 'contactsRefDepositLines',
-  cheque_lines: 'contactsRefChequeLines',
-  cheques: 'contactsRefCheques',
+}
+
+const directReferenceLabels: Record<string, string> = {
+  cheque_lines: 'Check lines',
+  cheques: 'Checks',
 }
 
 const roleFilter = ref<RoleFilter>(props.initialRole ?? '')
@@ -686,6 +690,7 @@ function mergeTargetLabel(contact: ContactRecord): string {
 }
 
 function referenceLabel(table: string): string {
+  if (directReferenceLabels[table]) return directReferenceLabels[table]
   const key = referenceLabels[table]
   return key ? t(key) : table.replace(/_/g, ' ')
 }
@@ -745,6 +750,7 @@ async function loadReferenceData(): Promise<boolean> {
     return false
   }
 }
+const { scheduleSearch, searchNow } = useSalesListSearch(applySearch)
 </script>
 
 <template>
@@ -1062,7 +1068,7 @@ async function loadReferenceData(): Promise<boolean> {
               </div>
               <div>
                 <label class="text-xs text-muted-foreground" for="contact-billing-region">
-                  {{ t('contactsRegion') }}
+                  State
                 </label>
                 <input
                   id="contact-billing-region"
@@ -1074,7 +1080,7 @@ async function loadReferenceData(): Promise<boolean> {
               </div>
               <div>
                 <label class="text-xs text-muted-foreground" for="contact-billing-postal-code">
-                  {{ t('contactsPostalCode') }}
+                  ZIP code
                 </label>
                 <input
                   id="contact-billing-postal-code"
@@ -1140,7 +1146,7 @@ async function loadReferenceData(): Promise<boolean> {
               </div>
               <div>
                 <label class="text-xs text-muted-foreground" for="contact-shipping-region">
-                  {{ t('contactsRegion') }}
+                  State
                 </label>
                 <input
                   id="contact-shipping-region"
@@ -1152,7 +1158,7 @@ async function loadReferenceData(): Promise<boolean> {
               </div>
               <div>
                 <label class="text-xs text-muted-foreground" for="contact-shipping-postal-code">
-                  {{ t('contactsPostalCode') }}
+                  ZIP code
                 </label>
                 <input
                   id="contact-shipping-postal-code"
@@ -1358,7 +1364,7 @@ async function loadReferenceData(): Promise<boolean> {
             <option value="inactive">{{ t('contactsFilterInactive') }}</option>
           </select>
         </div>
-        <form class="flex min-w-0 flex-wrap items-end gap-2" data-testid="contact-search-form" @submit.prevent="applySearch">
+        <form class="flex min-w-0 flex-wrap items-end gap-2" data-testid="contact-search-form" @submit.prevent="searchNow">
           <div class="min-w-0">
             <label class="sr-only" for="contact-search">
               {{ t('contactsSearch') }}
@@ -1371,6 +1377,7 @@ async function loadReferenceData(): Promise<boolean> {
               type="search"
               :placeholder="customerLayout ? 'Search name or email…' : t('contactsSearch')"
               autocomplete="off"
+              @input="customerLayout && scheduleSearch()"
             />
           </div>
           <button

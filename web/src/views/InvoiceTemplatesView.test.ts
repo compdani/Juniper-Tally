@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { selectCombo } from '@/components/ui/comboTestSupport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -102,6 +103,10 @@ describe('InvoiceTemplatesView', () => {
     const { wrapper, router } = await mountView(api, '/acme/invoice-templates/create')
 
     await wrapper.get('[data-testid="invoice-template-name"]').setValue('Retainer')
+    await selectCombo(wrapper.get('[data-testid="invoice-template-form"] [role="combobox"]'), '5')
+    expect((wrapper.get('[data-testid="invoice-template-description"]').element as HTMLInputElement).value).toBe('Advisory')
+    expect((wrapper.get('[data-testid="invoice-template-price"]').element as HTMLInputElement).value).toBe('100.00')
+    expect(wrapper.get('[data-testid="invoice-template-total"]').text()).toBe('105.00')
     await wrapper.get('[data-testid="invoice-template-description"]').setValue('Monthly retainer')
     await wrapper.get('[data-testid="invoice-template-quantity"]').setValue('1')
     await wrapper.get('[data-testid="invoice-template-price"]').setValue('500.00')
@@ -110,7 +115,7 @@ describe('InvoiceTemplatesView', () => {
 
     expect(createInvoiceTemplate).toHaveBeenCalledWith('acme', expect.objectContaining({
       name: 'Retainer', is_active: true,
-      lines: [expect.objectContaining({ description: 'Monthly retainer', quantity: '1', unit_price_cents: 50000 })],
+      lines: [expect.objectContaining({ account_id: 3, item_id: 5, tax_code_id: 8, description: 'Monthly retainer', quantity: '1', unit_price_cents: 50000 })],
     }))
     expect(router.currentRoute.value.name).toBe('invoice-templates')
   })

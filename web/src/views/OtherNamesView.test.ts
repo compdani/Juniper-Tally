@@ -39,6 +39,11 @@ describe('Other names', () => {
     })
     try {
       await flushPromises()
+      await wrapper.get('[data-testid="other-name-new"]').trigger('click')
+      await wrapper.get('dialog').trigger('cancel')
+      expect(wrapper.find('[data-testid="other-name-form"]').exists()).toBe(false)
+      expect(api.create).not.toHaveBeenCalled()
+
       const open = async () => {
         await wrapper.get('[data-testid="other-name-actions"]').trigger('click')
         await wrapper.get('[data-testid="other-name-convert-customer"]').trigger('click')

@@ -102,6 +102,9 @@ func TestSalesReceiptHTTPFormAndPosting(t *testing.T) {
 		"public_id": 188, "company": env.company.Id, "code": "STATE", "name": "State 8.25%", "tax_agency": agency.Id,
 		"rate": "8.25", "applies_to": "sale_only", "is_active": true,
 	})
+	env.saveRecord("payment_methods", map[string]any{
+		"company": env.company.Id, "public_id": 111, "name": "Market cash", "is_active": true,
+	})
 	item, err := env.service.SaveItem(context.Background(), env.actor, env.company.Id, ledger.ItemInput{
 		Name: "Widget", Type: "inventory", Active: true, TrackInventory: true,
 		InventoryAssetAccountID: 1401, COGSAccountID: 5011, IncomeAccountID: 4001,
@@ -122,7 +125,7 @@ func TestSalesReceiptHTTPFormAndPosting(t *testing.T) {
 	}
 	editor, editorToken := env.createStaffMember(env.company, "Sales clerk", "receipt-clerk@example.test", auth.RoleCustom, []string{"customers"})
 	env.do(http.MethodGet, "/sales-receipts/options", "", editorToken, empty, 200)
-	body := fmt.Sprintf(`{"receipt_date":"2026-11-05","deposit_to_account_id":1201,"memo":"Market counter",
+	body := fmt.Sprintf(`{"receipt_date":"2026-11-05","deposit_to_account_id":1201,"payment_method_id":111,"memo":"Market counter",
 		"lines":[{"item_id":%d,"quantity":"2","unit_price_cents":1234,"line_discount_pct":"10","tax_code_id":188}]}`, item.ID)
 	draft := env.receipt(http.MethodPost, "/sales-receipts", body, empty, 201)
 	if draft.SalesReceiptNo != "SR-000001" || draft.ContactID != 0 || draft.Status != "draft" || draft.SubtotalCents != 2221 ||
@@ -132,6 +135,14 @@ func TestSalesReceiptHTTPFormAndPosting(t *testing.T) {
 	path := fmt.Sprintf("/sales-receipts/%d", draft.ID)
 	if got := env.receipt(http.MethodGet, path, "", empty, 200); got.Lines[0].LineDiscountPct != "10" {
 		t.Fatalf("persisted discount = %+v", got.Lines[0])
+	}
+	var salesOnly ledger.SalesReceiptResult
+	if err := json.Unmarshal(env.do(http.MethodGet, path, "", editorToken, empty, 200), &salesOnly); err != nil {
+		t.Fatal(err)
+	}
+	if salesOnly.DepositAccountName != "Undeposited Funds" || salesOnly.PaymentMethodName != "Market cash" ||
+		len(salesOnly.Lines) != 1 || salesOnly.Lines[0].AccountLabel != "4001 — Sales" || salesOnly.Lines[0].TaxLabel != "State 8.25%" {
+		t.Fatalf("receipt display labels = %+v", salesOnly)
 	}
 	if got := env.do(http.MethodGet, "/sales-receipts?q=SR-000001&status=draft", "", editorToken, empty, 200); !strings.Contains(string(got), draft.SalesReceiptNo) ||
 		!strings.Contains(string(got), `"deposit_account_name":"Undeposited Funds"`) {

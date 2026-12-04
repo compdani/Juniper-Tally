@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { useCompanyInvoiceSettingsWrite } from '@/documents/useCompanyInvoiceSettingsWrite'
+import SalesFieldMenu from '@/documents/SalesFieldMenu.vue'
+import { useSalesListSearch } from '@/documents/useSalesListSearch'
+import SalesLineTable from '@/documents/SalesLineTable.vue'
+import SalesLineHeading from '@/documents/SalesLineHeading.vue'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
 import UiModal from '@/components/ui/UiModal.vue'
@@ -21,7 +26,7 @@ import {
   formatCents,
   parseDecimalToCents,
 } from '@/accounting/api'
-import { invoiceSettingsApi, type InvoiceSettings } from '@/companies/invoiceSettings'
+import { invoiceSettingsApi, type InvoiceSettings, type InvoiceSettingsApi } from '@/companies/invoiceSettings'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
@@ -44,10 +49,11 @@ import { useServerEditLock } from '@/editlock/useEditLock'
 import { cachedMe } from '@/auth/session'
 import { createPortalStaffApi, PortalStaffApiError } from '@/portal/staffApi'
 
-const props = defineProps<{ api?: DocumentsApi; locks?: EditLocksApi }>()
+const props = defineProps<{ api?: DocumentsApi; locks?: EditLocksApi; settings?: InvoiceSettingsApi }>()
 const api = props.api ?? documentsApi
 const route = useRoute()
 const router = useRouter()
+const settings = props.settings ?? invoiceSettingsApi
 const slug = computed(() => String(route.params.company ?? ''))
 const companyFeatures = useCompanyFeatures(slug)
 void companyFeatures.load()
@@ -195,6 +201,7 @@ const trackingNo = ref('')
 const customerMessage = ref('')
 const formStyleID = ref<number | null>(null)
 const documentDiscountPct = ref('')
+const fieldWrite = useCompanyInvoiceSettingsWrite(slug, props.locks)
 const visibility = ref<Partial<InvoiceSettings> | null>(null)
 const activeTemplates = computed(() => options.value?.invoice_templates?.filter((row) => row.is_active) ?? [])
 const templateID = ref<number | null>(null)
@@ -468,10 +475,10 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
     const loaded = await api.getSalesDocumentOptions(company, 'invoices')
     if (cancelled) return
     options.value = loaded
-    void invoiceSettingsApi.forDocuments(slug.value).then((value) => {
-      visibility.value = value
+    void settings.forDocuments(company).then((value) => {
+      if (!cancelled) visibility.value = value
     }).catch(() => {
-      visibility.value = null
+      if (!cancelled) visibility.value = null
     })
     if (!form.value) {
       if (!current) error.value = 'Invoice not found.'
@@ -506,16 +513,19 @@ function showField(key: VisibilityKey, fallback = true): boolean {
 }
 
 async function toggleField(key: VisibilityKey, event: Event): Promise<void> {
-  const checked = (event.target as HTMLInputElement).checked
+  const input = event.target as HTMLInputElement
+  const checked = input.checked
+  const company = slug.value
   const previous = visibility.value
-  if (previous) {
-    visibility.value = { ...previous, [key]: checked }
-  }
+  visibility.value = { ...previous, [key]: checked }
   try {
-    const saved = await invoiceSettingsApi.update(slug.value, { [key]: checked } as never)
-    visibility.value = saved
-  } catch {
+    const saved = await fieldWrite.save((lease) => settings.update(company, { [key]: checked }, lease))
+    if (slug.value === company) visibility.value = saved
+  } catch (err) {
+    if (slug.value !== company) return
     visibility.value = previous
+    input.checked = showField(key)
+    error.value = err instanceof Error ? err.message : 'Could not save field visibility.'
   }
 }
 
@@ -525,11 +535,11 @@ const fieldOptions = computed(() => {
     ['show_customer_po', 'Customer PO'], ['show_ship_date', 'Ship date'],
     ['show_ship_via', 'Ship via'], ['show_fob', 'FOB'], ['show_tracking_no', 'Tracking #'],
     ['show_memo', 'Memo'], ['show_customer_message', 'Customer message'],
-    ['show_item_column', 'Item column'], ['show_qty_column', 'Qty column'],
-    ['show_service_date_column', 'Service date column'], ['show_discount_column', 'Discount column'],
-    ['show_markup_column', 'Markup column'], ['show_tax_column', 'Tax column'],
-    ['show_account_column', 'Account column'], ['show_class_column', 'Class column'],
-    ['show_location_column', 'Location column'], ['show_document_discount', 'Document discount'],
+    ['show_item_column', 'Item'], ['show_qty_column', 'Qty'],
+    ['show_service_date_column', 'Service date'], ['show_discount_column', 'Disc %'],
+    ['show_markup_column', 'Markup %'], ['show_tax_column', 'Tax'],
+    ['show_account_column', 'Account'], ['show_class_column', 'Class'],
+    ['show_location_column', 'Location'], ['show_document_discount', 'Document discount'],
   ] as const
   return companyFeatures.enabled('features_employees')
     ? rows
@@ -871,7 +881,7 @@ async function submitRefund(): Promise<void> {
       ...(refundReference.value.trim() ? { reference: refundReference.value.trim() } : {}),
     })
     invoice.value = await api.getInvoice(slug.value, current.id)
-    notice.value = refundMethod.value === 'cheque' ? 'Draft refund cheque recorded.' : 'Card refund recorded.'
+    notice.value = refundMethod.value === 'cheque' ? 'Draft refund check recorded.' : 'Card refund recorded.'
     refunding.value = false
   } catch (err) {
     refundError.value = describe(err)
@@ -879,6 +889,7 @@ async function submitRefund(): Promise<void> {
     busy.value = false
   }
 }
+const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
 </script>
 
 <template>
@@ -887,7 +898,9 @@ async function submitRefund(): Promise<void> {
       <UiIcon name="chevron-left" /> Invoices
     </RouterLink>
     <UiPageHeader :title="listing ? 'Invoices' : editing ? 'Edit invoice' : form ? 'New invoice' : (invoice ? `Invoice ${invoice.invoice_no}` : 'Invoice')" :description="listing ? 'Customer invoices.' : !form && invoice ? [invoice.contact_name, invoice.invoice_date].filter(Boolean).join(' · ') : undefined">
-      <div class="flex flex-wrap items-center gap-2">
+      <SalesFieldMenu v-if="form && options" prefix="invoice" :options="fieldOptions" :visible="showField"
+        :disabled="busy || lock.blocked.value" :read-only="!fieldWrite.canWrite.value || fieldWrite.saving.value" @change="toggleField" />
+      <div v-if="listing || (invoice && !form)" class="flex flex-wrap items-center gap-2">
         <RouterLink v-if="listing" :to="`/${slug}/reminders`" data-testid="reminders-link" class="ui-button ui-button-ghost"><UiIcon name="bell-alert" />Reminders</RouterLink>
         <RouterLink v-if="listing" :to="{ name: 'sales-invoices-create', params }" data-testid="new-invoice" :class="primary">
           <UiIcon name="plus" /> New invoice
@@ -923,7 +936,7 @@ async function submitRefund(): Promise<void> {
 
     <section v-else-if="listing" class="mt-5">
       <div class="mb-4 flex flex-wrap gap-3">
-        <input v-model="search" type="search" aria-label="Search invoices" placeholder="Search invoice # or customer…" :class="field" class="max-w-sm" @change="applyInvoiceFilters">
+        <input v-model="search" type="search" aria-label="Search invoices" placeholder="Search invoice # or customer…" :class="field" class="max-w-sm" @input="scheduleSearch">
         <select v-model="status" aria-label="Filter by status" :class="field" class="max-w-40" @change="applyInvoiceFilters">
           <option value="">All statuses</option>
           <option value="draft">Draft</option>
@@ -986,26 +999,34 @@ async function submitRefund(): Promise<void> {
 
     <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="invoice-form" @submit.prevent="save(false)">
       <Notice kind="status" :message="lock.message.value" />
-      <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
-        <details class="rounded-md border border-border p-3" data-testid="invoice-field-visibility">
-          <summary class="cursor-pointer text-sm font-medium">Fields</summary>
-          <div class="mt-3 grid gap-2 text-sm sm:grid-cols-3 lg:grid-cols-4">
-            <label v-for="option in fieldOptions" :key="option[0]" class="flex items-center gap-2">
-              <input
-                type="checkbox"
-                :checked="showField(option[0])"
-                :data-testid="`invoice-field-${option[0]}`"
-                @change="toggleField(option[0], $event)"
-              />
-              <span>{{ option[1] }}</span>
-            </label>
-          </div>
-        </details>
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label class="space-y-1 text-sm sm:col-span-2">Customer
+      <fieldset :disabled="busy || lock.blocked.value" class="min-w-0 space-y-5">
+        <div class="grid gap-4 md:grid-cols-2">
+          <label class="space-y-1 text-sm">Customer
             <UiContactCombo id="invoice-customer" v-model="customer" data-testid="invoice-customer" :required="!newCustomerName.trim()" :class="field" @change="chooseCustomer"
-              :options="comboOptions(options.customers, (row) => ({ value: row.id, label: row.display_name }), { value: null, label: 'Select a customer' })" v-model:new-name="newCustomerName" new-name-testid="invoice-new-customer" create-label="customer" placeholder="Search or type to add new…"
+              :options="comboOptions(options.customers, (row) => ({ value: row.id, label: row.display_name }), { value: null, label: 'Select a customer' })" v-model:new-name="newCustomerName" new-name-testid="invoice-new-customer" create-label="customer" placeholder="Search or type to add a new customer…"
             />
+          </label>
+          <label class="space-y-1 text-sm">Invoice #
+            <input id="invoice-number" v-model="number" data-testid="invoice-number" maxlength="40" :class="field">
+          </label>
+          <label class="space-y-1 text-sm">Date
+            <input id="invoice-date" v-model="date" data-testid="invoice-date" type="date" required :class="field">
+          </label>
+          <label class="space-y-1 text-sm">Due date
+            <input id="invoice-due" v-model="dueDate" data-testid="invoice-due" type="date" required :class="field">
+          </label>
+          <label v-if="showField('show_terms')" class="space-y-1 text-sm">Terms
+            <select v-model.number="terms" data-testid="invoice-terms" :class="field" @change="applyDueDate">
+              <option :value="null">None</option>
+              <option v-for="row in options.terms" :key="row.id" :value="row.id">{{ row.name }}</option>
+            </select>
+          </label>
+          <label v-if="options.form_styles?.length" class="space-y-1 text-sm">
+            Form style
+            <select v-model.number="formStyleID" data-testid="invoice-form-style" :class="field">
+              <option :value="null">Company default</option>
+              <option v-for="row in options.form_styles" :key="row.id" :value="row.id">{{ row.name }}</option>
+            </select>
           </label>
           <label v-if="!editing && showField('show_template') && options.show_template !== false && activeTemplates.length" class="space-y-1 text-sm">
             Template
@@ -1016,35 +1037,13 @@ async function submitRefund(): Promise<void> {
               </option>
             </select>
           </label>
-          <label class="space-y-1 text-sm">Invoice #
-            <input id="invoice-number" v-model="number" data-testid="invoice-number" maxlength="40" :class="field">
-          </label>
-          <label v-if="showField('show_terms')" class="space-y-1 text-sm">Terms
-            <select v-model.number="terms" data-testid="invoice-terms" :class="field" @change="applyDueDate">
-              <option :value="null">None</option>
-              <option v-for="row in options.terms" :key="row.id" :value="row.id">{{ row.name }}</option>
-            </select>
-          </label>
-          <label class="space-y-1 text-sm">Invoice date
-            <input id="invoice-date" v-model="date" data-testid="invoice-date" type="date" required :class="field">
-          </label>
-          <label class="space-y-1 text-sm">Due date
-            <input id="invoice-due" v-model="dueDate" data-testid="invoice-due" type="date" required :class="field">
-          </label>
           <label v-if="companyFeatures.enabled('features_employees') && showField('show_sales_rep')" class="space-y-1 text-sm">Sales rep
             <select v-model.number="salesRep" :class="field">
               <option :value="null">None</option>
               <option v-for="row in options.sales_reps" :key="row.id" :value="row.id">{{ row.name }}</option>
             </select>
           </label>
-          <label v-if="options.form_styles?.length" class="space-y-1 text-sm">
-            Form style
-            <select v-model.number="formStyleID" data-testid="invoice-form-style" :class="field">
-              <option :value="null">Company default</option>
-              <option v-for="row in options.form_styles" :key="row.id" :value="row.id">{{ row.name }}</option>
-            </select>
-          </label>
-          <label v-if="showField('show_customer_po')" class="space-y-1 text-sm">Customer PO
+          <label v-if="showField('show_customer_po')" class="space-y-1 text-sm">Customer PO #
             <input v-model="customerPO" maxlength="100" :class="field">
           </label>
           <label v-if="showField('show_ship_date')" class="space-y-1 text-sm">Ship date
@@ -1062,120 +1061,143 @@ async function submitRefund(): Promise<void> {
           <label v-if="showField('show_document_discount')" class="space-y-1 text-sm">Document discount %
             <input v-model="documentDiscountPct" inputmode="decimal" data-testid="invoice-document-discount-pct" :class="field">
           </label>
-          <label v-if="showField('show_customer_message')" class="space-y-1 text-sm sm:col-span-2 lg:col-span-4">Message displayed on invoice
-            <textarea v-model="customerMessage" rows="2" data-testid="invoice-customer-message" :class="field"></textarea>
-          </label>
-          <label v-if="showField('show_memo')" class="space-y-1 text-sm sm:col-span-2">Memo
+        </div>
+          <label v-if="showField('show_memo')" class="block space-y-1 text-sm">Memo
             <input id="invoice-memo" v-model="memo" data-testid="invoice-memo" :class="field">
           </label>
-        </div>
+          <label v-if="showField('show_customer_message')" class="block space-y-1 text-sm">Message displayed on invoice
+            <textarea v-model="customerMessage" rows="2" data-testid="invoice-customer-message" :class="field"></textarea>
+          </label>
 
         <div class="space-y-3">
-          <div class="ui-card sales-line-editor">
-            <table class="ui-table table-fixed" aria-label="Line items" role="table">
-              <thead role="rowgroup" class="bg-muted">
-                <tr role="row">
-                  <th scope="col" role="columnheader" v-if="showField('show_item_column')" class="sales-col-item">Item</th>
-                  <th scope="col" role="columnheader" class="sales-col-description">Description</th>
-                  <th scope="col" role="columnheader" v-if="showField('show_account_column')" class="sales-col-account">Account</th>
-                  <th scope="col" role="columnheader" v-if="showField('show_qty_column')" class="sales-col-quantity text-right">Qty</th>
-                  <th scope="col" role="columnheader" class="sales-col-price text-right">Unit price</th>
-                  <th scope="col" role="columnheader" v-if="showField('show_tax_column')" class="sales-col-tax">Tax</th>
-                  <th scope="col" role="columnheader" class="sales-col-amount text-right">Amount</th>
-                  <th scope="col" role="columnheader" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
-                </tr>
-              </thead>
-              <tbody v-for="(line, index) in lines" :key="line.key" data-testid="invoice-line" role="rowgroup">
-                <tr role="row" class="sales-line-primary">
-                  <td role="cell" v-if="showField('show_item_column')">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label">Item</span>
-                      <UiItemCombo v-model="line.item_id" data-testid="invoice-line-item" :class="field" @change="chooseItem(line)"
-                        :options="comboOptions(catalogItems, (item) => ({ value: item.id, label: item.name }), { value: null, label: 'No item' })" placeholder="Search items…"
-                      />
-                    </label>
-                  </td>
-                  <td role="cell">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label">Description</span>
-                      <input v-model="line.description" data-testid="invoice-line-description" :class="field">
-                    </label>
-                  </td>
-                  <td role="cell" v-if="showField('show_account_column')">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label">Account</span>
-                      <UiAccountCombo v-model="line.account_id" data-testid="invoice-line-account" :class="field" @change="chooseAccount(line)"
-                        :options="comboOptions(incomeAccounts, (account) => ({ value: account.id, label: `${account.code} · ${account.name}` }), { value: null, label: 'Select an account', disabled: true })" placeholder="Search accounts…"
-                      />
-                    </label>
-                  </td>
-                  <td role="cell" v-if="showField('show_qty_column')">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label">Quantity</span>
-                      <input v-model="line.quantity" data-testid="invoice-line-quantity" inputmode="decimal" :class="field" class="text-right tabular-nums">
-                    </label>
-                  </td>
-                  <td role="cell">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label">Unit price</span>
-                      <input v-model="line.unit_price" data-testid="invoice-line-unit-price" inputmode="decimal" :class="field" class="text-right tabular-nums">
-                    </label>
-                  </td>
-                  <td role="cell" v-if="showField('show_tax_column')">
-                    <label class="block min-w-0 text-sm">
-                      <span class="sales-line-label">Tax</span>
-                      <UiCombo v-model="line.tax_code_id" data-testid="invoice-line-tax-code" :class="field"
-                        :options="comboOptions(options.tax_codes, (code) => ({ value: code.id, label: `${code.code} · ${code.rate}%` }), { value: null, label: 'None' })" placeholder="Search tax codes…"
-                      />
-                    </label>
-                  </td>
-                  <td role="cell" class="whitespace-nowrap text-right"><output class="text-sm tabular-nums" data-testid="invoice-line-total">{{ formatCents(lineTotal(line)) }}</output></td>
-                  <td role="cell" class="text-right"><button v-if="lines.length > 1" type="button" data-testid="remove-invoice-line" class="ui-button ui-button-ghost ui-button-sm" @click="removeLine(index)">Remove</button></td>
-                </tr>
-                <tr role="row" class="sales-line-details">
-                  <td role="cell" :colspan="4 + Number(showField('show_item_column')) + Number(showField('show_account_column')) + Number(showField('show_qty_column')) + Number(showField('show_tax_column'))">
-                    <div class="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
-                      <label v-if="showField('show_service_date_column')" class="block min-w-0 text-xs text-muted-foreground">Service date
-                        <input v-model="line.service_date" type="date" data-testid="invoice-line-service-date" :class="field">
-                      </label>
-                      <label v-if="showField('show_tax_column')" class="block min-w-0 text-xs text-muted-foreground">Tax amount (uncoded)
+          <SalesLineTable :company="slug" layout="invoice-lines" @add-line="addLine">
+            <thead role="rowgroup" class="bg-muted">
+              <tr role="row">
+                <SalesLineHeading column="item" v-if="showField('show_item_column')">Item</SalesLineHeading>
+                <th scope="col" role="columnheader" data-col-flex>Description</th>
+                <SalesLineHeading column="service-date" v-if="showField('show_service_date_column')">Service date</SalesLineHeading>
+                <SalesLineHeading column="account" v-if="showField('show_account_column')">Account</SalesLineHeading>
+                <SalesLineHeading column="qty" v-if="showField('show_qty_column')" numeric>Qty</SalesLineHeading>
+                <SalesLineHeading column="unit-price" numeric>Unit price</SalesLineHeading>
+                <SalesLineHeading column="discount" v-if="showField('show_discount_column')" numeric>Disc %</SalesLineHeading>
+                <SalesLineHeading column="markup" v-if="showField('show_markup_column')" numeric>Markup %</SalesLineHeading>
+                <SalesLineHeading column="tax" v-if="showField('show_tax_column')">Tax</SalesLineHeading>
+                <SalesLineHeading column="class" v-if="showField('show_class_column') && companyFeatures.enabled('features_classes')">Class</SalesLineHeading>
+                <SalesLineHeading column="location" v-if="showField('show_location_column') && companyFeatures.enabled('features_locations')">Location</SalesLineHeading>
+                <SalesLineHeading column="amount" numeric>Amount</SalesLineHeading>
+                <th scope="col" role="columnheader" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
+              </tr>
+            </thead>
+            <tbody v-for="(line, index) in lines" :key="line.key" data-testid="invoice-line" role="rowgroup">
+              <tr role="row" class="sales-line-primary" data-line-row>
+                <td role="cell" v-if="showField('show_item_column')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Item</span>
+                    <UiItemCombo v-model="line.item_id" data-testid="invoice-line-item" :class="field" @change="chooseItem(line)"
+                      :options="comboOptions(catalogItems, (item) => ({ value: item.id, label: item.name }), { value: null, label: 'No item' })" placeholder="Search items…"
+                    />
+                  </label>
+                </td>
+                <td role="cell" data-line-description>
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Description</span>
+                    <input v-model="line.description" data-testid="invoice-line-description" :class="field">
+                  </label>
+                </td>
+                <td role="cell" v-if="showField('show_service_date_column')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Service date</span>
+                    <input aria-label="Service date" v-model="line.service_date" type="date" data-testid="invoice-line-service-date" :class="field">
+                  </label>
+                </td>
+                <td role="cell" v-if="showField('show_account_column')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Account</span>
+                    <UiAccountCombo v-model="line.account_id" data-testid="invoice-line-account" :class="field" @change="chooseAccount(line)"
+                      :options="comboOptions(incomeAccounts, (account) => ({ value: account.id, label: `${account.code} · ${account.name}` }), { value: null, label: 'Select an account', disabled: true })" placeholder="Search accounts…"
+                    />
+                  </label>
+                </td>
+                <td role="cell" v-if="showField('show_qty_column')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Quantity</span>
+                    <input v-model="line.quantity" data-testid="invoice-line-quantity" inputmode="decimal" :class="field" class="text-right tabular-nums">
+                  </label>
+                </td>
+                <td role="cell">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Unit price</span>
+                    <input v-model="line.unit_price" data-testid="invoice-line-unit-price" inputmode="decimal" :class="field" class="text-right tabular-nums">
+                  </label>
+                </td>
+                <td role="cell" v-if="showField('show_discount_column')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Disc %</span>
+                    <input aria-label="Disc %" v-model="line.discount_pct" data-testid="invoice-line-discount-pct" inputmode="decimal" :class="field">
+                  </label>
+                </td>
+                <td role="cell" v-if="showField('show_markup_column')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Markup %</span>
+                    <input aria-label="Markup %" v-model="line.markup_pct" data-testid="invoice-line-markup-pct" inputmode="decimal" :class="field">
+                  </label>
+                </td>
+                <td role="cell" v-if="showField('show_tax_column')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Tax</span>
+                    <UiCombo v-model="line.tax_code_id" data-testid="invoice-line-tax-code" :class="field"
+                      :options="comboOptions(options.tax_codes, (code) => ({ value: code.id, label: `${code.code} · ${code.rate}%` }), { value: null, label: 'None' })" placeholder="Search tax codes…"
+                    />
+                  </label>
+                  <details class="mt-1 text-xs">
+                    <summary class="cursor-pointer text-muted-foreground">Tax details</summary>
+                    <div class="mt-1 space-y-2">
+                      <label v-if="showField('show_tax_column')" class="block min-w-0 text-xs">Tax amount (uncoded)
                         <input v-model="line.tax" data-testid="invoice-line-tax" inputmode="decimal" :class="field">
                       </label>
-                      <label v-if="showField('show_tax_column')" class="block min-w-0 text-xs text-muted-foreground">Second tax
+                      <label v-if="showField('show_tax_column')" class="block min-w-0 text-xs">Second tax
                         <UiCombo v-model="line.secondary_tax_code_id" data-testid="invoice-line-secondary-tax" :class="field"
                           :options="comboOptions(options.tax_codes, (code) => ({ value: code.id, label: `${code.code} · ${code.rate}%` }), { value: null, label: 'None' })" placeholder="Search tax codes…"
                         />
                       </label>
-                      <label v-if="showField('show_discount_column')" class="block min-w-0 text-xs text-muted-foreground">Discount %
-                        <input v-model="line.discount_pct" data-testid="invoice-line-discount-pct" inputmode="decimal" :class="field">
-                      </label>
-                      <label v-if="showField('show_markup_column')" class="block min-w-0 text-xs text-muted-foreground">Markup %
-                        <input v-model="line.markup_pct" data-testid="invoice-line-markup-pct" inputmode="decimal" :class="field">
-                      </label>
-                      <label v-if="showField('show_class_column') && companyFeatures.enabled('features_classes')" class="block min-w-0 text-xs text-muted-foreground">Class
-                        <select v-model.number="line.class_id" data-testid="invoice-line-class" :class="field">
-                          <option :value="null">None</option>
-                          <option v-for="row in options.classes" :key="row.id" :value="row.id">{{ row.name }}</option>
-                        </select>
-                      </label>
-                      <label v-if="showField('show_location_column') && companyFeatures.enabled('features_locations')" class="block min-w-0 text-xs text-muted-foreground">Location
-                        <select v-model.number="line.location_id" data-testid="invoice-line-location" :class="field">
-                          <option :value="null">None</option>
-                          <option v-for="row in options.locations" :key="row.id" :value="row.id">{{ row.name }}</option>
-                        </select>
-                      </label>
-                      <label class="block min-w-0 text-xs text-muted-foreground">Fund
-                        <select v-model.number="line.fund_id" data-testid="invoice-line-fund" :class="field">
-                          <option :value="null">None</option>
-                          <option v-for="row in options.funds" :key="row.id" :value="row.id">{{ row.name }}</option>
-                        </select>
-                      </label>
                     </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+                  </details>
+                </td>
+                <td role="cell" v-if="showField('show_class_column') && companyFeatures.enabled('features_classes')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Class</span>
+                    <select aria-label="Class" v-model.number="line.class_id" data-testid="invoice-line-class" :class="field">
+                        <option :value="null">None</option>
+                        <option v-for="row in options.classes" :key="row.id" :value="row.id">{{ row.name }}</option>
+                      </select>
+                  </label>
+                </td>
+                <td role="cell" v-if="showField('show_location_column') && companyFeatures.enabled('features_locations')">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">Location</span>
+                    <select aria-label="Location" v-model.number="line.location_id" data-testid="invoice-line-location" :class="field">
+                        <option :value="null">None</option>
+                        <option v-for="row in options.locations" :key="row.id" :value="row.id">{{ row.name }}</option>
+                      </select>
+                  </label>
+                </td>
+                <td role="cell" class="whitespace-nowrap text-right"><output class="text-sm tabular-nums" data-testid="invoice-line-total">{{ formatCents(lineTotal(line)) }}</output></td>
+                <td role="cell" class="text-right"><button v-if="lines.length > 1" type="button" data-testid="remove-invoice-line" class="ui-button ui-button-ghost ui-button-icon ui-button-sm" @click="removeLine(index)" tabindex="-1" aria-label="Remove line"><UiIcon name="x-mark" /></button></td>
+              </tr>
+              <tr role="row" class="sales-line-details">
+                <td role="cell" :colspan="4 + Number(showField('show_item_column')) + Number(showField('show_service_date_column')) + Number(showField('show_account_column')) + Number(showField('show_qty_column')) + Number(showField('show_discount_column')) + Number(showField('show_markup_column')) + Number(showField('show_tax_column')) + Number(showField('show_class_column') && companyFeatures.enabled('features_classes')) + Number(showField('show_location_column') && companyFeatures.enabled('features_locations'))">
+                  <div class="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
+                    <label class="block min-w-0 text-xs text-muted-foreground">Fund
+                      <select v-model.number="line.fund_id" data-testid="invoice-line-fund" :class="field">
+                        <option :value="null">None</option>
+                        <option v-for="row in options.funds" :key="row.id" :value="row.id">{{ row.name }}</option>
+                      </select>
+                    </label>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </SalesLineTable>
           <div class="sales-totals flex flex-wrap items-center justify-between gap-3">
             <button type="button" data-testid="add-invoice-line" :class="button" @click="addLine">Add line</button>
             <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid="invoice-totals">

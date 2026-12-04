@@ -5,6 +5,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { todayDateString } from '@/accounting/api'
+import { clearRememberedMe, rememberMe } from '@/auth/session'
+import type { InvoiceSettingsApi } from '@/companies/invoiceSettings'
 import type { DocumentsApi, InvoiceResult, InvoiceSummary, SalesDocumentOptions } from '@/documents/api'
 import { DocumentsApiError } from '@/documents/api'
 import type { EditLocksApi } from '@/editlock/api'
@@ -12,6 +14,7 @@ import { en } from '@/i18n/en'
 import InvoicesView from './InvoicesView.vue'
 
 afterEach(() => {
+  clearRememberedMe()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
@@ -96,7 +99,7 @@ function makeFake(list: InvoiceSummary[] = [DRAFT, POSTED, VOIDED]) {
   return { api, listInvoices, getInvoice, createInvoice, updateInvoice, runInvoiceAction, refundInvoice, getSalesDocumentOptions }
 }
 
-async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/sales/invoices', locks?: EditLocksApi) {
+async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/sales/invoices', locks?: EditLocksApi, settings?: InvoiceSettingsApi) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -114,7 +117,7 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/sales/
   await router.isReady()
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(InvoicesView, {
-    props: { api: fake.api, ...(locks ? { locks } : {}) },
+    props: { api: fake.api, locks, settings: settings ?? { forDocuments: vi.fn().mockResolvedValue({}), get: vi.fn(), update: vi.fn() } },
     global: { plugins: [router, i18n] },
   })
   await flushPromises()
@@ -133,6 +136,43 @@ function fakeLocks(acquired: boolean) {
 }
 
 describe('InvoicesView', () => {
+  it('persists a column choice under the company lease and updates the matching row field', async () => {
+    rememberMe({
+      id: 'staff', name: 'Tester', email: 'staff@example.test', locale: 'en', audience: 'staff',
+      companies: [{ id: 'company-id', slug: 'acme', name: 'Acme', role: 'admin', sections: ['customers', 'settings'] }],
+    })
+    const settings: InvoiceSettingsApi = {
+      forDocuments: vi.fn().mockResolvedValue({ show_item_column: true, show_account_column: true }),
+      get: vi.fn(),
+      update: vi.fn().mockResolvedValueOnce({ show_item_column: false, show_account_column: true })
+        .mockResolvedValueOnce({ show_item_column: true, show_account_column: true }),
+    }
+    const locks = fakeLocks(true) as unknown as EditLocksApi
+    const { wrapper } = await mountView(makeFake(), '/acme/sales/invoices/create', locks, settings)
+    const menu = wrapper.get('[data-testid="invoice-field-visibility"]')
+    const trigger = menu.get('button')
+    const table = wrapper.get('table[aria-label="Line items"]')
+    expect(table.get('th[data-col="item"]').text()).toBe('Item')
+    await trigger.trigger('click')
+    expect(menu.text()).toContain('Header fields')
+    expect(menu.text()).toContain('Line columns')
+    const item = menu.get('[data-testid="invoice-field-show_item_column"]')
+    await item.setValue(false)
+    await flushPromises()
+    expect(locks.acquire).toHaveBeenCalledWith('acme', 'companies', 'company-id', false)
+    expect(settings.update).toHaveBeenLastCalledWith('acme', { show_item_column: false }, { token: 'lease', version: '1' })
+    expect(table.find('th[data-col="item"]').exists()).toBe(false)
+    expect(table.find('[data-testid="invoice-line-item"]').exists()).toBe(false)
+    expect(table.find('[data-testid="invoice-line-account"]').exists()).toBe(true)
+    await item.setValue(true)
+    await flushPromises()
+    expect(settings.update).toHaveBeenLastCalledWith('acme', { show_item_column: true }, { token: 'lease', version: '1' })
+    expect(table.find('[data-testid="invoice-line-item"]').exists()).toBe(true)
+    await item.trigger('keydown', { key: 'Escape' })
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+
   it('lists invoices with statuses, exact totals, paid, and balance due', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)
@@ -270,6 +310,10 @@ describe('InvoicesView', () => {
 
     await wrapper.get('[data-testid="refund-invoice"]').trigger('click')
     await flushPromises()
+    await wrapper.get('dialog').trigger('cancel')
+    expect(wrapper.find('[data-testid="refund-form"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="refund-invoice"]').trigger('click')
+    await flushPromises()
     await wrapper.get('[data-testid="refund-form"]').trigger('submit')
     await flushPromises()
 
@@ -381,6 +425,18 @@ describe('InvoicesView', () => {
     expect(wrapper.find('[data-testid="invoice-template-picker"]').exists()).toBe(false)
   })
 
+  it('dismisses the receive payment dialog', async () => {
+    const fake = makeFake()
+    fake.getInvoice.mockResolvedValueOnce({ ...DETAIL, status: 'posted', amount_paid_cents: 0 })
+    const { wrapper } = await mountView(fake, '/acme/sales/invoices/2')
+    const receive = wrapper.findAll('button').find((button) => button.text() === 'Receive payment')
+    expect(receive).toBeDefined()
+    await receive!.trigger('click')
+    await flushPromises()
+    await wrapper.get('dialog[aria-label="Receive payment"]').trigger('cancel')
+    expect(wrapper.find('dialog[aria-label="Receive payment"]').exists()).toBe(false)
+  })
+
   it('sends the invoice from the show page with recipients and message', async () => {
     const fake = makeFake()
     fake.getSalesDocumentOptions.mockResolvedValueOnce({ ...options(), email_cc_self: true })
@@ -391,6 +447,11 @@ describe('InvoicesView', () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch
     try {
       const { wrapper } = await mountView(fake, '/acme/sales/invoices/2')
+      await wrapper.get('[data-testid="invoice-actions-menu"]').trigger('click')
+      await wrapper.get('[data-testid="send-invoice-email"]').trigger('click')
+      await wrapper.get('dialog').trigger('cancel')
+      expect(wrapper.find('[data-testid="send-invoice-form"]').exists()).toBe(false)
+      expect(fetchMock.mock.calls.some((args: unknown[]) => String(args[0]).includes('/actions/send-portal'))).toBe(false)
       await wrapper.get('[data-testid="invoice-actions-menu"]').trigger('click')
       await wrapper.get('[data-testid="send-invoice-email"]').trigger('click')
       expect((wrapper.get('[data-testid="send-invoice-message"]').element as HTMLTextAreaElement).value).toBe(

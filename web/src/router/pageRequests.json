@@ -62,6 +62,7 @@
  "combined-balance-sheet-sections": [],
  "combined-cash-flow-sections": [],
  "customer-statement-page": [
+  "/contacts/1",
   "/customer-document-settings",
   "/customers/1/statement?range=all&kind=ar&type=open-invoices"
  ],

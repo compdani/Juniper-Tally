@@ -11,10 +11,12 @@ describe('SalesReceiptsView', () => {
   it('lists receipts, creates a draft, edits under a lease, and confirms a void', async () => {
     const draft: SalesReceipt = {
       id: 17, record_id: 'receipt-native', sales_receipt_no: 'SR-000017', receipt_date: '2026-11-05',
-      deposit_to_account_id: 2, reference: '', memo: '', status: 'draft', subtotal_cents: 1234,
+      deposit_to_account_id: 2, deposit_account_name: 'Undeposited Funds', payment_method_name: 'Cash',
+      reference: '', memo: '', status: 'draft', subtotal_cents: 1234,
       updated: '2026-11-05 00:00:00.000Z',
       tax_cents: 0, total_cents: 1234,
       lines: [{ id: 18, line_order: 0, account_id: 1, item_id: 28, description: 'Counter sale',
+        account_label: '4000 — Sales', tax_label: 'State sales tax', secondary_tax_label: 'City sales tax',
         quantity: '1', unit_price_cents: 1234, line_tax_cents: 0, line_subtotal_cents: 1234, line_total_cents: 1234 }],
     }
     let live = draft
@@ -76,6 +78,11 @@ describe('SalesReceiptsView', () => {
         lines: [expect.objectContaining({ item_id: 28, account_id: 1, quantity: '2', unit_price_cents: 1234 })],
       }))
       expect(router.currentRoute.value.name).toBe('sales-receipts-show')
+      const line = wrapper.get('[data-testid="sales-receipt-show-line"]')
+      expect(line.findAll('td').map((cell) => cell.text())).toEqual([
+        'Counter sale', '4000 — Sales', '1', '12.34', 'State sales tax City sales tax', '12.34',
+      ])
+      expect(wrapper.text()).toContain('Deposited to Undeposited Funds')
 
       await router.push('/acme/sales-receipts/17/edit')
       await flushPromises()
@@ -96,6 +103,11 @@ describe('SalesReceiptsView', () => {
       await actions()
       await click('Void')
       expect(runSalesReceiptAction).toHaveBeenCalledTimes(1)
+      await wrapper.get('dialog').trigger('cancel')
+      expect(wrapper.find('dialog').exists()).toBe(false)
+      expect(runSalesReceiptAction).toHaveBeenCalledTimes(1)
+      await actions()
+      await click('Void')
       await click('Confirm void')
       expect(runSalesReceiptAction).toHaveBeenLastCalledWith('acme', 17, 'void', { token: 'held-token', version: 'held-version' })
       expect(wrapper.findAll('dd').map((field) => field.text())).toContain('Void')

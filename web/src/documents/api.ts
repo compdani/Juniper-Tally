@@ -248,6 +248,9 @@ export interface SalesReceiptLineInput extends DocumentLineInput {
 
 export interface SalesReceiptLine extends SalesReceiptLineInput, DocumentLineResult {
   secondary_tax_cents?: number
+  account_label?: string
+  tax_label?: string
+  secondary_tax_label?: string
 }
 
 export interface SalesReceiptWritePayload {
@@ -274,6 +277,7 @@ export interface SalesReceipt {
   receipt_date: string
   deposit_to_account_id: number
   payment_method_id?: number
+  payment_method_name?: string
   reference: string
   memo: string
   status: DocumentStatus

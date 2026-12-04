@@ -184,7 +184,7 @@ function fakeCurrencyApi(): CurrencySettingsApi {
   }
 }
 
-async function mountView(api: ContactsApi) {
+async function mountView(api: ContactsApi, initialRole?: 'customer') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:company/contacts', name: 'contacts', component: ContactsView }],
@@ -194,8 +194,10 @@ async function mountView(api: ContactsApi) {
 
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(ContactsView, {
-    props: { api, currencyApi: fakeCurrencyApi() },
-    global: { plugins: [router, i18n] },
+    props: { api, initialRole, currencyApi: fakeCurrencyApi(),
+      ...(initialRole ? { referenceApi: { get: vi.fn().mockResolvedValue({ items: [] }) } } : {}),
+    },
+    global: { plugins: [router, i18n], stubs: { AppShell: { template: '<main><slot /></main>' } } },
   })
   await flushPromises()
   await flushPromises()
@@ -208,6 +210,48 @@ function lastListCall(api: ContactsApi): ListContactsOptions {
 }
 
 describe('ContactsView', () => {
+  it('dismisses the contact form and clears an unsaved name', async () => {
+    const { wrapper } = await mountView(makeFake([]).api, 'customer')
+    const open = async () => {
+      await wrapper.get('[data-testid="new-contact"]').trigger('click')
+      await flushPromises()
+    }
+    await open()
+    await wrapper.get('#contact-display-name').setValue('Unsaved customer')
+    await wrapper.get('dialog').trigger('cancel')
+    expect(wrapper.find('dialog').exists()).toBe(false)
+    await open()
+    expect((wrapper.get('#contact-display-name').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('dismisses the customer portal panel', async () => {
+    const { wrapper } = await mountView(makeFake([contact(1, 'Portal Customer')]).api)
+    await wrapper.get('[data-testid="contact-row-1"] [data-testid="portal-contact"]').trigger('click')
+    await wrapper.get('dialog').trigger('cancel')
+    expect(wrapper.find('dialog').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('applies a debounced customer search without submitting the form', async () => {
+    const fake = makeFake([contact(1, 'Garden Studio'), contact(2, 'Juniper Service')])
+    const { wrapper } = await mountView(fake.api, 'customer')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const search = wrapper.get('[data-testid="contact-search"]')
+      await search.setValue('Garden')
+      await vi.advanceTimersByTimeAsync(200)
+      expect(lastListCall(fake.api).q).toBeUndefined()
+      await search.setValue('Juniper')
+      await vi.advanceTimersByTimeAsync(300)
+      await flushPromises()
+      expect(lastListCall(fake.api).q).toBe('Juniper')
+      expect(wrapper.find('[data-testid="contact-row-1"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="contact-row-2"]').exists()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+      wrapper.unmount()
+    }
+  })
   it('lists contacts with role badges and filters by role and status', async () => {
     const fake = makeFake([
       contact(1, 'Acme Customer', {
@@ -402,6 +446,11 @@ describe('ContactsView', () => {
     ])
     const { wrapper } = await mountView(fake.api)
 
+    await wrapper.get('[data-testid="contact-row-1"] [data-testid="merge-contact"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('dialog').trigger('cancel')
+    expect(wrapper.find('[data-testid="merge-panel"]').exists()).toBe(false)
+    expect(fake.api.mergeContact).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="contact-row-1"] [data-testid="merge-contact"]').trigger('click')
     await flushPromises()
 

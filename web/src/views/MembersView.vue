@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSalesListSearch } from '@/documents/useSalesListSearch'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import { documentStatusLabel, formatShortUSDate } from '@/format'
 import UiBadge from '@/components/ui/UiBadge.vue'
@@ -252,6 +253,7 @@ async function renew(): Promise<void> {
 watch(() => route.fullPath, () => void load())
 onMounted(load)
 onBeforeUnmount(() => void lock.release())
+const { scheduleSearch, searchNow } = useSalesListSearch(applyMembersFilters)
 </script>
 
 <template>
@@ -284,13 +286,13 @@ onBeforeUnmount(() => void lock.release())
     </div>
 
     <template v-if="!isForm && !isShow">
-      <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="applyMembersFilters">
+      <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="searchNow">
         <label class="text-sm">
           <span class="block font-medium">{{ t('nonprofitSearch') }}</span>
-          <input v-model="query" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="member-search" />
+          <input v-model="query" type="search" placeholder="Member # or name" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="member-search" @input="scheduleSearch" />
         </label>
         <label class="flex items-center gap-2 pb-2 text-sm">
-          <input v-model="showInactive" type="checkbox" data-testid="member-inactive" />
+          <input v-model="showInactive" @change="searchNow" type="checkbox" data-testid="member-inactive" />
           <span>{{ t('membersShowInactive') }}</span>
         </label>
         <button type="submit" class="h-10 rounded-md border border-border px-4 text-sm" data-testid="member-filter">{{ t('nonprofitApply') }}</button>
@@ -341,16 +343,17 @@ onBeforeUnmount(() => void lock.release())
           <label class="text-sm"><span class="font-medium">{{ t('membersCompanyName') }}</span><input v-model="newContact.company_name" class="ui-field px-3 py-2" data-testid="member-new-company" /></label>
           <label class="text-sm"><span class="font-medium">{{ t('membersEmail') }}</span><input v-model="newContact.email" type="email" class="ui-field px-3 py-2" data-testid="member-new-email" /></label>
           <label class="text-sm"><span class="font-medium">{{ t('membersPhone') }}</span><input v-model="newContact.phone" class="ui-field px-3 py-2" data-testid="member-new-phone" /></label>
+          <h2 class="font-semibold sm:col-span-2">Address</h2>
           <label class="text-sm"><span class="font-medium">{{ t('membersAddress1') }}</span><input v-model="newContact.billing_line1" class="ui-field px-3 py-2" data-testid="member-new-line1" /></label>
           <label class="text-sm"><span class="font-medium">{{ t('membersAddress2') }}</span><input v-model="newContact.billing_line2" class="ui-field px-3 py-2" /></label>
           <label class="text-sm"><span class="font-medium">{{ t('membersCity') }}</span><input v-model="newContact.billing_city" class="ui-field px-3 py-2" /></label>
-          <label class="text-sm"><span class="font-medium">{{ t('membersRegion') }}</span><input v-model="newContact.billing_region" class="ui-field px-3 py-2" /></label>
-          <label class="text-sm"><span class="font-medium">{{ t('membersPostal') }}</span><input v-model="newContact.billing_postal_code" class="ui-field px-3 py-2" /></label>
-          <label class="text-sm"><span class="font-medium">{{ t('membersCountry') }}</span><input v-model="newContact.billing_country" maxlength="2" class="ui-field px-3 py-2 uppercase" data-testid="member-new-country" /></label>
+          <label class="text-sm"><span class="font-medium">State</span><input v-model="newContact.billing_region" class="ui-field px-3 py-2" /></label>
+          <label class="text-sm"><span class="font-medium">ZIP code</span><input v-model="newContact.billing_postal_code" class="ui-field px-3 py-2" /></label>
+          <label class="text-sm"><span class="font-medium">{{ t('membersCountry') }}</span><input v-model="newContact.billing_country" maxlength="2" class="ui-field px-3 py-2 uppercase" placeholder="US" data-testid="member-new-country" /><span class="mt-1 block text-xs text-muted-foreground">Two-letter code</span></label>
         </div>
       </template>
-      <label class="block text-sm">
-        <span class="font-medium">{{ t('membersContact') }}</span>
+      <label v-if="isEdit || contactMode === 'existing'" class="block text-sm">
+        <span class="font-medium">{{ isEdit ? t('membersContact') : t('membersSelectContact') }}</span>
         <UiContactCombo v-model="form.contact_id" class="ui-field px-3 py-2" data-testid="member-contact"
           :options="comboOptions(options?.contacts ?? [], (contact) => ({ value: contact.id, label: contact.display_name }), { value: null, label: t('membersSelectContact') })" placeholder="Search contacts…"
         />
@@ -370,8 +373,9 @@ onBeforeUnmount(() => void lock.release())
       <label class="block text-sm">
         <span class="font-medium">{{ t('membersDuesOverride') }}</span>
         <input v-model="form.dues" class="ui-field px-3 py-2 font-mono" :placeholder="t('membersDuesPlaceholder')" data-testid="member-dues" />
+        <span class="mt-1 block text-xs text-muted-foreground">Leave blank to use the level default.</span>
       </label>
-      <label class="flex items-center gap-2 text-sm"><input v-model="form.auto_renew" type="checkbox" data-testid="member-auto-renew" /><span>{{ t('membersAutoRenew') }}</span></label>
+      <label class="flex items-center gap-2 text-sm"><input v-model="form.auto_renew" type="checkbox" data-testid="member-auto-renew" /><span>{{ t('membersAutoRenew') }}<span class="block text-xs text-muted-foreground">Generate dues invoices automatically each billing period.</span></span></label>
       <label class="block text-sm"><span class="font-medium">{{ t('nonprofitNotes') }}</span><textarea v-model="form.notes" rows="2" class="ui-field px-3 py-2" data-testid="member-notes" /></label>
       <label class="flex items-center gap-2 text-sm"><input v-model="form.is_active" type="checkbox" data-testid="member-active" /><span>{{ t('membersActive') }}</span></label>
       <div class="flex justify-end gap-2">
@@ -395,7 +399,7 @@ onBeforeUnmount(() => void lock.release())
         {{ current.next_renewal_date ? t('membersNextRenewal', { date: current.next_renewal_date }) : t('membersAutoRenewPending') }}
       </p>
 
-      <h3 class="mt-6 text-lg font-semibold">{{ t('membersDuesInvoices') }}</h3>
+      <h2 class="mt-8 text-lg font-semibold">{{ t('membersDuesInvoices') }}</h2>
       <div class="ui-card overflow-x-auto">
         <table class="ui-table">
           <thead class="bg-muted">

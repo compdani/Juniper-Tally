@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSalesListSearch } from '@/documents/useSalesListSearch'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
@@ -7,7 +8,7 @@ import UiPageHeader from '@/components/ui/UiPageHeader.vue'
 import UiAccountCombo from '@/components/ui/UiAccountCombo'
 import UiContactCombo from '@/components/ui/UiContactCombo'
 import { comboOptions } from '@/components/ui/comboOptions'
-import { documentStatusLabel } from '@/format'
+import { documentStatusLabel, formatShortUSDate } from '@/format'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -278,6 +279,7 @@ async function voidGrant(): Promise<void> {
 watch(() => route.fullPath, () => void load())
 onMounted(load)
 onBeforeUnmount(() => void lock.release())
+const { scheduleSearch, searchNow } = useSalesListSearch(applyGrantsFilters)
 </script>
 
 <template>
@@ -327,14 +329,14 @@ onBeforeUnmount(() => void lock.release())
     </div>
 
     <template v-if="!isForm && !isShow">
-      <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="applyGrantsFilters">
+      <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="searchNow">
         <label class="text-sm">
           <span class="block font-medium">{{ t('nonprofitSearch') }}</span>
-          <input v-model="query" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="grant-search" />
+          <input v-model="query" type="search" placeholder="Grant # or name" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="grant-search" @input="scheduleSearch" />
         </label>
         <label class="text-sm">
           <span class="block font-medium">{{ t('nonprofitStatus') }}</span>
-          <select v-model="filterStatus" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="grant-status">
+          <select v-model="filterStatus" @change="searchNow" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="grant-status">
             <option value="">{{ t('nonprofitAllStatuses') }}</option>
             <option value="draft">Draft</option>
             <option value="active">Active</option>
@@ -446,7 +448,7 @@ onBeforeUnmount(() => void lock.release())
       </div>
       <label class="flex items-center gap-2 text-sm">
         <input v-model="form.receivable_on_award" type="checkbox" data-testid="grant-receivable" />
-        <span>{{ t('grantsReceivable') }}</span>
+        <span>{{ t('grantsReceivable') }}<span class="block text-xs text-muted-foreground">The funder has committed but has yet to pay.</span></span>
       </label>
       <label class="block text-sm">
         <span class="font-medium">{{ t('nonprofitNotes') }}</span>
@@ -460,7 +462,7 @@ onBeforeUnmount(() => void lock.release())
 
     <section v-else-if="current" class="mt-6 max-w-3xl space-y-4" data-testid="grant-show">
       <div class="flex flex-wrap items-center gap-3">
-        <span class="rounded-full border border-border px-2 py-1 text-xs" data-testid="grant-status">{{ documentStatusLabel(current.status) }}</span>
+        <UiBadge :tone="current.status === 'active' ? 'positive' : current.status === 'draft' ? 'warning' : 'neutral'" data-testid="grant-status">{{ documentStatusLabel(current.status) }}</UiBadge>
         <span v-if="current.is_restricted" class="rounded-full border border-amber-300 px-2 py-1 text-xs text-amber-700">{{ t('grantsRestricted') }}</span>
       </div>
       <p class="text-sm text-muted-foreground">{{ current.name }} · {{ current.funder_name || t('grantsNoFunder') }}</p>
@@ -479,18 +481,19 @@ onBeforeUnmount(() => void lock.release())
       </RouterLink>
 
 
+      <h2 class="mt-8 text-lg font-semibold">Revenue recognized</h2>
       <div class="ui-card overflow-x-auto">
         <table class="ui-table">
           <thead class="bg-muted">
             <tr>
               <th class="px-4 py-2 text-left">{{ t('grantsRecognitionDate') }}</th>
-              <th class="px-4 py-2 text-left">{{ t('nonprofitNotes') }}</th>
+              <th class="px-4 py-2 text-left">Memo</th>
               <th class="px-4 py-2 text-right">{{ t('grantsAmount') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-for="row in current.recognitions.filter((item) => !item.voided_at)" :key="row.id" data-testid="grant-recognition-row">
-              <td class="px-4 py-2 whitespace-nowrap">{{ row.recognition_date }}</td>
+              <td class="px-4 py-2 whitespace-nowrap">{{ formatShortUSDate(row.recognition_date) }}</td>
               <td class="px-4 py-2 text-muted-foreground">{{ row.memo || '—' }}</td>
               <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(row.amount_cents) }}</td>
             </tr>

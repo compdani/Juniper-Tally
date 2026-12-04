@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SalesLineTable from '@/documents/SalesLineTable.vue'
+import SalesLineHeading from '@/documents/SalesLineHeading.vue'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
@@ -1159,6 +1161,15 @@ watch(
               <option v-for="term in terms" :key="term.id" :value="term.id">{{ term.name }}</option>
             </select>
           </label>
+          <label class="text-sm font-medium sm:col-span-2">
+            {{ t('recurringDocumentsMemo') }}
+            <input
+              v-model="form.memo"
+              data-testid="recurring-memo"
+              class="ui-field px-3 py-2"
+              type="text"
+            />
+          </label>
           <label v-if="kind === 'invoice'" class="text-sm font-medium sm:col-span-2">
             {{ t('recurringAutomationMode') }}
             <select
@@ -1174,20 +1185,11 @@ watch(
               {{ t('recurringAutomationHelp') }}
             </span>
           </label>
-          <label class="text-sm font-medium sm:col-span-2">
-            {{ t('recurringDocumentsMemo') }}
-            <input
-              v-model="form.memo"
-              data-testid="recurring-memo"
-              class="ui-field px-3 py-2"
-              type="text"
-            />
-          </label>
         </div>
 
-        <h3 class="mt-6 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        <h2 class="mt-6 flex items-center gap-3 text-sm font-semibold after:h-px after:flex-1 after:bg-border">
           {{ t('recurringJournalsSchedule') }}
-        </h3>
+        </h2>
         <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <label class="text-sm font-medium">
             {{ t('recurringJournalsFrequency') }}
@@ -1272,92 +1274,105 @@ watch(
           </label>
         </div>
 
-        <h3 class="mt-6 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        <h2 class="mt-6 flex items-center gap-3 text-sm font-semibold after:h-px after:flex-1 after:bg-border">
           {{ t('recurringDocumentsLineItems') }}
-        </h3>
-        <div class="mt-3 ui-card overflow-x-auto">
-          <table class="ui-table" data-testid="recurring-document-lines">
-            <thead class="bg-muted/40">
+        </h2>
+        <SalesLineTable :company="slug" layout="recurring-lines" class="mt-3" data-testid="recurring-document-lines" @add-line="addLine">
+            <thead class="bg-muted">
               <tr>
-                <th class="px-2 py-2 text-left font-medium">{{ t('recurringDocumentsItem') }}</th>
-                <th class="px-2 py-2 text-left font-medium">{{ t('recurringDocumentsDescription') }}</th>
-                <th class="px-2 py-2 text-left font-medium">{{ t('recurringDocumentsAccount') }}</th>
-                <th class="px-2 py-2 text-right font-medium">{{ t('recurringDocumentsQty') }}</th>
-                <th class="px-2 py-2 text-right font-medium">{{ t('recurringDocumentsUnitPrice') }}</th>
-                <th class="px-2 py-2 text-left font-medium">{{ t('recurringDocumentsTax') }}</th>
-                <th class="px-2 py-2 text-left font-medium">
-                  {{ t('recurringDocumentsSecondaryTax') }}
-                </th>
-                <th class="px-2 py-2 text-right font-medium">{{ t('recurringDocumentsAmount') }}</th>
-                <th class="px-2 py-2"></th>
+                <SalesLineHeading column="item">{{ t('recurringDocumentsItem') }}</SalesLineHeading>
+                <th scope="col" data-col-flex>{{ t('recurringDocumentsDescription') }}</th>
+                <SalesLineHeading column="account">{{ t('recurringDocumentsAccount') }}</SalesLineHeading>
+                <SalesLineHeading column="qty" numeric>{{ t('recurringDocumentsQty') }}</SalesLineHeading>
+                <SalesLineHeading column="unit-price" numeric>{{ t('recurringDocumentsUnitPrice') }}</SalesLineHeading>
+                <SalesLineHeading column="tax">{{ t('recurringDocumentsTax') }}</SalesLineHeading>
+                <SalesLineHeading column="amount" numeric>{{ t('recurringDocumentsAmount') }}</SalesLineHeading>
+                <th scope="col" class="sales-col-actions"><span class="sr-only">Line actions</span></th>
               </tr>
             </thead>
-            <tbody>
-              <tr
-                v-for="(line, index) in form.lines"
-                :key="line.key"
-                class="border-t border-border"
-                data-testid="recurring-document-line"
-              >
+            <tbody v-for="(line, index) in form.lines" :key="line.key" role="rowgroup">
+              <tr class="sales-line-primary" data-line-row data-testid="recurring-document-line">
                 <td class="px-2 py-2">
-                  <UiItemCombo
-                    v-model="line.itemId"
-                    class="ui-field px-2 py-1"
-                    :data-testid="`recurring-line-item-${index}`"
-                    @change="applyItem(index)"
-                    :options="comboOptions(items, (item) => ({ value: item.id, label: itemLabel(item.id) }), { value: 0, label: t('recurringDocumentsSelectItem') })" placeholder="Search items…"
-                  />
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">{{ t('recurringDocumentsItem') }}</span>
+                    <UiItemCombo
+                      v-model="line.itemId"
+                      class="ui-field px-2 py-1"
+                      :data-testid="`recurring-line-item-${index}`"
+                      @change="applyItem(index)"
+                      :options="comboOptions(items, (item) => ({ value: item.id, label: itemLabel(item.id) }), { value: 0, label: t('recurringDocumentsSelectItem') })" placeholder="Search items…"
+                    />
+                  </label>
+                </td>
+                <td data-line-description class="px-2 py-2">
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">{{ t('recurringDocumentsDescription') }}</span>
+                    <input
+                      v-model="line.description"
+                      class="ui-field px-2 py-1"
+                      type="text"
+                      :data-testid="`recurring-line-description-${index}`"
+                    />
+                  </label>
                 </td>
                 <td class="px-2 py-2">
-                  <input
-                    v-model="line.description"
-                    class="ui-field px-2 py-1"
-                    type="text"
-                    :data-testid="`recurring-line-description-${index}`"
-                  />
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">{{ t('recurringDocumentsAccount') }}</span>
+                    <UiAccountCombo
+                      v-model="line.accountId"
+                      class="ui-field px-2 py-1"
+                      :data-testid="`recurring-line-account-${index}`"
+                      @change="applyAccount(index)"
+                      :options="comboOptions(accountOptions, (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: 0, label: t('recurringDocumentsSelectAccount') })" placeholder="Search accounts…"
+                    />
+                  </label>
                 </td>
                 <td class="px-2 py-2">
-                  <UiAccountCombo
-                    v-model="line.accountId"
-                    class="ui-field px-2 py-1"
-                    :data-testid="`recurring-line-account-${index}`"
-                    @change="applyAccount(index)"
-                    :options="comboOptions(accountOptions, (account) => ({ value: account.id, label: `${account.code} — ${account.name}` }), { value: 0, label: t('recurringDocumentsSelectAccount') })" placeholder="Search accounts…"
-                  />
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">{{ t('recurringDocumentsQty') }}</span>
+                    <input
+                      v-model="line.quantity"
+                      class="ui-field px-2 py-1 text-right font-mono"
+                      type="text"
+                      inputmode="decimal"
+                      :data-testid="`recurring-line-quantity-${index}`"
+                    />
+                  </label>
                 </td>
                 <td class="px-2 py-2">
-                  <input
-                    v-model="line.quantity"
-                    class="w-24 rounded-md border border-border bg-card px-2 py-1 text-right font-mono"
-                    type="text"
-                    inputmode="decimal"
-                    :data-testid="`recurring-line-quantity-${index}`"
-                  />
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">{{ t('recurringDocumentsUnitPrice') }}</span>
+                    <input
+                      v-model="line.unitPrice"
+                      class="ui-field px-2 py-1 text-right font-mono"
+                      type="text"
+                      inputmode="decimal"
+                      :data-testid="`recurring-line-price-${index}`"
+                    />
+                  </label>
                 </td>
                 <td class="px-2 py-2">
-                  <input
-                    v-model="line.unitPrice"
-                    class="w-28 rounded-md border border-border bg-card px-2 py-1 text-right font-mono"
-                    type="text"
-                    inputmode="decimal"
-                    :data-testid="`recurring-line-price-${index}`"
-                  />
-                </td>
-                <td class="px-2 py-2">
-                  <UiCombo
-                    v-model="line.taxCodeId"
-                    class="ui-field px-2 py-1"
-                    :data-testid="`recurring-line-tax-${index}`"
-                    :options="comboOptions(taxOptions, (code) => ({ value: code.id, label: taxLabel(code.id) }), { value: 0, label: t('recurringDocumentsSelectTax') })" placeholder="Search tax codes…"
-                  />
-                </td>
-                <td class="px-2 py-2">
-                  <UiCombo
-                    v-model="line.secondaryTaxCodeId"
-                    class="ui-field px-2 py-1"
-                    :data-testid="`recurring-line-secondary-tax-${index}`"
-                    :options="comboOptions(taxOptions, (code) => ({ value: code.id, label: taxLabel(code.id) }), { value: 0, label: t('recurringDocumentsSelectTax') })" placeholder="Search tax codes…"
-                  />
+                  <label class="block min-w-0 text-sm">
+                    <span class="sales-line-label">{{ t('recurringDocumentsTax') }}</span>
+                    <UiCombo
+                      v-model="line.taxCodeId"
+                      class="ui-field px-2 py-1"
+                      :data-testid="`recurring-line-tax-${index}`"
+                      :options="comboOptions(taxOptions, (code) => ({ value: code.id, label: taxLabel(code.id) }), { value: 0, label: t('recurringDocumentsSelectTax') })" placeholder="Search tax codes…"
+                    />
+                  </label>
+                  <details class="mt-1 text-xs">
+                    <summary class="cursor-pointer text-muted-foreground">Tax details</summary>
+                    <label class="mt-1 block text-xs">
+                      <span>{{ t('recurringDocumentsSecondaryTax') }}</span>
+                      <UiCombo
+                        v-model="line.secondaryTaxCodeId"
+                        class="ui-field px-2 py-1"
+                        :data-testid="`recurring-line-secondary-tax-${index}`"
+                        :options="comboOptions(taxOptions, (code) => ({ value: code.id, label: taxLabel(code.id) }), { value: 0, label: t('recurringDocumentsSelectTax') })" placeholder="Search tax codes…"
+                      />
+                    </label>
+                  </details>
                 </td>
                 <td class="px-2 py-2 whitespace-nowrap text-right font-mono" :data-testid="`recurring-line-total-${index}`">
                   {{ formatCents(lineSubtotal(line) + lineTax(line)) }}
@@ -1365,19 +1380,20 @@ watch(
                 <td class="px-2 py-2 text-right">
                   <button
                     type="button"
-                    class="rounded-md border border-border px-2 py-1 text-xs disabled:opacity-50"
+                    class="ui-button ui-button-ghost ui-button-icon ui-button-sm"
+                    tabindex="-1" :aria-label="t('recurringDocumentsRemoveLine')"
                     :disabled="form.lines.length <= 1"
                     :data-testid="`recurring-line-remove-${index}`"
                     @click="removeLine(index)"
                   >
-                    {{ t('recurringDocumentsRemoveLine') }}
+                    <UiIcon name="x-mark" />
                   </button>
                 </td>
               </tr>
             </tbody>
             <tfoot class="border-t border-border bg-muted/30">
               <tr>
-                <td colspan="7" class="px-2 py-2 text-right font-medium">
+                <td colspan="6" class="px-2 py-2 text-right font-medium">
                   {{ t('recurringDocumentsSubtotal') }}
                 </td>
                 <td class="px-2 py-2 whitespace-nowrap text-right font-mono" data-testid="recurring-document-subtotal">
@@ -1386,7 +1402,7 @@ watch(
                 <td></td>
               </tr>
               <tr>
-                <td colspan="7" class="px-2 py-2 text-right font-medium">
+                <td colspan="6" class="px-2 py-2 text-right font-medium">
                   {{ t('recurringDocumentsTax') }}
                 </td>
                 <td class="px-2 py-2 whitespace-nowrap text-right font-mono" data-testid="recurring-document-tax">
@@ -1395,7 +1411,7 @@ watch(
                 <td></td>
               </tr>
               <tr class="font-semibold">
-                <td colspan="7" class="px-2 py-2 text-right">
+                <td colspan="6" class="px-2 py-2 text-right">
                   {{ t('recurringDocumentsTotal') }}
                 </td>
                 <td class="px-2 py-2 whitespace-nowrap text-right font-mono" data-testid="recurring-document-total">
@@ -1404,8 +1420,7 @@ watch(
                 <td></td>
               </tr>
             </tfoot>
-          </table>
-        </div>
+        </SalesLineTable>
 
         <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
           <button
@@ -1466,9 +1481,7 @@ watch(
         </div>
       </dl>
 
-      <h3 class="mt-8 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-        {{ t('recurringDocumentsLineItems') }}
-      </h3>
+      <h2 class="mt-8 flex items-center gap-3 text-sm font-semibold after:h-px after:flex-1 after:bg-border">Template line items</h2>
       <div class="mt-3 ui-card overflow-x-auto">
         <table class="ui-table" data-testid="recurring-document-detail-lines">
           <thead class="border-b border-border bg-muted/40">
@@ -1500,9 +1513,9 @@ watch(
         </table>
       </div>
 
-      <h3 class="mt-8 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+      <h2 class="mt-8 flex items-center gap-3 text-sm font-semibold after:h-px after:flex-1 after:bg-border">
         {{ t('recurringDocumentsGeneratedTitle') }}
-      </h3>
+      </h2>
       <div class="mt-3 ui-card overflow-x-auto">
         <table class="ui-table" data-testid="recurring-document-generated">
           <thead class="border-b border-border bg-muted/40">
@@ -1523,7 +1536,7 @@ watch(
               data-testid="recurring-document-generated-row"
             >
               <td class="px-3 py-2 whitespace-nowrap">{{ document.document_date }}</td>
-              <td class="px-3 py-2 font-mono">
+              <td class="px-3 py-2 whitespace-nowrap font-mono">
                 <RouterLink v-if="document.path" :to="document.path" class="text-primary hover:underline">
                   {{ document.document_no }}
                 </RouterLink>

@@ -208,6 +208,10 @@ describe('CreditMemosView', () => {
     expect(detail.text()).toContain('CM-000008')
     await detail.get('[data-testid="refund-credit-memo"]').trigger('click')
     await flushPromises()
+    await detail.get('dialog').trigger('cancel')
+    expect(detail.find('[data-testid="refund-form"]').exists()).toBe(false)
+    await detail.get('[data-testid="refund-credit-memo"]').trigger('click')
+    await flushPromises()
     await detail.get('[data-testid="refund-form"]').trigger('submit')
     await flushPromises()
     expect(fake.refundCreditMemo).toHaveBeenCalledWith('acme', 8, expect.objectContaining({
