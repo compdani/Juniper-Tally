@@ -2,7 +2,8 @@
 
 **Juniper Tally on PocketBase** is the independently maintained US-English
 migration candidate. [Run it locally](cmd/lineledger/README.md#local-setup),
-[prepare a staging deployment](deploy/pocketbase/README.md), or see the
+[prepare a staging deployment](deploy/pocketbase/README.md),
+[set up a single container on Railway](deploy/pocketbase/README.md#railway-single-container-deployment), or see the
 [current migration status, decisions, and release gates](docs/pocketbase-parity-checklist.md).
 See [NOTICE.md](NOTICE.md) for attribution and licensing.
 

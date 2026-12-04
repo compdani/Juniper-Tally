@@ -231,6 +231,54 @@ superuser API use. When serving directly, the Dashboard page at `/_/` can
 still load publicly. If you require the path itself to be private, enforce
 that restriction at your network edge.
 
+### Railway single-container deployment
+
+Deploy one service from the [PocketBase Dockerfile](Dockerfile). It packages
+the Go server, embedded Vue app, scheduler, and background workers together.
+Railway terminates HTTPS for the public domain and forwards to PocketBase over
+HTTP. [Railway Dockerfile builds](https://docs.railway.com/builds/dockerfiles) ·
+[Railway public networking](https://docs.railway.com/networking/public-networking)
+
+| Railway setting | Value |
+|---|---|
+| Source root directory | Repository root |
+| `RAILWAY_DOCKERFILE_PATH` | `/deploy/pocketbase/Dockerfile` |
+| Replicas | `1` |
+| `PORT` and public domain target port | `8090` |
+| Healthcheck path | `/api/lineledger/health/ready` |
+| Persistent volume mount path | `/var/lib/juniper-tally/pb_data` |
+| `RAILWAY_RUN_UID` | `0` for Railway's root-owned volume |
+
+Create and attach the volume to the service in Railway's dashboard before the
+first deployment. This directory holds the SQLite databases and local uploads.
+The Dockerfile creates the directory in the image. Railway supplies the mount
+at runtime through the service settings. [Railway volumes](https://docs.railway.com/volumes) ·
+[Railway healthchecks](https://docs.railway.com/deployments/healthchecks)
+
+Set the [production bootstrap variables](#3-production-bootstrap) in the
+service, including the canonical `LINELEDGER_PUBLIC_URL` and the managed
+`LINELEDGER_PB_SETTINGS_KEY`. The `LINELEDGER_SMTP_PASSWORD` service secret can
+supply the relay credential. Staff and operator email codes require working
+SMTP. Railway currently allows outbound SMTP on Pro and above.
+[Railway outbound networking](https://docs.railway.com/networking/outbound-networking)
+
+Run migration, bootstrap, and first-admin provisioning as runtime setup against
+the mounted volume before starting `serve`. Railway attaches volumes at startup,
+after its pre-deploy command has run. Use the same data directory and encryption
+flag for each command. Set the Railway production start command to the full
+binary invocation. [Railway start commands](https://docs.railway.com/deployments/start-command)
+
+```sh
+/usr/local/bin/juniper-tally serve --http=0.0.0.0:8090 --dir=/var/lib/juniper-tally/pb_data --dev=false --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY
+```
+
+Railway staging verification remains open. Rehearse setup on a fresh volume,
+confirm data survives redeployment, and verify email and the operator IP
+restriction through the Railway edge before opening access. Railway documents
+`X-Real-IP` for the client address. The app's optional proxy setting currently
+trusts `X-Forwarded-For`. Keep that setting off until the edge behavior and
+operator access path have been verified. [Railway request headers](https://docs.railway.com/networking/public-networking/specs-and-limits)
+
 ### Optional Caddy reverse proxy
 
 Copy `Caddyfile`, then replace:

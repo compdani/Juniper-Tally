@@ -94,6 +94,8 @@ LABEL org.opencontainers.image.title="Juniper Tally" \
 # return a clear dependency error. BusyBox already provides wget for the
 # healthcheck. Time zone data is embedded in the binary with -tags timetzdata,
 # so the runtime does not need a tzdata package.
+# Storage is attached at runtime. On Railway, configure the persistent mount
+# in the service settings and keep the Dockerfile free of a VOLUME instruction.
 RUN apk add --no-cache ca-certificates poppler-utils \
     && addgroup -S -g 10001 juniper-tally \
     && adduser -S -D -H -u 10001 -G juniper-tally juniper-tally \

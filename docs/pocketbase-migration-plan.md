@@ -8,6 +8,7 @@ The PocketBase product targets US companies and uses English. Canada, Québec, t
 - [Architecture and compatibility decisions](#1-architecture-and-compatibility-decisions)
 - [Implementation phases and release gates](#2-delivery-sequence-and-gates)
 - [QuickBooks onboarding and reconciliation](#phase-5--import-and-reconcile-quickbooks)
+- [Go plan for QuickBooks backup recovery](#quickbooks-backup-recovery-in-go)
 - [First production launch and recovery](#phase-7--launch-the-first-production-company)
 - [Required implementation verification](#3-required-implementation-verification)
 
@@ -221,6 +222,70 @@ For the first production company, also collect bank opening/statement balances a
 **66. Rehearse the first company import once end to end before launch.** Use a securely stored copy of the actual QuickBooks exports, a clean isolated volume and the exact release image. Disable live integrations, deliveries and invitations. Run Phase 5 including interrupted-job resume, operator sign-off and site backup/restore. Record elapsed time, peak disk, reconciliation, any format transformations and exact commands. Add synthetic fixtures for both modes and failure cases to CI. Repeat the actual-source rehearsal if the edition, format, conversion scope, or importer changes materially before launch.
 
 **67. Gate onboarding.** Require every QuickBooks parity row to have passing coverage before release. Run the Go importers against the same input fixtures used for the Laravel baseline. Compare acceptance, normalized rows, preview and commit counts, control mappings, journal splits and cents, linked documents, FIFO applications, control-line contact backfills, retry outcomes and final lock state. Exercise both wizard modes in the browser, including templates, resume, partial success, full-history abandon, and signed-in access to the wrong company. Run a representative multi-file Journal CSV case and a native IIF case and drill interruption mid-replay. Require a clean rehearsal of the first company’s selected mode, duplicate-safe retries and finance sign-off on balances, continuity work and the posting boundary. [Replay tests](../tests/Feature/Migration/GeneralLedgerReplayImporterTest.php), [Reconstruction tests](../tests/Feature/Migration/DocumentReconstructionTest.php), [QuickBooks journal proof](../tests/Feature/Proof/Test3QuickBooksJournalTest.php)
+
+#### QuickBooks backup recovery in Go
+
+**Proposed follow-up.** Add local recovery commands to the existing Go binary.
+QuickBooks Desktop exports remain the input for the first-company cutover in
+item 66. PocketBase installation and tenant restores use their own formats
+under item 65. This work uses the existing single Railway service and volume
+configuration. Recovery runs on an operator's workstation.
+
+**Reference baseline.** Pin OpenQBW at `3648fd82f48d6e2a0d72742ed39ad837de7a5729`
+for behavior comparisons. At that revision, all 234 tested Rust library and
+CLI cases passed locally. A synthetic zlib QBB and its source QBW produced
+byte-identical CSV exports. Direct QBB support was unreleased at `v0.2.0`.
+Real-file coverage for the target US QuickBooks edition is still open. Keep
+the applicable license and notices with any ported upstream code or fixtures.
+[OpenQBW backup reader](https://github.com/Sigilweaver/OpenQBW/blob/3648fd82f48d6e2a0d72742ed39ad837de7a5729/crates/openqbw/src/qbb.rs) ·
+[OpenQBW notices](https://github.com/Sigilweaver/OpenQBW/blob/3648fd82f48d6e2a0d72742ed39ad837de7a5729/NOTICE)
+
+**1. Extract the company stream.** The proposed operator command is
+`lineledger ops quickbooks extract company.qbb --out company.qbw`. Use the
+existing [`mscfb` dependency](../go.mod) and Go's `compress/zlib` to read the
+named company stream from a supported compound-file backup. Identify the
+format by content, require `Deflate_ZLIB`, and apply explicit bounds to the
+input and expanded output. Stream into a private temporary file next to the
+destination, check the compressed stream through EOF and confirm the QBW
+signature, then publish without overwriting any existing file. Clean up on
+failure or cancellation. Report that the output contains the company stream
+only. Keep the command independent of PocketBase startup, data and credentials.
+
+Acceptance requires byte-for-byte output against the source QBW and clear
+failures for unsupported formats, missing streams, damaged or truncated data,
+limits and destination collisions. Tests should also verify source preservation,
+temporary file cleanup and no need for a `pb_data` directory. Publish a local
+runbook and use a securely held QBB from the target edition to check whether
+QuickBooks Desktop can open the extracted file. Record that result before
+claiming compatibility with that edition.
+
+**2. Inspect recovered records.** Port the subset of OpenSQLAnywhere page and
+catalog decoding that the target files require. Start with catalog discovery
+and add transaction headers and lines only after the fixture evidence supports
+them. An `inspect` command should emit a versioned report with source hash,
+detected format, counts, page or row references, omissions and confidence
+warnings. Treat unknown values as unknown and preserve exact decimals and raw
+dates. Compare output and diagnostics with the pinned OpenQBW build on synthetic
+fixtures and authorized US files. Check malformed, protected and opaque cases.
+Keep backups and raw output out of Git and application logs. If the target
+edition yields unreadable data, document the coverage and keep the QuickBooks
+Desktop restore and export procedure as the supported path.
+[OpenQBW database reader](https://github.com/Sigilweaver/OpenQBW/blob/3648fd82f48d6e2a0d72742ed39ad837de7a5729/crates/openqbw/src/reader.rs) ·
+[OpenSQLAnywhere API](https://docs.rs/opensqlany/0.3.0/opensqlany/)
+
+**3. Connect verified data to the import wizard.** Proceed only for file
+variants with matched QuickBooks-native evidence from the same snapshot.
+Compare source transaction IDs and counts, account mappings, dates, currencies,
+debit and credit amounts, and splits. Reconcile the trial balance and AR/AP
+controls and aging under item 64, plus related balances for any additional
+scope. Use a validated adapter to the existing
+[`QuickBooksTransactionStream`](../internal/ledger/quickbooks_replay.go)
+and the wizard's preview, authorization, durable replay and rollback. Require
+repeat-safe imports and tests showing that unresolved records block posting.
+OpenQBW's IIF inserts a balancing line with a placeholder AR account, so its
+output is suitable for parser comparison only. Keep this milestone gated on
+accounting sign-off for each supported edition and format variant.
+[OpenQBW export behavior](https://github.com/Sigilweaver/OpenQBW/blob/3648fd82f48d6e2a0d72742ed39ad837de7a5729/docs/docs/cli.md)
 
 ### Phase 6 — Prepare the production deployment
 
