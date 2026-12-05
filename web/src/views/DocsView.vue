@@ -24,6 +24,7 @@ const order = [
   { label: 'Reports', slugs: ['reports', 'budgets', 'tax-returns'] },
   { label: 'Documents', slugs: ['documents', 'inbox'] },
   { label: 'Settings & administration', slugs: ['lists', 'settings', 'migration', 'api', 'self-hosting', 'site-administration'] },
+  { label: 'About', slugs: ['credits'] },
 ]
 const orderedSlugs = new Set(order.flatMap((group) => group.slugs))
 const groups = [

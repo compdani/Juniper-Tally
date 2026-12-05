@@ -1134,9 +1134,19 @@ func bankRecComputeDefaults(
 ) (BankReconciliationDefaults, error) {
 	statementDate := bankRecDefaultStatementDate(company, history)
 
+	// A past reconciliation's choice wins, then the accounts QuickBooks
+	// remembered for this account (when restored from a backup), then a guess.
+	importedSC, importedInt, err := ledger.QuickBooksBackupReconciliationAccounts(ctx, app, company.Id, accountRecordID)
+	if err != nil {
+		return BankReconciliationDefaults{}, err
+	}
+
 	scAccID, err := bankRecRememberedAdjustmentAccountID(ctx, app, company.Id, accountRecordID, "service_charge_account")
 	if err != nil {
 		return BankReconciliationDefaults{}, err
+	}
+	if scAccID == nil {
+		scAccID = bankRecPickerAccountID(expenseAccounts, importedSC)
 	}
 	if scAccID == nil {
 		scAccID = bankRecGuessServiceChargeAccountID(expenseAccounts)
@@ -1145,6 +1155,9 @@ func bankRecComputeDefaults(
 	intAccID, err := bankRecRememberedAdjustmentAccountID(ctx, app, company.Id, accountRecordID, "interest_earned_account")
 	if err != nil {
 		return BankReconciliationDefaults{}, err
+	}
+	if intAccID == nil {
+		intAccID = bankRecPickerAccountID(incomeAccounts, importedInt)
 	}
 	if intAccID == nil {
 		intAccID = bankRecGuessInterestAccountID(incomeAccounts)
@@ -1221,6 +1234,20 @@ func bankRecRememberedAdjustmentAccountID(
 		return nil, nil
 	}
 	return &pubID, nil
+}
+
+// bankRecPickerAccountID returns id when it is one of the picker's accounts,
+// so an imported default never selects an account the form cannot show.
+func bankRecPickerAccountID(accounts []BankReconciliationPickerAccount, id int64) *int64 {
+	if id <= 0 {
+		return nil
+	}
+	for _, a := range accounts {
+		if a.ID == id {
+			return &id
+		}
+	}
+	return nil
 }
 
 func bankRecGuessServiceChargeAccountID(expenses []BankReconciliationPickerAccount) *int64 {

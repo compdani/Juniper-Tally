@@ -23,6 +23,11 @@ type MAUIAccount struct {
 	Name     string
 	TypeCode uint8
 	Options  uint32
+	// ServiceChargeID and InterestID are the accounts QuickBooks remembers
+	// for a bank account's reconciliation adjustments (fields 14 and 16).
+	// Zero means none. They are not validated against the chart.
+	ServiceChargeID uint16
+	InterestID      uint16
 }
 
 // MAUIDiscovery describes lists and transaction records found in a bounded inspection.
@@ -283,7 +288,10 @@ func decodeMAUIAccount(row []byte) (MAUIAccount, bool, error) {
 	for i, b := range row[9:] {
 		payload[i] = b ^ byte(i)
 	}
-	if bytes.Equal(payload, []byte{0, 8, 0, 0, 0x80, 0, 0, 9, 0, 1, 0, 0xff, 0xff}) {
+	// Placeholder slots carry only the options flag and a two-byte counter
+	// (observed values 1 and 2) and have no name.
+	if len(payload) == 13 && bytes.HasPrefix(payload, []byte{0, 8, 0, 0, 0x80, 0, 0, 9, 0}) &&
+		bytes.HasSuffix(payload, []byte{0xff, 0xff}) {
 		return MAUIAccount{}, true, nil
 	}
 	if len(payload) < 3 || payload[0] != 0 || !bytes.Equal(payload[len(payload)-2:], []byte{0xff, 0xff}) {
@@ -302,7 +310,7 @@ func decodeMAUIAccount(row []byte) (MAUIAccount, bool, error) {
 				return MAUIAccount{}, false, fmt.Errorf("unterminated MAUI account text: %w", ErrCorrupt)
 			}
 			size = end + 1
-		case 3, 4, 5, 7, 9, 14, 22:
+		case 3, 4, 5, 7, 9, 14, 16, 22:
 			size = 2
 		case 8, 15, 17, 28:
 			size = 4
@@ -323,6 +331,10 @@ func decodeMAUIAccount(row []byte) (MAUIAccount, bool, error) {
 			account.Name = mauiText(fields[:size-1])
 		case 7:
 			account.ParentID = binary.LittleEndian.Uint16(fields)
+		case 14:
+			account.ServiceChargeID = binary.LittleEndian.Uint16(fields)
+		case 16:
+			account.InterestID = binary.LittleEndian.Uint16(fields)
 		case 8:
 			account.Options = binary.LittleEndian.Uint32(fields)
 			account.TypeCode = uint8(account.Options & 0x1f)

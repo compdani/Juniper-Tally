@@ -42,6 +42,22 @@ const rows = computed(() => (review.value?.rows ?? []).flatMap((source, index) =
   const row = index + 1
   return [{ source, action: planByRow.value.get(row), diagnostic: errorsByRow.value.get(row) }]
 }))
+const pathById = computed(() => new Map((review.value?.rows ?? []).map((row) => [row.id, row.path])))
+
+// Bank and credit-card accounts carry the adjustment accounts QuickBooks
+// remembered for reconciliation. They become defaults only when restored too.
+function reconcileHints(source: QuickBooksBackupChartReview['rows'][number]): string[] {
+  const hint = (key: string, id?: number) => {
+    const path = id ? pathById.value.get(id) : undefined
+    if (!path) return []
+    const account = selectionSet.value.has(id!) ? path : t('quickbooksBackupReconcileNotSelected', { account: path })
+    return [t(key, { account })]
+  }
+  return [
+    ...hint('quickbooksBackupReconcileServiceCharge', source.service_charge_id),
+    ...hint('quickbooksBackupReconcileInterest', source.interest_id),
+  ]
+}
 const pages = computed(() => Math.max(1, Math.ceil(rows.value.length / pageSize)))
 const visibleRows = computed(() => rows.value.slice((page.value - 1) * pageSize, page.value * pageSize))
 const blockedByErrors = computed(() => (plan.value?.result.summary.errors ?? 0) > 0)
@@ -166,6 +182,7 @@ onMounted(load)
               <td class="whitespace-nowrap px-3 py-2" :class="source.number ? '' : 'text-muted-foreground'">{{ source.number ?? t('quickbooksBackupChartNoNumber') }}</td>
               <td class="break-words px-3 py-2">
                 {{ source.path }}<span class="whitespace-nowrap text-muted-foreground">{{ ' ' + t('quickbooksBackupOpenPartyId', { id: source.id }) }}</span>
+                <span v-for="hint in reconcileHints(source)" :key="hint" class="block text-xs text-muted-foreground">{{ hint }}</span>
               </td>
               <td class="whitespace-nowrap px-3 py-2">{{ source.native_type ? nativeType(source.native_type) : t('quickbooksBackupChartUnknownType', { code: source.type_code }) }}</td>
               <td class="min-w-40 px-3 py-2">

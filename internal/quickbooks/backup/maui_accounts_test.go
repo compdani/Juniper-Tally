@@ -12,9 +12,11 @@ import (
 func TestReadMAUIAccounts(t *testing.T) {
 	company := mauiTestCompany(
 		mauiTestAccount(1, []byte{0, 8, 0, 0, 0x80, 0, 0, 9, 0, 1, 0, 0xff, 0xff}),
+		mauiTestAccount(1, []byte{0, 8, 0, 0, 0x80, 0, 0, 9, 0, 2, 0, 0xff, 0xff}),
 		mauiTestAccount(8, []byte("\x00\x01\x00Operating Bank\x00\xff\xff")),
 		mauiTestAccount(12, []byte("\x00\x00\x00"+"5300\x00\x01\x00Supplies\x00\x08\x00\x0c\x00\x00\x00\xff\xff")),
 		mauiTestAccount(13, []byte("\x00\x00\x00"+"5300.1\x00\x01\x00Caf\xe9 Supplies\x00\x07\x00\x0c\x00\x08\x00\x0c\x04\x00\x00\xff\xff")),
+		mauiTestAccount(14, []byte("\x00\x01\x00Operating Bank\x00\x0e\x00\x0c\x00\x10\x00\x08\x00\x11\x00\x1e\x0b\xe7\x07\xff\xff")),
 	)
 	got, err := ReadMAUIAccounts(context.Background(), bytes.NewReader(company), int64(len(company)))
 	if err != nil {
@@ -24,6 +26,7 @@ func TestReadMAUIAccounts(t *testing.T) {
 		{ID: 8, Name: "Operating Bank"},
 		{ID: 12, Number: "5300", Name: "Supplies", TypeCode: 12, Options: 12},
 		{ID: 13, ParentID: 12, Number: "5300.1", Name: "Café Supplies", TypeCode: 12, Options: 0x40c},
+		{ID: 14, Name: "Operating Bank", ServiceChargeID: 12, InterestID: 8},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("accounts = %+v, want %+v", got, want)

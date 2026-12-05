@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { docPages } from '@/docs/content'
+import { docBySlug, docPages } from '@/docs/content'
 import { en } from '@/i18n/en'
 import DocsView from './DocsView.vue'
 
@@ -27,7 +27,7 @@ describe('DocsView', () => {
   it('renders a documentation page with its heading and paragraphs', async () => {
     const { wrapper } = await mountAt('/docs/getting-started')
 
-    expect(docPages.length).toBe(34)
+    expect(docPages.length).toBe(35)
     expect(wrapper.get('[data-testid="docs-page"]').text()).toContain('Getting started')
     expect(wrapper.text()).toContain('bookkeeping workspace')
   })
@@ -36,7 +36,7 @@ describe('DocsView', () => {
     const { wrapper } = await mountAt('/docs/accounting')
     const links = wrapper.findAll('[data-testid="docs-nav"] a')
 
-    expect(links.length).toBe(34)
+    expect(links.length).toBe(35)
     expect(wrapper.get('[data-testid="docs-page"]').text()).toContain('Accounting')
   })
 
@@ -54,7 +54,7 @@ describe('DocsView', () => {
       slugs.add(page.slug)
       titles.add(page.title)
     }
-    expect(slugs.size).toBe(34)
+    expect(slugs.size).toBe(35)
   })
 
   it('renders ordered lists and callouts from the generated blocks', async () => {
@@ -94,6 +94,16 @@ describe('DocsView', () => {
     const text = wrapper.get('[data-testid="docs-page"]').text()
     expect(text).toContain(current)
     expect(text).not.toContain(obsolete)
+  })
+
+  it('credits LineLedger on its own page and uses the Juniper Tally name elsewhere', async () => {
+    const credits = docBySlug.get('credits')
+    expect(credits?.blocks).toContainEqual({ type: 'heading', text: 'Original idea and system design' })
+    expect(credits?.paragraphs.join(' ')).toContain('fork of LineLedger, created by Local Foundry Inc.')
+    for (const page of docPages.filter((entry) => entry.slug !== 'credits')) {
+      expect(JSON.stringify(page)).not.toMatch(/LineLedger/)
+      expect(JSON.stringify(page.blocks.filter((block) => block.type !== 'figure'))).not.toMatch(/\bCheque/)
+    }
   })
 
   it('shows a friendly missing state for an unknown page', async () => {

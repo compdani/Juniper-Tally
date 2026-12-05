@@ -344,6 +344,65 @@ def us_blocks(blocks: list[dict[str, object]]) -> list[dict[str, object]]:
     return result
 
 
+# User-facing copy names the product Juniper Tally and uses US "check".
+# The lowercase lineledger command, /api/lineledger routes, CSV columns such
+# as cheque_no, and screenshot paths are identifiers and stay unchanged.
+BRAND_RE = re.compile(r"\bLineLedger(?=\b|’|')")
+CHEQUE_RE = re.compile(r"(?<![\w/])([Cc])heq(ue|uing|uebook)(s?)(?![\w]|\.php)")
+CHEQUE_ENDINGS = {"ue": "eck", "uing": "ecking", "uebook": "eckbook"}
+
+
+def brand_copy(value: object, key: str = "") -> object:
+    if isinstance(value, dict):
+        return {k: brand_copy(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [brand_copy(item, key) for item in value]
+    if not isinstance(value, str) or key == "src":
+        return value
+    value = BRAND_RE.sub("Juniper Tally", value)
+    return CHEQUE_RE.sub(lambda m: m.group(1) + "h" + CHEQUE_ENDINGS[m.group(2)] + m.group(3), value)
+
+
+# Credits are written here; there is no Laravel source page for them.
+CREDITS_PAGE = {
+    "slug": "credits",
+    "title": "Credits",
+    "heading": "Credits",
+    "subheading": "Where Juniper Tally comes from, and who made it possible.",
+    "blocks": [
+        {"type": "heading", "text": "Original idea and system design"},
+        {"type": "paragraph", "text": "Juniper Tally is a personal, independently maintained fork of LineLedger, created by Local Foundry Inc. The original idea and the system design come from LineLedger: the double-entry ledger, the chart of accounts, the everyday sales, purchase, banking and payroll workflows, and the guides in this help center."},
+        {"type": "paragraph", "text": "Many screenshots in these guides were captured from LineLedger, so some may still show its name."},
+        {"type": "heading", "text": "What Juniper Tally changes"},
+        {"type": "list", "ordered": False, "items": [
+            "A Go and PocketBase backend that runs as one process with a SQLite database.",
+            "A Vue workspace for the web app.",
+            "A focus on US businesses, with US spelling and US-only features.",
+            "The Juniper Tally name and branding.",
+        ]},
+        {"type": "heading", "text": "Independence"},
+        {"type": "paragraph", "text": "Local Foundry Inc. and the original project do not sponsor, endorse, approve, or support Juniper Tally. The LineLedger name and marks belong to their respective owners and are used here only to identify the upstream project."},
+        {"type": "heading", "text": "Copyright and license"},
+        {"type": "list", "ordered": False, "items": [
+            "Original LineLedger portions are Copyright © 2026 Local Foundry Inc.",
+            "Juniper Tally modifications are Copyright © 2026 the Juniper Tally contributors.",
+            "Juniper Tally is distributed under the GNU Affero General Public License, version 3, without warranty. It does not provide professional accounting, payroll, tax, or legal advice.",
+            "The upstream project is at github.com/lineledger/lineledger.",
+        ]},
+        {"type": "heading", "text": "Open-source components"},
+        {"type": "paragraph", "text": "Sign-in for MCP clients uses Ory Fosite, Copyright © Ory Corp, under the Apache License, Version 2.0."},
+    ],
+}
+
+
+def credits_page() -> dict[str, object]:
+    page = dict(CREDITS_PAGE)
+    page["paragraphs"] = [str(b["text"]) for b in page["blocks"] if b["type"] == "paragraph"] + [
+        str(item) for b in page["blocks"] if b["type"] == "list" for item in b["items"]
+    ]
+    return page
+
+
 def replace_pocketbase_sections(slug: str, blocks: list[dict[str, object]]) -> list[dict[str, object]]:
     replacements = POCKETBASE_SECTIONS.get(slug)
     if not replacements:
@@ -403,14 +462,14 @@ def build_page(path: Path) -> dict[str, object]:
     for block in blocks:
         if block["type"] == "list":
             paragraphs.extend(str(item) for item in block["items"])
-    return {
+    return brand_copy({
         "slug": slug,
         "title": title,
         "heading": heading or title,
         "subheading": subheading,
         "paragraphs": paragraphs,
         "blocks": blocks,
-    }
+    })
 
 
 def main() -> None:
@@ -418,6 +477,7 @@ def main() -> None:
     if not sources:
         sys.exit(f"no documentation sources found under {SOURCE}")
     pages = [build_page(path) for path in sources if path.name.removeprefix("⚡").removesuffix(".blade.php") not in RETIRED_PAGES]
+    pages.append(credits_page())
     lines = [
         "// Generated from old/resources/views/pages/docs by migration/build_docs.py.",
         "// PocketBase-specific guidance is maintained in that generator.",

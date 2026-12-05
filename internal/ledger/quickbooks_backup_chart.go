@@ -2,7 +2,9 @@ package ledger
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -24,6 +26,10 @@ type quickBooksBackupAccount struct {
 	Number   string `json:"number,omitempty"`
 	Name     string `json:"name"`
 	TypeCode uint8  `json:"type_code"`
+	// Accounts QuickBooks remembers for reconciliation adjustments on this
+	// account. Staged only when the referenced account is in the backup.
+	ServiceChargeID uint32 `json:"service_charge_id,omitempty"`
+	InterestID      uint32 `json:"interest_id,omitempty"`
 }
 
 type QuickBooksBackupChartRow struct {
@@ -70,6 +76,10 @@ type quickBooksBackupAccountReference struct {
 	SourceID       uint32 `json:"id"`
 	SourceParentID uint32 `json:"parent_id,omitempty"`
 	SourceTypeCode uint8  `json:"type_code"`
+	// Backup IDs of the reconciliation adjustment accounts. They are resolved
+	// through the same backup's audit references when reconciliation starts.
+	ServiceChargeID uint32 `json:"service_charge_id,omitempty"`
+	InterestID      uint32 `json:"interest_id,omitempty"`
 }
 
 type quickBooksBackupChartOptions struct {
@@ -84,11 +94,26 @@ func stageQuickBooksBackupAccounts(accounts []backup.MAUIAccount) []quickBooksBa
 	if len(accounts) > QuickBooksChartMaxRows {
 		return nil
 	}
+	known := make(map[uint32]bool, len(accounts))
+	for _, account := range accounts {
+		known[account.ID] = true
+	}
+	reference := func(id uint16) uint32 {
+		if id == 0 || !known[uint32(id)] {
+			return 0
+		}
+		return uint32(id)
+	}
 	rows := make([]quickBooksBackupAccount, 0, len(accounts))
 	for _, account := range accounts {
-		rows = append(rows, quickBooksBackupAccount{
+		row := quickBooksBackupAccount{
 			ID: account.ID, ParentID: uint32(account.ParentID), Number: account.Number, Name: account.Name, TypeCode: account.TypeCode,
-		})
+		}
+		if native := account.NativeType(); native == "BANK" || native == "CCARD" {
+			row.ServiceChargeID = reference(account.ServiceChargeID)
+			row.InterestID = reference(account.InterestID)
+		}
+		rows = append(rows, row)
 	}
 	encoded, err := json.Marshal(rows)
 	if err != nil || len(encoded) > quickBooksBackupChartBytes {
@@ -497,4 +522,52 @@ func backupRestoreCoverage(chartRestorable bool, format backup.Format, diagnosti
 		}
 	}
 	return coverage
+}
+
+// QuickBooksBackupReconciliationAccounts returns the public IDs of the
+// service-charge and interest accounts QuickBooks remembered for a bank or
+// credit-card account restored from a backup. Each is resolved only when the
+// referenced account was restored from the same backup and is still active in
+// the company; otherwise its result is zero. Callers check the account type.
+func QuickBooksBackupReconciliationAccounts(ctx context.Context, app core.App, companyID, accountRecordID string) (serviceCharge, interest int64, err error) {
+	lookup := func(field string) (int64, error) {
+		var publicID int64
+		err := app.DB().NewQuery(`
+			SELECT a.public_id
+			FROM ` + CollectionAuditRows + ` AS src
+			INNER JOIN ` + CollectionAuditRows + ` AS dst
+			        ON dst.company = src.company
+			       AND dst.action = src.action
+			       AND dst.resource_type = src.resource_type
+			       AND json_extract(dst.payload, '$.quickbooks_backup.sha256') = json_extract(src.payload, '$.quickbooks_backup.sha256')
+			       AND json_extract(dst.payload, '$.quickbooks_backup.id') = json_extract(src.payload, '$.quickbooks_backup.` + field + `')
+			INNER JOIN ` + CollectionAccounts + ` AS a
+			        ON a.id = dst.resource_id
+			       AND a.company = src.company
+			       AND a.deleted_at = ''
+			       AND a.is_active = 1
+			WHERE src.company = {:company}
+			  AND src.resource_type = {:type}
+			  AND src.resource_id = {:account}
+			  AND src.action = {:action}
+			  AND json_extract(src.payload, '$.quickbooks_backup.` + field + `') > 0
+			LIMIT 1
+		`).Bind(dbx.Params{
+			"company": companyID, "type": auditResourceAccount, "account": accountRecordID, "action": auditActionAccountCreated,
+		}).WithContext(ctx).Row(&publicID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, fmt.Errorf("lookup QuickBooks backup %s: %w", field, err)
+		}
+		return publicID, nil
+	}
+	if serviceCharge, err = lookup("service_charge_id"); err != nil {
+		return 0, 0, err
+	}
+	if interest, err = lookup("interest_id"); err != nil {
+		return 0, 0, err
+	}
+	return serviceCharge, interest, nil
 }

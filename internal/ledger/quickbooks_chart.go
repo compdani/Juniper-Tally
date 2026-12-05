@@ -555,6 +555,7 @@ func (s *Service) runQuickBooksChartInTx(
 				norm.quickBooksBackup = &quickBooksBackupAccountReference{
 					SourceSHA256: restore.sourceHash, SourceID: source.ID,
 					SourceParentID: source.ParentID, SourceTypeCode: source.TypeCode,
+					ServiceChargeID: source.ServiceChargeID, InterestID: source.InterestID,
 				}
 			}
 			created, err := createAccount(txApp, tenant, norm, nowUTC)

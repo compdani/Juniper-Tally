@@ -1037,6 +1037,34 @@ describe('QuickBooksImportView', () => {
     wrapper.unmount()
   })
 
+  it('shows the reconciliation accounts QuickBooks remembered for a bank account', async () => {
+    const fake = makeFakeApi({ run: { current_step: 2, fencing_token: 4 } })
+    vi.mocked(fake.api.getBackupInspection).mockResolvedValue({
+      ...job('backup-1', 'completed'),
+      result: {
+        format: 'legacy_binary_qbb', diagnostic: 'legacy_header_validated', source_sha256: 'synthetic',
+        decoder: 'legacy-qbb-v3', compressed_bytes: 500, chart_restorable: true,
+      },
+    })
+    vi.mocked(fake.api.reviewBackupChart).mockResolvedValue({
+      destination: 'Acme',
+      selected_ids: [34, 8],
+      rows: [
+        { id: 34, name: 'Operating', path: 'Operating', number: '101', type_code: 0, native_type: 'BANK', service_charge_id: 8, interest_id: 79 },
+        { id: 8, name: 'Bank Service Charges', path: 'Bank Service Charges', number: '605', type_code: 12, native_type: 'EXP' },
+        { id: 79, name: 'Interest Earned', path: 'Interest Earned', number: '400', type_code: 13, native_type: 'EXINC' },
+      ],
+    })
+    const { wrapper } = await mountView(fake.api)
+    const bank = wrapper.get('table[aria-labelledby="quickbooks-restore-chart-heading"]').findAll('tbody tr')[0]
+    expect(bank.text()).toContain('Reconciliation service charges: Bank Service Charges')
+    expect(bank.text()).not.toContain('Bank Service Charges (not selected)')
+    expect(bank.text()).toContain('Reconciliation interest: Interest Earned (not selected)')
+    await wrapper.get('table[aria-labelledby="quickbooks-restore-chart-heading"]').findAll('tbody tr')[2].get('input').setValue(true)
+    expect(bank.text()).not.toContain('(not selected)')
+    wrapper.unmount()
+  })
+
   it('explains chart restore errors and keeps the export upload secondary', async () => {
     const fake = makeFakeApi({ run: { current_step: 2, fencing_token: 4 } })
     vi.mocked(fake.api.getBackupInspection).mockResolvedValue({

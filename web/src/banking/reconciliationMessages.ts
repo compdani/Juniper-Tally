@@ -76,7 +76,7 @@ export const bankReconciliationMessages = {
 
     reconcileSessionStatement: 'Statement {date}',
     reconcileSessionEnding: 'Ending {amount}',
-    reconcilePanePayments: 'Cheques and Payments',
+    reconcilePanePayments: 'Checks and Payments',
     reconcilePaneDeposits: 'Deposits and Other Credits',
     reconcileColMark: 'Mark',
     reconcileColDate: 'Date',
@@ -84,7 +84,7 @@ export const bankReconciliationMessages = {
     reconcileColMemo: 'Memo',
     reconcileColPaymentMethod: 'Payment method',
     reconcileColAmount: 'Amount',
-    reconcilePaymentMethodCheque: 'Cheque',
+    reconcilePaymentMethodCheque: 'Check',
     reconcileMarkedTitle: 'Marked',
     reconcileClickToMark: 'Click to mark',
     reconcilePaneEmpty: 'Nothing to reconcile on this side.',

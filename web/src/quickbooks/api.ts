@@ -336,6 +336,8 @@ export interface QuickBooksBackupChartReview {
     path: string
     type_code: number
     native_type?: string
+    service_charge_id?: number
+    interest_id?: number
     exclusion?: 'nonposting' | 'unknown_type' | 'ambiguous_chart' | 'unavailable_parent' | 'invalid_account'
   }>
 }

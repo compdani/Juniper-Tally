@@ -42,7 +42,7 @@ export const docPages: DocPage[] =
       "The subtype column takes the same subtypes as the New account dialog. To nest sub-accounts, put the parent’s code in the parent_code column and list the parent before its children. Codes that already exist are left untouched, so a re-run adds only what is new.",
       "There are two ways to bring a starting balance into the books, and they suit different situations: a single field on the account for a one-off, and a dedicated workspace for moving a whole set of books across.",
       "While you create a balance-sheet account — a bank account, a credit card, a loan, a piece of equipment — the New account dialog offers Opening balance (optional) and As of. Saving posts a journal entry dated As of: the account on its normal side (a debit for an asset, a credit for a liability or equity account) and Opening Balance Equity on the other, so the books stay balanced from the first day. The fields are only offered while creating, not on Edit; they never appear on Accounts Receivable, Accounts Payable, or Inventory accounts, whose balances have to come from their customer, vendor, and item detail; the amount must be zero or positive (post a journal entry for a contra balance); and a foreign-currency Bank or Credit Card account skips them — record its opening balance with a journal entry at the correct exchange rate.",
-      "When you are carrying over a whole set of books — a trial balance, what each customer owed you, what you owed each vendor, cheques that had not cleared — use the Opening Balances workspace instead: Accounting → Opening balances in the sidebar, shown to the organization’s owner. It holds your draft trial balance as targets, records opening receivables and payables per contact, and re-nets one opening journal entry every time you save, so everything stays editable until you choose Finalize & lock. Once the workspace exists, the New account dialog reminds you it is there and links to it. See\n Opening balances \n for the full walkthrough. Coming from QuickBooks? The migration wizard has its own Opening balances mode that loads the trial balance for you — see\n Import from QuickBooks .",
+      "When you are carrying over a whole set of books — a trial balance, what each customer owed you, what you owed each vendor, checks that had not cleared — use the Opening Balances workspace instead: Accounting → Opening balances in the sidebar, shown to the organization’s owner. It holds your draft trial balance as targets, records opening receivables and payables per contact, and re-nets one opening journal entry every time you save, so everything stays editable until you choose Finalize & lock. Once the workspace exists, the New account dialog reminds you it is there and links to it. See\n Opening balances \n for the full walkthrough. Coming from QuickBooks? The migration wizard has its own Opening balances mode that loads the trial balance for you — see\n Import from QuickBooks .",
       "Ended up with duplicates — say two “Office Supplies” expense accounts? Merge one into the other so all of its history rolls into a single account instead of leaving the chart cluttered.",
       "To merge an account:",
       "Merging is permanent. Every transaction, item default, recurring line, budget line, and sub-account on the account you retire moves to the one you keep, and the retired account is deactivated and dropped from the list. A few merges are refused: a system account cannot be merged away, an account cannot be merged into one of its own sub-accounts, a Bank or Credit Card account with reconciliation history cannot be merged away, and if both accounts have lines in the same budget the app names the budget and asks you to remove one side first. Because no amounts or dates change, a merge is allowed even in a locked period.",
@@ -53,9 +53,9 @@ export const docPages: DocPage[] =
       "If a teammate already has a journal entry, template, schedule, or account open for editing, you see who is editing instead of the form, and Owners and Admins can take over. Posting, voiding, reversing, deleting a draft, or merging is refused while someone else is editing. See\n Settings → Edit locks \n for how a lock is held and released.",
       "Open a manual entry and select Edit. The form warns that “This entry is posted. Saving overwrites it in place and changes already-reported balances.” The entry must still balance, both its original date and the date you save it with must fall after any lock date, and none of its bank lines may be ticked on a completed reconciliation (undo the reconciliation first). The Entry # field stays editable, so the entry keeps its number unless you change it there. Select Save changes; the before-and-after is written to the audit trail. To cancel an entry instead, choose Void from the Actions menu and confirm: the app posts a reversing entry dated today and marks the original Voided, so the ledger keeps both. A debit line to a Fixed Asset account also shows a Create asset record button on the entry page — see\n Fixed assets .",
       "A draft never reached your books, so it does not need a reversing entry. Open a manual draft and choose Delete draft from the Actions menu, then confirm: the entry and its lines are removed and the deletion is recorded in the audit log. Delete draft appears only on drafts; once an entry is posted, Void takes its place. An entry created by another document is managed from that document instead.",
-      "Most entries in the list were created automatically by another document — a posted invoice, bill, receipt, cheque, deposit, transfer, or bank reconciliation. Those show a blue Source badge on the entry page that links to the document, and the toolbar’s main button reads View followed by the source’s name, such as View Bill. Reverse and Void are withheld for them: the only correct way to back out a posted bill or invoice is to void or edit that bill or invoice, so the document and its ledger entry can never disagree. Memorize stays available on every entry, but Duplicate appears only when the source is a bill or a deposit — the two documents with a duplicate flow of their own.",
+      "Most entries in the list were created automatically by another document — a posted invoice, bill, receipt, check, deposit, transfer, or bank reconciliation. Those show a blue Source badge on the entry page that links to the document, and the toolbar’s main button reads View followed by the source’s name, such as View Bill. Reverse and Void are withheld for them: the only correct way to back out a posted bill or invoice is to void or edit that bill or invoice, so the document and its ledger entry can never disagree. Memorize stays available on every entry, but Duplicate appears only when the source is a bill or a deposit — the two documents with a duplicate flow of their own.",
       "There is one exception. A bank reconciliation’s service-charge or interest adjustment has no editable form of its own once the reconciliation is complete, so its journal entry offers Edit alongside View Bank reconciliation. The edit is header-only: a “Created by Bank reconciliation” notice explains that you can change the date, entry number, and memo here while the accounts and amounts belong to the reconciliation, the lines appear read-only, and Save changes re-checks the period lock and the reconciliation lock on both the old and the new date. See\n Banking \n for the reconciliation side.",
-      "Open a manual entry and choose Duplicate from the Actions menu to start a new draft pre-filled with the same lines, accounts, and amounts — handy for one-off adjustments you make every month but did not turn into a recurring template. On an entry posted by a bill or a deposit, Duplicate opens a new bill or deposit pre-filled from that document instead, so you keep the original document type rather than creating a bare journal entry. Entries posted by any other document — an invoice, receipt, cheque, or transfer, for example — do not offer Duplicate here; a cheque has its own Duplicate on the cheque’s page.",
+      "Open a manual entry and choose Duplicate from the Actions menu to start a new draft pre-filled with the same lines, accounts, and amounts — handy for one-off adjustments you make every month but did not turn into a recurring template. On an entry posted by a bill or a deposit, Duplicate opens a new bill or deposit pre-filled from that document instead, so you keep the original document type rather than creating a bare journal entry. Entries posted by any other document — an invoice, receipt, check, or transfer, for example — do not offer Duplicate here; a check has its own Duplicate on the check’s page.",
       "Reversing a posted entry is the accrual-accounting way to back something out without erasing it. It creates a mirror of the original with the debits and credits swapped, dated whenever you choose — typically the first day of the next period. The original stays posted for your audit trail, and the reversal cancels it on the later date.",
       "To reverse a journal entry:",
       "The reversal is created as a Draft so you can review it before it hits your books. The draft shows a Reverses badge linking to the original straight away; the original gains its Reversed by badge, linking back to the reversal, only once you post the reversal. Reverse is only offered on manual entries — back out a source-linked entry from its document.",
@@ -69,7 +69,7 @@ export const docPages: DocPage[] =
       "To set up a recurring schedule:",
       "A schedule never posts on its own — each due date produces a Draft journal entry for you to review and post, so nothing hits your books unseen. Open a schedule to see its Next run and Generated counters and a Generated entries table linking every entry it has produced. Select Generate now to create the next one early, or use the Actions menu to Edit, Pause, Resume, or Delete it. If an account the schedule depends on is deleted, the schedule pauses itself, shows a red Needs attention badge, and records the reason on its page rather than failing quietly.",
       "Open a journal entry you post regularly, choose Memorize from the Actions menu, and the schedule form opens pre-filled with that entry’s lines — the quickest way to put a repeating one-off onto a calendar without retyping it.",
-      "Once a period is finished — books reviewed, taxes filed — lock it so the numbers cannot shift underneath you. A lock date guards every transaction dated on or before it, across every workflow: invoices, bills, payments, cheques, transfers, and journal entries. You choose how strict it is:",
+      "Once a period is finished — books reviewed, taxes filed — lock it so the numbers cannot shift underneath you. A lock date guards every transaction dated on or before it, across every workflow: invoices, bills, payments, checks, transfers, and journal entries. You choose how strict it is:",
       "Either way, every transaction let through is recorded in the audit log with who confirmed it and the dates it touched. The API, the AI assistant, and scheduled jobs such as recurring transactions never override the lock in either mode.",
       "To lock a period (Owners and Admins):",
       "In Block mode, without an override, the app will not post anything dated on or before the lock date, and it refuses to edit a posted invoice, bill, payment, or manual journal entry when either its original date or its new date falls on or before it. Voiding is the one action checked only against a new date: it is checked against the void date, which is today, so a posted entry or document dated inside the locked period can still be voided and its reversing entry lands today. To reopen the books, choose Change lock date, leave the Lock date blank, and confirm with your password. Every change to the lock date is recorded in the audit log. Finishing the Opening Balances workspace with Finalize & lock sets the same lock date through your conversion date.",
@@ -299,7 +299,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "When you are carrying over a whole set of books — a trial balance, what each customer owed you, what you owed each vendor, cheques that had not cleared — use the Opening Balances workspace instead: Accounting → Opening balances in the sidebar, shown to the organization’s owner. It holds your draft trial balance as targets, records opening receivables and payables per contact, and re-nets one opening journal entry every time you save, so everything stays editable until you choose Finalize & lock. Once the workspace exists, the New account dialog reminds you it is there and links to it. See\n Opening balances \n for the full walkthrough. Coming from QuickBooks? The migration wizard has its own Opening balances mode that loads the trial balance for you — see\n Import from QuickBooks ."
+        "text": "When you are carrying over a whole set of books — a trial balance, what each customer owed you, what you owed each vendor, checks that had not cleared — use the Opening Balances workspace instead: Accounting → Opening balances in the sidebar, shown to the organization’s owner. It holds your draft trial balance as targets, records opening receivables and payables per contact, and re-nets one opening journal entry every time you save, so everything stays editable until you choose Finalize & lock. Once the workspace exists, the New account dialog reminds you it is there and links to it. See\n Opening balances \n for the full walkthrough. Coming from QuickBooks? The migration wizard has its own Opening balances mode that loads the trial balance for you — see\n Import from QuickBooks ."
       },
       {
         "type": "heading",
@@ -416,7 +416,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Most entries in the list were created automatically by another document — a posted invoice, bill, receipt, cheque, deposit, transfer, or bank reconciliation. Those show a blue Source badge on the entry page that links to the document, and the toolbar’s main button reads View followed by the source’s name, such as View Bill. Reverse and Void are withheld for them: the only correct way to back out a posted bill or invoice is to void or edit that bill or invoice, so the document and its ledger entry can never disagree. Memorize stays available on every entry, but Duplicate appears only when the source is a bill or a deposit — the two documents with a duplicate flow of their own."
+        "text": "Most entries in the list were created automatically by another document — a posted invoice, bill, receipt, check, deposit, transfer, or bank reconciliation. Those show a blue Source badge on the entry page that links to the document, and the toolbar’s main button reads View followed by the source’s name, such as View Bill. Reverse and Void are withheld for them: the only correct way to back out a posted bill or invoice is to void or edit that bill or invoice, so the document and its ledger entry can never disagree. Memorize stays available on every entry, but Duplicate appears only when the source is a bill or a deposit — the two documents with a duplicate flow of their own."
       },
       {
         "type": "figure",
@@ -438,7 +438,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "tip",
         "heading": "Duplicate to reuse the same entry",
-        "text": "Open a manual entry and choose Duplicate from the Actions menu to start a new draft pre-filled with the same lines, accounts, and amounts — handy for one-off adjustments you make every month but did not turn into a recurring template. On an entry posted by a bill or a deposit, Duplicate opens a new bill or deposit pre-filled from that document instead, so you keep the original document type rather than creating a bare journal entry. Entries posted by any other document — an invoice, receipt, cheque, or transfer, for example — do not offer Duplicate here; a cheque has its own Duplicate on the cheque’s page."
+        "text": "Open a manual entry and choose Duplicate from the Actions menu to start a new draft pre-filled with the same lines, accounts, and amounts — handy for one-off adjustments you make every month but did not turn into a recurring template. On an entry posted by a bill or a deposit, Duplicate opens a new bill or deposit pre-filled from that document instead, so you keep the original document type rather than creating a bare journal entry. Entries posted by any other document — an invoice, receipt, check, or transfer, for example — do not offer Duplicate here; a check has its own Duplicate on the check’s page."
       },
       {
         "type": "figure",
@@ -578,7 +578,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Once a period is finished — books reviewed, taxes filed — lock it so the numbers cannot shift underneath you. A lock date guards every transaction dated on or before it, across every workflow: invoices, bills, payments, cheques, transfers, and journal entries. You choose how strict it is:"
+        "text": "Once a period is finished — books reviewed, taxes filed — lock it so the numbers cannot shift underneath you. A lock date guards every transaction dated on or before it, across every workflow: invoices, bills, payments, checks, transfers, and journal entries. You choose how strict it is:"
       },
       {
         "type": "list",
@@ -703,11 +703,11 @@ export const docPages: DocPage[] =
     "slug": "banking",
     "title": "Banking",
     "heading": "Banking",
-    "subheading": "Watch your bank register, import and reconcile statements, transfer money, write and print cheques, and group deposits.",
+    "subheading": "Watch your bank register, import and reconcile statements, transfer money, write and print checks, and group deposits.",
     "paragraphs": [
-      "Banking is where your cash transactions live. Use it to review a running register of any bank account, import the statement your bank gives you and match it against your books, work a feed of imported transactions waiting to be categorized, set rules that categorize them for you, reconcile at month end, move money between your own accounts, write cheques outside the bill workflow, and bundle customer receipts into the single deposit that lands at the bank. The examples below use our sample business, Demo Company Inc.",
-      "The register is a chequebook-style view of one bank account: every transaction that hit it, newest first, with payments and deposits in separate columns and a running Balance after each line. Click any column heading to sort by it, and click again to reverse it; the Balance column always reflects date order, so it stays right however you sort. Long registers show 50 rows a page. Use it to confirm a payment cleared, drill into an entry, or spot a duplicate before you reconcile. Open Banking → Bank register from the sidebar and pick an account from the Account selector at the top. The Memo column shows each document’s own memo — “Deposit: August 2026 Interac Deposits” rather than a bare “Deposit” — so you can tell which row is which without opening it. The Actions menu in the top-right is your gateway to the rest of Banking — Reconcile, Import statement, and Bank rules all open from there.",
-      "The register is read-only: a green tick means the row has been cleared, and rows are ticked off during reconciliation rather than here, so there is nothing to keep in step by hand. Toggle Show cleared to hide the rows you have already accounted for. A voided cheque and the reversing entry its void posted are greyed out with a void mark instead of a box: they cancel each other out and never reach the bank, so they are not waiting to clear, and hiding cleared rows hides them too. When you are ready to work through the statement, choose Reconcile from the Actions menu.",
+      "Banking is where your cash transactions live. Use it to review a running register of any bank account, import the statement your bank gives you and match it against your books, work a feed of imported transactions waiting to be categorized, set rules that categorize them for you, reconcile at month end, move money between your own accounts, write checks outside the bill workflow, and bundle customer receipts into the single deposit that lands at the bank. The examples below use our sample business, Demo Company Inc.",
+      "The register is a checkbook-style view of one bank account: every transaction that hit it, newest first, with payments and deposits in separate columns and a running Balance after each line. Click any column heading to sort by it, and click again to reverse it; the Balance column always reflects date order, so it stays right however you sort. Long registers show 50 rows a page. Use it to confirm a payment cleared, drill into an entry, or spot a duplicate before you reconcile. Open Banking → Bank register from the sidebar and pick an account from the Account selector at the top. The Memo column shows each document’s own memo — “Deposit: August 2026 Interac Deposits” rather than a bare “Deposit” — so you can tell which row is which without opening it. The Actions menu in the top-right is your gateway to the rest of Banking — Reconcile, Import statement, and Bank rules all open from there.",
+      "The register is read-only: a green tick means the row has been cleared, and rows are ticked off during reconciliation rather than here, so there is nothing to keep in step by hand. Toggle Show cleared to hide the rows you have already accounted for. A voided check and the reversing entry its void posted are greyed out with a void mark instead of a box: they cancel each other out and never reach the bank, so they are not waiting to clear, and hiding cleared rows hides them too. When you are ready to work through the statement, choose Reconcile from the Actions menu.",
       "Instead of ticking off every row by hand, upload the statement file your bank gives you and let the app match it against your books. Matched transactions are cleared for you, brand-new ones can be added with a single category pick, and duplicates are skipped — so by the time you reach the reconciliation screen most of the work is already done. Open the Bank register, choose Import statement from the Actions menu, and pick the account at the top.",
       "To import a statement:",
       "Most banks offer a “Download to Quicken” or “Download to QuickBooks” option. That file is already structured, so it needs no column mapping and imports cleanly. A CSV or Excel export works too — the app detects the columns where it can and lets you map the rest.",
@@ -728,31 +728,31 @@ export const docPages: DocPage[] =
       "To reconcile an account:",
       "In the Begin reconciliation dialog, drop your bank statement (PDF or OFX/QFX) onto “Drop your statement to auto-fill” and the app reads the ending balance and statement date for you — both stay editable, and the file is kept to attach to the reconciliation.",
       "A reconciliation balances only when the Difference is 0.00 — that means every cleared transaction adds up to the statement balance you entered. If you cannot get there, look for a transaction you forgot to record, or one cleared by mistake.",
-      "A voided cheque was never cashed, so it is not on your statement — the reconcile list leaves out both the voided cheque and the reversing entry the void posted. They cancel each other out in the books. The one exception: if either half was already ticked or cleared before the void, both stay on the list so you can settle them. Statement import will not match a voided cheque or its reversal either, and the Cash Flow Forecast does not count them as outstanding.",
+      "A voided check was never cashed, so it is not on your statement — the reconcile list leaves out both the voided check and the reversing entry the void posted. They cancel each other out in the books. The one exception: if either half was already ticked or cleared before the void, both stay on the list so you can settle them. Statement import will not match a voided check or its reversal either, and the Cash Flow Forecast does not count them as outstanding.",
       "A bank or credit-card account in a foreign currency is reconciled in that currency, the one its statements are in. Enter the ending balance, service charge and interest as the statement shows them: every transaction is listed and added up at its foreign amount, not its home value, and statement import matches on that amount too. The service charge and interest are posted at their home value at that day’s exchange rate, like any foreign transaction, and the bank register shows the account in its own currency as well. A transaction recorded before foreign amounts were kept may have none. A line added from For Review or a statement import, or a service charge or interest from an earlier reconciliation, counts at the amount it was booked at, which was the statement’s own figure. Any other counts as 0.00 and carries a warning sign, so you can see why it doesn’t move the balance; edit and save such a customer payment or bill payment to record its foreign amount.",
-      "When you complete a reconciliation, every transaction you ticked is locked to it: the app will refuse to edit or void a cheque, deposit, receipt, bill payment, transfer, or journal entry whose bank line that reconciliation cleared, so a finished reconciliation can never drift. To change one, use Undo last reconciliation first. Transactions you did not tick stay editable — they were never part of the reconciled balance.",
+      "When you complete a reconciliation, every transaction you ticked is locked to it: the app will refuse to edit or void a check, deposit, receipt, bill payment, transfer, or journal entry whose bank line that reconciliation cleared, so a finished reconciliation can never drift. To change one, use Undo last reconciliation first. Transactions you did not tick stay editable — they were never part of the reconciled balance.",
       "You can still post a new transaction dated inside a reconciled period — for example, an adjusting entry your accountant hands you for a July 31 year end after you have reconciled through September. Because you never ticked it, it changes no completed reconciliation: it simply shows up as an uncleared item the next time you reconcile that account. The journal entry form asks you to confirm before posting into a reconciled period or a prior fiscal year.",
       "Caught a typo in the statement date or opening balance after you have already ticked off twenty transactions? Select Edit details on the reconciliation panel and change the statement date, beginning balance, ending balance, service charge, or interest in place — your cleared ticks are kept. Saving without touching the service charge or interest leaves those entries exactly as they are — no reversal, no re-post. Change an amount, date or account and the app voids the old adjustment entry and posts a new one so the books stay correct; the voided entry and its reversal never reach the bank, so they drop off the reconcile list. Only the date wrong? You can also open the adjustment’s journal entry from the bank register and edit its date, number, or memo there — the accounts and amounts stay locked to the reconciliation.",
       "Drop the bank-statement PDF (or any supporting file) into the Statement & documents box under the reconciliation panes. The file waits there and attaches itself when you select Reconcile now — the box tells you how many files will be attached when you reconcile — or select Upload now to attach it straight away. Either way it stays as a regular attachment on the reconciliation record for your audit trail.",
-      "A transfer moves money between two of your own accounts — chequing to savings, or a bank to a credit card. No income or expense is recorded; it is pure movement of cash you already have.",
+      "A transfer moves money between two of your own accounts — checking to savings, or a bank to a credit card. No income or expense is recorded; it is pure movement of cash you already have.",
       "To transfer between accounts:",
       "Posting a transfer debits the destination account and credits the source account in one entry. If the two accounts hold different currencies, the form asks for both the Amount sent and the Amount received, converts each to your home currency at the transfer date’s rates, and books any spread to Exchange Gain or Loss.",
       "Bank and credit-card accounts always appear in the From and To lists. To move money to or from another account — a line of credit, say — turn on “Include in transfers” for that account in the Chart of Accounts.",
       "A posted transfer cannot be edited. To correct one, void it and create a new transfer with the right details.",
-      "Write a cheque for a payment you made straight from a bank account without a vendor bill — a service fee, an owner draw, a refund, or a one-off purchase. Each cheque has a payee, a date, and one or more expense lines, and it can be printed onto pre-printed cheque stock. Open Banking → Cheques to see every cheque with its date, number, payee, bank, amount, and status; search by number or payee.",
-      "To write a cheque:",
-      "Posting a cheque credits the bank account it is drawn on and debits the expense (or other) accounts on its lines — with any sales tax you picked debited to the tax account — so the payment reaches your books right away.",
-      "Each Amount cell on the cheque is a quick calculator with + − × ÷. Type an expression like 1050+52.50 or 3*149.99, watch the tape pop up showing each operation, and press Enter to commit the final value. Handy when you are splitting a single cheque across several expense lines and only know the line totals. It works the same on deposit lines, transfer amounts, and every other dollar cell in the app.",
-      "Open the cheque and choose Actions → Print cheque. A PDF opens in a new tab, laid out for standard letter-size voucher cheques — the cheque on top and two stubs below, as sold for QuickBooks and other Intuit-compatible stock. The date prints in the eight-box comb in year-month-day order with a Y Y Y Y M M D D legend beneath it, the amount in words is guarded by five stars, the payee’s address block sits under the name for a window envelope, and each stub lists the lines with the account name and description.",
+      "Write a check for a payment you made straight from a bank account without a vendor bill — a service fee, an owner draw, a refund, or a one-off purchase. Each check has a payee, a date, and one or more expense lines, and it can be printed onto pre-printed check stock. Open Banking → Checks to see every check with its date, number, payee, bank, amount, and status; search by number or payee.",
+      "To write a check:",
+      "Posting a check credits the bank account it is drawn on and debits the expense (or other) accounts on its lines — with any sales tax you picked debited to the tax account — so the payment reaches your books right away.",
+      "Each Amount cell on the check is a quick calculator with + − × ÷. Type an expression like 1050+52.50 or 3*149.99, watch the tape pop up showing each operation, and press Enter to commit the final value. Handy when you are splitting a single check across several expense lines and only know the line totals. It works the same on deposit lines, transfer amounts, and every other dollar cell in the app.",
+      "Open the check and choose Actions → Print check. A PDF opens in a new tab, laid out for standard letter-size voucher checks — the check on top and two stubs below, as sold for QuickBooks and other Intuit-compatible stock. The date prints in the eight-box comb in year-month-day order with a Y Y Y Y M M D D legend beneath it, the amount in words is guarded by five stars, the payee’s address block sits under the name for a window envelope, and each stub lists the lines with the account name and description.",
       "To line the print up with your stock:",
       "By default the PDF also draws the static DATE and MEMO labels and the Y Y Y Y M M D D legend under the date comb, which is what you want on blank paper or for an archive copy. If your stock already carries them, ask the person who runs your server to switch them off. There is no setting for this in the app: it lives in the config/cheque.php file on the server, where draw_static_labels set to false leaves the labels off, and date_comb_format (Ymd, year-month-day, by default) sets the order of the eight date digits — the legend follows it. If the server caches its configuration, a change takes effect only once that cache is rebuilt.",
-      "To correct a posted cheque:",
-      "Reposting an edited cheque rebuilds the lines on the same journal entry it originally created — no new entry, no void-and-replace, and the audit trail records the before and after. If either the old or the new date falls inside a closed period, a filed sales-tax period, or a completed reconciliation, the app blocks the change until you undo that lock. To retire a cheque altogether rather than correct it, open it and choose Actions → Void, which posts a reversing entry.",
-      "If a teammate already has a cheque, deposit, transfer, or bank rule open for editing, you see who is editing instead of the form, and actions such as voiding or posting wait until they are done. Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released.",
-      "To duplicate a cheque:",
-      "The Cheques list gathers the cheques you write here alongside any printed payroll cheques, which link back to the pay run that produced them and cannot be duplicated from here. For a payment against a vendor bill, use Bill payments instead — those don’t appear here; see\n Vendors . Cheques that were still outstanding when you switched to LineLedger belong in\n Opening balances , so they can clear on your first reconciliation.",
-      "Every payee you pick is linked to the cheque, so its name is a link on the cheque list and on the cheque itself — select it to see everything paid to that name (the link only shows when you have access to that payee’s area). Other names are one-time payees that aren’t vendors, customers or employees; they live under Settings → Lists → Other names, where you can rename one, mark it inactive, or convert it into a vendor, customer or employee once it turns out to be more than a one-off. See\n Lists .",
-      "A deposit bundles several customer receipts (and any other cash inflows) into the single line that shows up on your bank statement. If you walk three cheques to the bank and they appear as one $1,250 deposit, group those three receipts together so reconciliation matches the statement line for line.",
+      "To correct a posted check:",
+      "Reposting an edited check rebuilds the lines on the same journal entry it originally created — no new entry, no void-and-replace, and the audit trail records the before and after. If either the old or the new date falls inside a closed period, a filed sales-tax period, or a completed reconciliation, the app blocks the change until you undo that lock. To retire a check altogether rather than correct it, open it and choose Actions → Void, which posts a reversing entry.",
+      "If a teammate already has a check, deposit, transfer, or bank rule open for editing, you see who is editing instead of the form, and actions such as voiding or posting wait until they are done. Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released.",
+      "To duplicate a check:",
+      "The Checks list gathers the checks you write here alongside any printed payroll checks, which link back to the pay run that produced them and cannot be duplicated from here. For a payment against a vendor bill, use Bill payments instead — those don’t appear here; see\n Vendors . Checks that were still outstanding when you switched to Juniper Tally belong in\n Opening balances , so they can clear on your first reconciliation.",
+      "Every payee you pick is linked to the check, so its name is a link on the check list and on the check itself — select it to see everything paid to that name (the link only shows when you have access to that payee’s area). Other names are one-time payees that aren’t vendors, customers or employees; they live under Settings → Lists → Other names, where you can rename one, mark it inactive, or convert it into a vendor, customer or employee once it turns out to be more than a one-off. See\n Lists .",
+      "A deposit bundles several customer receipts (and any other cash inflows) into the single line that shows up on your bank statement. If you walk three checks to the bank and they appear as one $1,250 deposit, group those three receipts together so reconciliation matches the statement line for line.",
       "To record a deposit:",
       "Select Export beside the Undeposited receipts heading to download the list as PDF, CSV, or Excel. The file follows the sort on screen and records which rows are ticked, so it doubles as the deposit slip you take to the bank; the PDF and Excel versions also note the Deposit to account and how many of the receipts are selected.",
       "When you receive a customer payment, you can send it to Undeposited Funds instead of straight to the bank. Those receipts wait here until you make a deposit, which then posts one combined line to your bank account — exactly the way the bank records it. That is what lets your books line up cleanly when you reconcile. Posting a deposit debits the bank account and credits Undeposited Funds for the receipts (and the account you chose on each other-deposit line). See\n Customers \n for recording the receipts themselves.",
@@ -760,7 +760,7 @@ export const docPages: DocPage[] =
       "To edit a posted deposit:",
       "Reposting an edited deposit rebuilds the lines on the same journal entry it originally created — no new entry, no void-and-replace. The source link from each receipt stays intact, so the receipt still shows as deposited. If either the old or new date falls inside a completed reconciliation, the app blocks the change until you undo that reconciliation.",
       "To duplicate a deposit:",
-      "Every cheque, deposit, transfer, invoice, bill, and receipt creates the journal entry behind it. When you open one of those entries directly, you will see a blue Source badge linking back to the document, a View button named for it (View Deposit, View Cheque), and no Void or Reverse. Make changes on the document itself and the journal entry follows along. The one entry that keeps an Edit button is a reconciliation’s service-charge or interest adjustment, where you can change the date, number, or memo but not the accounts or amounts.",
+      "Every check, deposit, transfer, invoice, bill, and receipt creates the journal entry behind it. When you open one of those entries directly, you will see a blue Source badge linking back to the document, a View button named for it (View Deposit, View Check), and no Void or Reverse. Make changes on the document itself and the journal entry follows along. The one entry that keeps an Edit button is a reconciliation’s service-charge or interest adjustment, where you can change the date, number, or memo but not the accounts or amounts.",
       "Past reconciliations are not a report: they live on the Reconcile screen, and each one opens to the list of lines it cleared. For the reports themselves, see\n Reports .",
       "From the Bank register, choose Actions → Import statement, then pick the bank or credit-card account from the Account selector.",
       "Select the statement file and choose Upload & analyze. CSV, Excel, OFX/QFX/QBO, and PDF are all accepted.",
@@ -771,7 +771,7 @@ export const docPages: DocPage[] =
       "Pick the Date column and the Description column.",
       "Pick the Amount column (or the Money out (debit) and Money in (credit) columns), and the optional Running balance column.",
       "Set the Date format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.",
-      "Optionally tick Remember this mapping, name it (for example “BMO Chequing CSV”), and select Apply mapping.",
+      "Optionally tick Remember this mapping, name it (for example “BMO Checking CSV”), and select Apply mapping.",
       "Matched — the line already exists in your books; importing will clear it on the reconciliation. Choose Don’t clear to leave it untouched.",
       "Unmatched — a transaction the file has but your books do not. Pick a category in the Add to… selector and the badge changes to Add — the app posts the line for you when you import — or select Skip to ignore it (the badge reads Ignored, and Undo brings it back). The summary bar counts these picked lines as “to add”. Choosing a vendor records the line as an Expense to that vendor; if the vendor has an open bill for the same amount you can choose Pay bill instead, which records a bill payment — or select Pay bills… to settle several open bills (or a reimbursement owed to an employee) with the one payment; the amounts you apply must add up to the transaction, and a bill may be paid in part. Picking a vendor with a default expense account or tax code fills them in for you; picking one without remembers what you choose as that vendor’s defaults.",
       "Suggested — the app has filled in the category (and vendor, when it knows one) from how you categorized the same payee before, from a bank rule, or from AI, and tells you which. Nothing posts until you Confirm the line. If you try to import with unconfirmed suggestions, the app asks whether to confirm them all or leave them waiting in For Review.",
@@ -790,38 +790,38 @@ export const docPages: DocPage[] =
       "Tick several lines and use the bulk bar to Categorize them all at once — optionally to one vendor — or Exclude them.",
       "From the Bank register, choose Reconcile on the Actions menu — it opens on the account you were viewing.",
       "Select Reconcile. In the Begin reconciliation dialog, enter the Statement date and Ending balance (the Beginning balance carries over from the last reconciliation), plus any Service charge or Interest earned with its date and account, and choose Continue. The service charge and interest dates follow the statement date until you change them, and the accounts you pick are remembered for that bank account next month.",
-      "Tick each transaction that appears on your statement — payments in the Cheques and Payments pane, deposits in Deposits and Other Credits. Mark all and Unmark all work per pane, and you can sort each pane by Date, Entry, or Amount — the Cheques and Payments pane also sorts by Payment method. The Difference figure shows how far off you still are.",
+      "Tick each transaction that appears on your statement — payments in the Checks and Payments pane, deposits in Deposits and Other Credits. Mark all and Unmark all work per pane, and you can sort each pane by Date, Entry, or Amount — the Checks and Payments pane also sorts by Payment method. The Difference figure shows how far off you still are.",
       "Keep ticking until the Difference reads 0.00.",
       "Select Reconcile now to complete it and lock the period in. Leave keeps the reconciliation in progress for later; Cancel discards it.",
-      "The adjustment hits the bank account (a stale-dated cheque written off, a duplicate reversed, a cut-off correction): post it on the date your accountant gives you, then tick it on your next reconciliation — usually alongside the outstanding item it offsets, so the two net to zero.",
-      "The adjustment only recodes a reconciled transaction (a cleared cheque charged to the wrong expense account): post a journal entry between the two non-cash accounts and leave the bank alone. The reconciled cheque stays exactly as the bank cleared it.",
+      "The adjustment hits the bank account (a stale-dated check written off, a duplicate reversed, a cut-off correction): post it on the date your accountant gives you, then tick it on your next reconciliation — usually alongside the outstanding item it offsets, so the two net to zero.",
+      "The adjustment only recodes a reconciled transaction (a cleared check charged to the wrong expense account): post a journal entry between the two non-cash accounts and leave the bank alone. The reconciled check stays exactly as the bank cleared it.",
       "Open Banking → Transfers, then select New transfer.",
       "Choose the From account (where the money leaves) and the To account (where it lands).",
       "Enter the Date and the Amount, plus an optional Memo.",
       "Select Post transfer to finalize it, or Save draft to keep working on it later.",
-      "Open Banking → Cheques, then select Write cheque.",
-      "Choose the Bank account it is drawn on. The Cheque # fills in with the next number for that account; type your own if you need to. Unlike other document numbers, a cheque number may repeat on the same account — handy for labels like “DD”, “EFT”, or “e-transfer” on payments that never involved paper. When the number is already used on that account (payroll cheques and voided ones count), an amber note under the field says so: fine for an electronic payment, worth a second look if this is a paper cheque.",
+      "Open Banking → Checks, then select Write check.",
+      "Choose the Bank account it is drawn on. The Check # fills in with the next number for that account; type your own if you need to. Unlike other document numbers, a check number may repeat on the same account — handy for labels like “DD”, “EFT”, or “e-transfer” on payments that never involved paper. When the number is already used on that account (payroll checks and voided ones count), an amber note under the field says so: fine for an electronic payment, worth a second look if this is a paper check.",
       "Set the Date — a click anywhere in the field opens the calendar. In Pay to the order of, start typing and pick the vendor, customer or employee. For a one-off payee choose Add … as Other name — it is created on the spot. To set up a full vendor, customer or employee record instead, choose Create … as a new …, which opens that page in a new tab; come back and pick the new name.",
-      "Check the Address. It fills in from the payee’s record and prints on the cheque, so it can be mailed in a window envelope. The block stays folded to a one-line summary of that address (or “No address”) — select Show to open the fields, and Hide to fold them away again; a field that fails a check opens it for you. Edit it for a one-off delivery — a care-of address, an estate — and the cheque keeps your version. If the change looks like a correction, saving asks whether to update the payee’s record too (Update address) or keep it on this cheque only (Just this cheque); the cheque keeps its own copy either way, so reprinting an old cheque always shows the address it was actually mailed to.",
-      "On each line, choose the Account, type a Description, and enter the Amount before tax. If the purchase was taxed, pick up to two codes in the Tax cell (an account with a default tax code fills one in for you). The app works out the tax on that amount and adds it on top: the calculated tax appears in the box beneath, where you can type over it to match the receipt, and the line’s Total is the Amount plus tax — the figure the cheque pays. Don’t enter a tax-included amount, or the tax is counted twice. If you track Classes or Locations, those columns appear here too.",
+      "Check the Address. It fills in from the payee’s record and prints on the check, so it can be mailed in a window envelope. The block stays folded to a one-line summary of that address (or “No address”) — select Show to open the fields, and Hide to fold them away again; a field that fails a check opens it for you. Edit it for a one-off delivery — a care-of address, an estate — and the check keeps your version. If the change looks like a correction, saving asks whether to update the payee’s record too (Update address) or keep it on this check only (Just this check); the check keeps its own copy either way, so reprinting an old check always shows the address it was actually mailed to.",
+      "On each line, choose the Account, type a Description, and enter the Amount before tax. If the purchase was taxed, pick up to two codes in the Tax cell (an account with a default tax code fills one in for you). The app works out the tax on that amount and adds it on top: the calculated tax appears in the box beneath, where you can type over it to match the receipt, and the line’s Total is the Amount plus tax — the figure the check pays. Don’t enter a tax-included amount, or the tax is counted twice. If you track Classes or Locations, those columns appear here too.",
       "Select Add line for more than one expense, and check the Total.",
-      "If you code a line to Accounts Receivable or Accounts Payable, a Customer or Vendor picker appears under the account — fill it in before posting. That line moves one person’s balance, and it is often not the payee: refunding a beneficiary on a client’s account, the cheque is made out to the beneficiary while the receivable belongs to the client. Whoever you pick is who the amount shows against on AR/AP Aging, their statement, and their balance in the Customers or Vendors list. When the payee already holds the right role, it is filled in for you. The Tax cell on such a line simply reads “Included in the invoice” or “Included in the bill”: the tax was recorded on the original document, so settling it is never taxed again.",
+      "If you code a line to Accounts Receivable or Accounts Payable, a Customer or Vendor picker appears under the account — fill it in before posting. That line moves one person’s balance, and it is often not the payee: refunding a beneficiary on a client’s account, the check is made out to the beneficiary while the receivable belongs to the client. Whoever you pick is who the amount shows against on AR/AP Aging, their statement, and their balance in the Customers or Vendors list. When the payee already holds the right role, it is filled in for you. The Tax cell on such a line simply reads “Included in the invoice” or “Included in the bill”: the tax was recorded on the original document, so settling it is never taxed again.",
       "Drop a receipt or other supporting file into Attachments (PDF, images, or Office docs up to 10 MB each); it attaches when you save.",
-      "Select Post cheque to finalize it, or Save draft to keep working on it later.",
-      "The bank account you pick is remembered — the next cheque, deposit, register or reconciliation you open starts on that same account.",
-      "Print one cheque on plain paper and hold it against a blank cheque from your stock. Measure how far the text sits from where it should be.",
-      "Open Settings → Organizations, select your organization, and find Cheque print alignment.",
+      "Select Post check to finalize it, or Save draft to keep working on it later.",
+      "The bank account you pick is remembered — the next check, deposit, register or reconciliation you open starts on that same account.",
+      "Print one check on plain paper and hold it against a blank check from your stock. Measure how far the text sits from where it should be.",
+      "Open Settings → Organizations, select your organization, and find Check print alignment.",
       "Enter a Horizontal offset and Vertical offset in points (1 pt = 1/72 in; a positive value moves everything right or down). Leave both blank for the default. Save, then print again to check.",
-      "Open Banking → Cheques and select the cheque you want to change.",
-      "Select Edit. The original lines load into the cheque form.",
-      "Adjust the bank account, cheque number, date, payee, address, memo, or expense lines as needed.",
-      "Select Save changes to repost the cheque.",
-      "Open the cheque and choose Actions → Duplicate, or select the Duplicate icon at the end of its row on the Cheques list.",
-      "A new Write cheque form opens with the bank account, payee, address, memo, and lines copied across. It is dated today and takes the next cheque number for that account — never the original’s, which is already spent.",
-      "Adjust what changed and select Post cheque.",
+      "Open Banking → Checks and select the check you want to change.",
+      "Select Edit. The original lines load into the check form.",
+      "Adjust the bank account, check number, date, payee, address, memo, or expense lines as needed.",
+      "Select Save changes to repost the check.",
+      "Open the check and choose Actions → Duplicate, or select the Duplicate icon at the end of its row on the Checks list.",
+      "A new Write check form opens with the bank account, payee, address, memo, and lines copied across. It is dated today and takes the next check number for that account — never the original’s, which is already spent.",
+      "Adjust what changed and select Post check.",
       "Open Banking → Deposits, then select Make deposit.",
       "Choose the bank account in Deposit to. The Deposit # and Date fill in automatically; you can type your own number, but it must be unique within the organization.",
-      "Under Undeposited receipts, tick each receipt that is part of this deposit. A new deposit starts with nothing ticked; use the checkbox in the header to select or clear them all. Every column sorts — Date, Receipt #, From, Payment type, Ref, and Amount — so you can group the day’s cheques together, and each Receipt # opens that receipt in a new tab if you need to check it.",
+      "Under Undeposited receipts, tick each receipt that is part of this deposit. A new deposit starts with nothing ticked; use the checkbox in the header to select or clear them all. Every column sorts — Date, Receipt #, From, Payment type, Ref, and Amount — so you can group the day’s checks together, and each Receipt # opens that receipt in a new tab if you need to check it.",
       "Use Add line under Other deposits for any cash that did not come from a receipt — interest, a tax refund, an owner contribution. Enter a negative amount to net out a bank or merchant fee. Class and Location columns appear here when you track them.",
       "A card refund to a customer shows in the receipts list as a negative amount and nets out of the deposit. When refunds outweigh the receipts — or a refund settles on a day with no card sales — the deposit total is negative: it posts as money out of the bank and lists with the payments when you reconcile, matching the card processor’s debit.",
       "Check the Deposit total, then select Save & post — or Save draft to post it later.",
@@ -834,13 +834,13 @@ export const docPages: DocPage[] =
       "Pick the undeposited receipts that belong on the new deposit, adjust the date, and select Save & post.",
       "General Ledger — every posting against a bank account over a date range.",
       "Cash Flow — how cash moved in and out across the period.",
-      "Cash Flow Forecast — where your cash is headed over the next quarter, counting outstanding cheques and deposits in transit.",
+      "Cash Flow Forecast — where your cash is headed over the next quarter, counting outstanding checks and deposits in transit.",
       "Cash on Hand — every bank and undeposited-funds account that makes up your cash balance."
     ],
     "blocks": [
       {
         "type": "paragraph",
-        "text": "Banking is where your cash transactions live. Use it to review a running register of any bank account, import the statement your bank gives you and match it against your books, work a feed of imported transactions waiting to be categorized, set rules that categorize them for you, reconcile at month end, move money between your own accounts, write cheques outside the bill workflow, and bundle customer receipts into the single deposit that lands at the bank. The examples below use our sample business, Demo Company Inc."
+        "text": "Banking is where your cash transactions live. Use it to review a running register of any bank account, import the statement your bank gives you and match it against your books, work a feed of imported transactions waiting to be categorized, set rules that categorize them for you, reconcile at month end, move money between your own accounts, write checks outside the bill workflow, and bundle customer receipts into the single deposit that lands at the bank. The examples below use our sample business, Demo Company Inc."
       },
       {
         "type": "heading",
@@ -848,17 +848,17 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The register is a chequebook-style view of one bank account: every transaction that hit it, newest first, with payments and deposits in separate columns and a running Balance after each line. Click any column heading to sort by it, and click again to reverse it; the Balance column always reflects date order, so it stays right however you sort. Long registers show 50 rows a page. Use it to confirm a payment cleared, drill into an entry, or spot a duplicate before you reconcile. Open Banking → Bank register from the sidebar and pick an account from the Account selector at the top. The Memo column shows each document’s own memo — “Deposit: August 2026 Interac Deposits” rather than a bare “Deposit” — so you can tell which row is which without opening it. The Actions menu in the top-right is your gateway to the rest of Banking — Reconcile, Import statement, and Bank rules all open from there."
+        "text": "The register is a checkbook-style view of one bank account: every transaction that hit it, newest first, with payments and deposits in separate columns and a running Balance after each line. Click any column heading to sort by it, and click again to reverse it; the Balance column always reflects date order, so it stays right however you sort. Long registers show 50 rows a page. Use it to confirm a payment cleared, drill into an entry, or spot a duplicate before you reconcile. Open Banking → Bank register from the sidebar and pick an account from the Account selector at the top. The Memo column shows each document’s own memo — “Deposit: August 2026 Interac Deposits” rather than a bare “Deposit” — so you can tell which row is which without opening it. The Actions menu in the top-right is your gateway to the rest of Banking — Reconcile, Import statement, and Bank rules all open from there."
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/register.png",
-        "alt": "The bank register for the Chequing account: Ledger balance and Cleared balance tiles, a Show cleared switch, and rows with a green tick for cleared lines and a void mark on a voided cheque",
+        "alt": "The bank register for the Checking account: Ledger balance and Cleared balance tiles, a Show cleared switch, and rows with a green tick for cleared lines and a void mark on a voided check",
         "caption": "The bank register. Each Entry # links to the journal entry behind it, the Memo column carries the document’s own memo, and the tiles up top show your ledger and cleared balances."
       },
       {
         "type": "paragraph",
-        "text": "The register is read-only: a green tick means the row has been cleared, and rows are ticked off during reconciliation rather than here, so there is nothing to keep in step by hand. Toggle Show cleared to hide the rows you have already accounted for. A voided cheque and the reversing entry its void posted are greyed out with a void mark instead of a box: they cancel each other out and never reach the bank, so they are not waiting to clear, and hiding cleared rows hides them too. When you are ready to work through the statement, choose Reconcile from the Actions menu."
+        "text": "The register is read-only: a green tick means the row has been cleared, and rows are ticked off during reconciliation rather than here, so there is nothing to keep in step by hand. Toggle Show cleared to hide the rows you have already accounted for. A voided check and the reversing entry its void posted are greyed out with a void mark instead of a box: they cancel each other out and never reach the bank, so they are not waiting to clear, and hiding cleared rows hides them too. When you are ready to work through the statement, choose Reconcile from the Actions menu."
       },
       {
         "type": "heading",
@@ -915,7 +915,7 @@ export const docPages: DocPage[] =
           "Pick the Date column and the Description column.",
           "Pick the Amount column (or the Money out (debit) and Money in (credit) columns), and the optional Running balance column.",
           "Set the Date format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.",
-          "Optionally tick Remember this mapping, name it (for example “BMO Chequing CSV”), and select Apply mapping."
+          "Optionally tick Remember this mapping, name it (for example “BMO Checking CSV”), and select Apply mapping."
         ]
       },
       {
@@ -1062,7 +1062,7 @@ export const docPages: DocPage[] =
         "items": [
           "From the Bank register, choose Reconcile on the Actions menu — it opens on the account you were viewing.",
           "Select Reconcile. In the Begin reconciliation dialog, enter the Statement date and Ending balance (the Beginning balance carries over from the last reconciliation), plus any Service charge or Interest earned with its date and account, and choose Continue. The service charge and interest dates follow the statement date until you change them, and the accounts you pick are remembered for that bank account next month.",
-          "Tick each transaction that appears on your statement — payments in the Cheques and Payments pane, deposits in Deposits and Other Credits. Mark all and Unmark all work per pane, and you can sort each pane by Date, Entry, or Amount — the Cheques and Payments pane also sorts by Payment method. The Difference figure shows how far off you still are.",
+          "Tick each transaction that appears on your statement — payments in the Checks and Payments pane, deposits in Deposits and Other Credits. Mark all and Unmark all work per pane, and you can sort each pane by Date, Entry, or Amount — the Checks and Payments pane also sorts by Payment method. The Difference figure shows how far off you still are.",
           "Keep ticking until the Difference reads 0.00.",
           "Select Reconcile now to complete it and lock the period in. Leave keeps the reconciliation in progress for later; Cancel discards it."
         ]
@@ -1070,7 +1070,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/reconcile.png",
-        "alt": "The Reconcile screen for the Chequing account listing past reconciliations with their statement dates, beginning and ending balances, and who completed them, with Reconcile and Undo last reconciliation buttons",
+        "alt": "The Reconcile screen for the Checking account listing past reconciliations with their statement dates, beginning and ending balances, and who completed them, with Reconcile and Undo last reconciliation buttons",
         "caption": "The Reconcile screen. Past reconciliations stay listed here — open one to see exactly which transactions were cleared, or use Undo last reconciliation to reopen the period."
       },
       {
@@ -1094,8 +1094,8 @@ export const docPages: DocPage[] =
       {
         "type": "callout",
         "kind": "note",
-        "heading": "Voided cheques are left off",
-        "text": "A voided cheque was never cashed, so it is not on your statement — the reconcile list leaves out both the voided cheque and the reversing entry the void posted. They cancel each other out in the books. The one exception: if either half was already ticked or cleared before the void, both stay on the list so you can settle them. Statement import will not match a voided cheque or its reversal either, and the Cash Flow Forecast does not count them as outstanding."
+        "heading": "Voided checks are left off",
+        "text": "A voided check was never cashed, so it is not on your statement — the reconcile list leaves out both the voided check and the reversing entry the void posted. They cancel each other out in the books. The one exception: if either half was already ticked or cleared before the void, both stay on the list so you can settle them. Statement import will not match a voided check or its reversal either, and the Cash Flow Forecast does not count them as outstanding."
       },
       {
         "type": "callout",
@@ -1107,7 +1107,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "warning",
         "heading": "Completing a reconciliation locks the transactions you ticked",
-        "text": "When you complete a reconciliation, every transaction you ticked is locked to it: the app will refuse to edit or void a cheque, deposit, receipt, bill payment, transfer, or journal entry whose bank line that reconciliation cleared, so a finished reconciliation can never drift. To change one, use Undo last reconciliation first. Transactions you did not tick stay editable — they were never part of the reconciled balance."
+        "text": "When you complete a reconciliation, every transaction you ticked is locked to it: the app will refuse to edit or void a check, deposit, receipt, bill payment, transfer, or journal entry whose bank line that reconciliation cleared, so a finished reconciliation can never drift. To change one, use Undo last reconciliation first. Transactions you did not tick stay editable — they were never part of the reconciled balance."
       },
       {
         "type": "heading",
@@ -1121,8 +1121,8 @@ export const docPages: DocPage[] =
         "type": "list",
         "ordered": false,
         "items": [
-          "The adjustment hits the bank account (a stale-dated cheque written off, a duplicate reversed, a cut-off correction): post it on the date your accountant gives you, then tick it on your next reconciliation — usually alongside the outstanding item it offsets, so the two net to zero.",
-          "The adjustment only recodes a reconciled transaction (a cleared cheque charged to the wrong expense account): post a journal entry between the two non-cash accounts and leave the bank alone. The reconciled cheque stays exactly as the bank cleared it."
+          "The adjustment hits the bank account (a stale-dated check written off, a duplicate reversed, a cut-off correction): post it on the date your accountant gives you, then tick it on your next reconciliation — usually alongside the outstanding item it offsets, so the two net to zero.",
+          "The adjustment only recodes a reconciled transaction (a cleared check charged to the wrong expense account): post a journal entry between the two non-cash accounts and leave the bank alone. The reconciled check stays exactly as the bank cleared it."
         ]
       },
       {
@@ -1155,7 +1155,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "A transfer moves money between two of your own accounts — chequing to savings, or a bank to a credit card. No income or expense is recorded; it is pure movement of cash you already have."
+        "text": "A transfer moves money between two of your own accounts — checking to savings, or a bank to a credit card. No income or expense is recorded; it is pure movement of cash you already have."
       },
       {
         "type": "paragraph",
@@ -1197,69 +1197,69 @@ export const docPages: DocPage[] =
       },
       {
         "type": "heading",
-        "text": "Cheques"
+        "text": "Checks"
       },
       {
         "type": "paragraph",
-        "text": "Write a cheque for a payment you made straight from a bank account without a vendor bill — a service fee, an owner draw, a refund, or a one-off purchase. Each cheque has a payee, a date, and one or more expense lines, and it can be printed onto pre-printed cheque stock. Open Banking → Cheques to see every cheque with its date, number, payee, bank, amount, and status; search by number or payee."
+        "text": "Write a check for a payment you made straight from a bank account without a vendor bill — a service fee, an owner draw, a refund, or a one-off purchase. Each check has a payee, a date, and one or more expense lines, and it can be printed onto pre-printed check stock. Open Banking → Checks to see every check with its date, number, payee, bank, amount, and status; search by number or payee."
       },
       {
         "type": "paragraph",
-        "text": "To write a cheque:"
+        "text": "To write a check:"
       },
       {
         "type": "list",
         "ordered": true,
         "items": [
-          "Open Banking → Cheques, then select Write cheque.",
-          "Choose the Bank account it is drawn on. The Cheque # fills in with the next number for that account; type your own if you need to. Unlike other document numbers, a cheque number may repeat on the same account — handy for labels like “DD”, “EFT”, or “e-transfer” on payments that never involved paper. When the number is already used on that account (payroll cheques and voided ones count), an amber note under the field says so: fine for an electronic payment, worth a second look if this is a paper cheque.",
+          "Open Banking → Checks, then select Write check.",
+          "Choose the Bank account it is drawn on. The Check # fills in with the next number for that account; type your own if you need to. Unlike other document numbers, a check number may repeat on the same account — handy for labels like “DD”, “EFT”, or “e-transfer” on payments that never involved paper. When the number is already used on that account (payroll checks and voided ones count), an amber note under the field says so: fine for an electronic payment, worth a second look if this is a paper check.",
           "Set the Date — a click anywhere in the field opens the calendar. In Pay to the order of, start typing and pick the vendor, customer or employee. For a one-off payee choose Add … as Other name — it is created on the spot. To set up a full vendor, customer or employee record instead, choose Create … as a new …, which opens that page in a new tab; come back and pick the new name.",
-          "Check the Address. It fills in from the payee’s record and prints on the cheque, so it can be mailed in a window envelope. The block stays folded to a one-line summary of that address (or “No address”) — select Show to open the fields, and Hide to fold them away again; a field that fails a check opens it for you. Edit it for a one-off delivery — a care-of address, an estate — and the cheque keeps your version. If the change looks like a correction, saving asks whether to update the payee’s record too (Update address) or keep it on this cheque only (Just this cheque); the cheque keeps its own copy either way, so reprinting an old cheque always shows the address it was actually mailed to.",
-          "On each line, choose the Account, type a Description, and enter the Amount before tax. If the purchase was taxed, pick up to two codes in the Tax cell (an account with a default tax code fills one in for you). The app works out the tax on that amount and adds it on top: the calculated tax appears in the box beneath, where you can type over it to match the receipt, and the line’s Total is the Amount plus tax — the figure the cheque pays. Don’t enter a tax-included amount, or the tax is counted twice. If you track Classes or Locations, those columns appear here too.",
+          "Check the Address. It fills in from the payee’s record and prints on the check, so it can be mailed in a window envelope. The block stays folded to a one-line summary of that address (or “No address”) — select Show to open the fields, and Hide to fold them away again; a field that fails a check opens it for you. Edit it for a one-off delivery — a care-of address, an estate — and the check keeps your version. If the change looks like a correction, saving asks whether to update the payee’s record too (Update address) or keep it on this check only (Just this check); the check keeps its own copy either way, so reprinting an old check always shows the address it was actually mailed to.",
+          "On each line, choose the Account, type a Description, and enter the Amount before tax. If the purchase was taxed, pick up to two codes in the Tax cell (an account with a default tax code fills one in for you). The app works out the tax on that amount and adds it on top: the calculated tax appears in the box beneath, where you can type over it to match the receipt, and the line’s Total is the Amount plus tax — the figure the check pays. Don’t enter a tax-included amount, or the tax is counted twice. If you track Classes or Locations, those columns appear here too.",
           "Select Add line for more than one expense, and check the Total.",
-          "If you code a line to Accounts Receivable or Accounts Payable, a Customer or Vendor picker appears under the account — fill it in before posting. That line moves one person’s balance, and it is often not the payee: refunding a beneficiary on a client’s account, the cheque is made out to the beneficiary while the receivable belongs to the client. Whoever you pick is who the amount shows against on AR/AP Aging, their statement, and their balance in the Customers or Vendors list. When the payee already holds the right role, it is filled in for you. The Tax cell on such a line simply reads “Included in the invoice” or “Included in the bill”: the tax was recorded on the original document, so settling it is never taxed again.",
+          "If you code a line to Accounts Receivable or Accounts Payable, a Customer or Vendor picker appears under the account — fill it in before posting. That line moves one person’s balance, and it is often not the payee: refunding a beneficiary on a client’s account, the check is made out to the beneficiary while the receivable belongs to the client. Whoever you pick is who the amount shows against on AR/AP Aging, their statement, and their balance in the Customers or Vendors list. When the payee already holds the right role, it is filled in for you. The Tax cell on such a line simply reads “Included in the invoice” or “Included in the bill”: the tax was recorded on the original document, so settling it is never taxed again.",
           "Drop a receipt or other supporting file into Attachments (PDF, images, or Office docs up to 10 MB each); it attaches when you save.",
-          "Select Post cheque to finalize it, or Save draft to keep working on it later.",
-          "The bank account you pick is remembered — the next cheque, deposit, register or reconciliation you open starts on that same account."
+          "Select Post check to finalize it, or Save draft to keep working on it later.",
+          "The bank account you pick is remembered — the next check, deposit, register or reconciliation you open starts on that same account."
         ]
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/cheque-create.png",
-        "alt": "The Write cheque form with Bank account, Cheque #, Date, the Pay to the order of payee picker, the payee’s address folded to a one-line summary with a Show button, a Memo, and expense lines with Account, Description, Amount, and Tax cells",
-        "caption": "The Write cheque form. The address under the payee prints on the cheque; it is folded to one line until you select Show. Add as many expense lines as the cheque needs — the Total at the bottom is what gets paid."
+        "alt": "The Write check form with Bank account, Check #, Date, the Pay to the order of payee picker, the payee’s address folded to a one-line summary with a Show button, a Memo, and expense lines with Account, Description, Amount, and Tax cells",
+        "caption": "The Write check form. The address under the payee prints on the check; it is folded to one line until you select Show. Add as many expense lines as the check needs — the Total at the bottom is what gets paid."
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/cheque-ar-line.png",
-        "alt": "A cheque line coded to Accounts Receivable, showing the Customer picker under the account and “Included in the invoice” in the Tax cell",
+        "alt": "A check line coded to Accounts Receivable, showing the Customer picker under the account and “Included in the invoice” in the Tax cell",
         "caption": "A line coded to Accounts Receivable. The Customer picker names whose balance the line settles, and the Tax cell explains why there is no tax to add."
       },
       {
         "type": "callout",
         "kind": "note",
         "heading": "Note",
-        "text": "Posting a cheque credits the bank account it is drawn on and debits the expense (or other) accounts on its lines — with any sales tax you picked debited to the tax account — so the payment reaches your books right away."
+        "text": "Posting a check credits the bank account it is drawn on and debits the expense (or other) accounts on its lines — with any sales tax you picked debited to the tax account — so the payment reaches your books right away."
       },
       {
         "type": "callout",
         "kind": "tip",
         "heading": "Do the math right in the amount field",
-        "text": "Each Amount cell on the cheque is a quick calculator with + − × ÷. Type an expression like 1050+52.50 or 3*149.99, watch the tape pop up showing each operation, and press Enter to commit the final value. Handy when you are splitting a single cheque across several expense lines and only know the line totals. It works the same on deposit lines, transfer amounts, and every other dollar cell in the app."
+        "text": "Each Amount cell on the check is a quick calculator with + − × ÷. Type an expression like 1050+52.50 or 3*149.99, watch the tape pop up showing each operation, and press Enter to commit the final value. Handy when you are splitting a single check across several expense lines and only know the line totals. It works the same on deposit lines, transfer amounts, and every other dollar cell in the app."
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/cheque-calculator.png",
-        "alt": "A cheque line Amount cell showing the in-place calculator tape for an expression with multiplication and addition, each operation listed",
-        "caption": "The amount-field calculator on a cheque line. Type math with + − × ÷, review the tape, press Enter to commit."
+        "alt": "A check line Amount cell showing the in-place calculator tape for an expression with multiplication and addition, each operation listed",
+        "caption": "The amount-field calculator on a check line. Type math with + − × ÷, review the tape, press Enter to commit."
       },
       {
         "type": "heading",
-        "text": "Print onto pre-printed cheque stock"
+        "text": "Print onto pre-printed check stock"
       },
       {
         "type": "paragraph",
-        "text": "Open the cheque and choose Actions → Print cheque. A PDF opens in a new tab, laid out for standard letter-size voucher cheques — the cheque on top and two stubs below, as sold for QuickBooks and other Intuit-compatible stock. The date prints in the eight-box comb in year-month-day order with a Y Y Y Y M M D D legend beneath it, the amount in words is guarded by five stars, the payee’s address block sits under the name for a window envelope, and each stub lists the lines with the account name and description."
+        "text": "Open the check and choose Actions → Print check. A PDF opens in a new tab, laid out for standard letter-size voucher checks — the check on top and two stubs below, as sold for QuickBooks and other Intuit-compatible stock. The date prints in the eight-box comb in year-month-day order with a Y Y Y Y M M D D legend beneath it, the amount in words is guarded by five stars, the payee’s address block sits under the name for a window envelope, and each stub lists the lines with the account name and description."
       },
       {
         "type": "paragraph",
@@ -1269,8 +1269,8 @@ export const docPages: DocPage[] =
         "type": "list",
         "ordered": true,
         "items": [
-          "Print one cheque on plain paper and hold it against a blank cheque from your stock. Measure how far the text sits from where it should be.",
-          "Open Settings → Organizations, select your organization, and find Cheque print alignment.",
+          "Print one check on plain paper and hold it against a blank check from your stock. Measure how far the text sits from where it should be.",
+          "Open Settings → Organizations, select your organization, and find Check print alignment.",
           "Enter a Horizontal offset and Vertical offset in points (1 pt = 1/72 in; a positive value moves everything right or down). Leave both blank for the default. Save, then print again to check."
         ]
       },
@@ -1282,60 +1282,60 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "To correct a posted cheque:"
+        "text": "To correct a posted check:"
       },
       {
         "type": "list",
         "ordered": true,
         "items": [
-          "Open Banking → Cheques and select the cheque you want to change.",
-          "Select Edit. The original lines load into the cheque form.",
-          "Adjust the bank account, cheque number, date, payee, address, memo, or expense lines as needed.",
-          "Select Save changes to repost the cheque."
+          "Open Banking → Checks and select the check you want to change.",
+          "Select Edit. The original lines load into the check form.",
+          "Adjust the bank account, check number, date, payee, address, memo, or expense lines as needed.",
+          "Select Save changes to repost the check."
         ]
       },
       {
         "type": "callout",
         "kind": "note",
         "heading": "What a repost does to your books",
-        "text": "Reposting an edited cheque rebuilds the lines on the same journal entry it originally created — no new entry, no void-and-replace, and the audit trail records the before and after. If either the old or the new date falls inside a closed period, a filed sales-tax period, or a completed reconciliation, the app blocks the change until you undo that lock. To retire a cheque altogether rather than correct it, open it and choose Actions → Void, which posts a reversing entry."
+        "text": "Reposting an edited check rebuilds the lines on the same journal entry it originally created — no new entry, no void-and-replace, and the audit trail records the before and after. If either the old or the new date falls inside a closed period, a filed sales-tax period, or a completed reconciliation, the app blocks the change until you undo that lock. To retire a check altogether rather than correct it, open it and choose Actions → Void, which posts a reversing entry."
       },
       {
         "type": "callout",
         "kind": "note",
         "heading": "One person edits a record at a time",
-        "text": "If a teammate already has a cheque, deposit, transfer, or bank rule open for editing, you see who is editing instead of the form, and actions such as voiding or posting wait until they are done. Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released."
+        "text": "If a teammate already has a check, deposit, transfer, or bank rule open for editing, you see who is editing instead of the form, and actions such as voiding or posting wait until they are done. Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released."
       },
       {
         "type": "paragraph",
-        "text": "To duplicate a cheque:"
+        "text": "To duplicate a check:"
       },
       {
         "type": "list",
         "ordered": true,
         "items": [
-          "Open the cheque and choose Actions → Duplicate, or select the Duplicate icon at the end of its row on the Cheques list.",
-          "A new Write cheque form opens with the bank account, payee, address, memo, and lines copied across. It is dated today and takes the next cheque number for that account — never the original’s, which is already spent.",
-          "Adjust what changed and select Post cheque."
+          "Open the check and choose Actions → Duplicate, or select the Duplicate icon at the end of its row on the Checks list.",
+          "A new Write check form opens with the bank account, payee, address, memo, and lines copied across. It is dated today and takes the next check number for that account — never the original’s, which is already spent.",
+          "Adjust what changed and select Post check."
         ]
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/cheque-duplicate.png",
-        "alt": "A posted cheque with its Actions menu open showing Print cheque, Duplicate, and Void",
-        "caption": "The Actions menu on a cheque. Duplicate opens a fresh draft with everything but the date and number copied — the usual way to re-issue a voided cheque."
+        "alt": "A posted check with its Actions menu open showing Print check, Duplicate, and Void",
+        "caption": "The Actions menu on a check. Duplicate opens a fresh draft with everything but the date and number copied — the usual way to re-issue a voided check."
       },
       {
         "type": "callout",
         "kind": "note",
-        "heading": "What shows in the cheque list",
-        "text": "The Cheques list gathers the cheques you write here alongside any printed payroll cheques, which link back to the pay run that produced them and cannot be duplicated from here. For a payment against a vendor bill, use Bill payments instead — those don’t appear here; see\n Vendors . Cheques that were still outstanding when you switched to LineLedger belong in\n Opening balances , so they can clear on your first reconciliation."
+        "heading": "What shows in the check list",
+        "text": "The Checks list gathers the checks you write here alongside any printed payroll checks, which link back to the pay run that produced them and cannot be duplicated from here. For a payment against a vendor bill, use Bill payments instead — those don’t appear here; see\n Vendors . Checks that were still outstanding when you switched to Juniper Tally belong in\n Opening balances , so they can clear on your first reconciliation."
       },
       {
         "type": "callout",
         "kind": "tip",
         "heading": "Payees and other names",
-        "text": "Every payee you pick is linked to the cheque, so its name is a link on the cheque list and on the cheque itself — select it to see everything paid to that name (the link only shows when you have access to that payee’s area). Other names are one-time payees that aren’t vendors, customers or employees; they live under Settings → Lists → Other names, where you can rename one, mark it inactive, or convert it into a vendor, customer or employee once it turns out to be more than a one-off. See\n Lists ."
+        "text": "Every payee you pick is linked to the check, so its name is a link on the check list and on the check itself — select it to see everything paid to that name (the link only shows when you have access to that payee’s area). Other names are one-time payees that aren’t vendors, customers or employees; they live under Settings → Lists → Other names, where you can rename one, mark it inactive, or convert it into a vendor, customer or employee once it turns out to be more than a one-off. See\n Lists ."
       },
       {
         "type": "heading",
@@ -1343,7 +1343,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "A deposit bundles several customer receipts (and any other cash inflows) into the single line that shows up on your bank statement. If you walk three cheques to the bank and they appear as one $1,250 deposit, group those three receipts together so reconciliation matches the statement line for line."
+        "text": "A deposit bundles several customer receipts (and any other cash inflows) into the single line that shows up on your bank statement. If you walk three checks to the bank and they appear as one $1,250 deposit, group those three receipts together so reconciliation matches the statement line for line."
       },
       {
         "type": "paragraph",
@@ -1355,7 +1355,7 @@ export const docPages: DocPage[] =
         "items": [
           "Open Banking → Deposits, then select Make deposit.",
           "Choose the bank account in Deposit to. The Deposit # and Date fill in automatically; you can type your own number, but it must be unique within the organization.",
-          "Under Undeposited receipts, tick each receipt that is part of this deposit. A new deposit starts with nothing ticked; use the checkbox in the header to select or clear them all. Every column sorts — Date, Receipt #, From, Payment type, Ref, and Amount — so you can group the day’s cheques together, and each Receipt # opens that receipt in a new tab if you need to check it.",
+          "Under Undeposited receipts, tick each receipt that is part of this deposit. A new deposit starts with nothing ticked; use the checkbox in the header to select or clear them all. Every column sorts — Date, Receipt #, From, Payment type, Ref, and Amount — so you can group the day’s checks together, and each Receipt # opens that receipt in a new tab if you need to check it.",
           "Use Add line under Other deposits for any cash that did not come from a receipt — interest, a tax refund, an owner contribution. Enter a negative amount to net out a bank or merchant fee. Class and Location columns appear here when you track them.",
           "A card refund to a customer shows in the receipts list as a negative amount and nets out of the deposit. When refunds outweigh the receipts — or a refund settles on a day with no card sales — the deposit total is negative: it posts as money out of the bank and lists with the payments when you reconcile, matching the card processor’s debit.",
           "Check the Deposit total, then select Save & post — or Save draft to post it later."
@@ -1436,7 +1436,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "Source-linked journal entries are read-only",
-        "text": "Every cheque, deposit, transfer, invoice, bill, and receipt creates the journal entry behind it. When you open one of those entries directly, you will see a blue Source badge linking back to the document, a View button named for it (View Deposit, View Cheque), and no Void or Reverse. Make changes on the document itself and the journal entry follows along. The one entry that keeps an Edit button is a reconciliation’s service-charge or interest adjustment, where you can change the date, number, or memo but not the accounts or amounts."
+        "text": "Every check, deposit, transfer, invoice, bill, and receipt creates the journal entry behind it. When you open one of those entries directly, you will see a blue Source badge linking back to the document, a View button named for it (View Deposit, View Check), and no Void or Reverse. Make changes on the document itself and the journal entry follows along. The one entry that keeps an Edit button is a reconciliation’s service-charge or interest adjustment, where you can change the date, number, or memo but not the accounts or amounts."
       },
       {
         "type": "heading",
@@ -1448,7 +1448,7 @@ export const docPages: DocPage[] =
         "items": [
           "General Ledger — every posting against a bank account over a date range.",
           "Cash Flow — how cash moved in and out across the period.",
-          "Cash Flow Forecast — where your cash is headed over the next quarter, counting outstanding cheques and deposits in transit.",
+          "Cash Flow Forecast — where your cash is headed over the next quarter, counting outstanding checks and deposits in transit.",
           "Cash on Hand — every bank and undeposited-funds account that makes up your cash balance."
         ]
       },
@@ -1762,7 +1762,7 @@ export const docPages: DocPage[] =
       "Only the organization’s owner can connect Stripe. Open Settings → Organizations, select Edit organization (the pencil) on your organization, and scroll to the Online payments section — “Connect Stripe so customers can pay invoices by card in the payment portal.” While nothing is linked it reads “Not connected.” The wider settings page is described under\n Online payments (Stripe) on the Settings page.",
       "To connect Stripe:",
       "Connecting also sets up everything the receipts need — a “Stripe Clearing” current-asset account, a “Merchant Processing Fees” expense account, and a “Card (Stripe)” payment method — so card receipts post cleanly with no extra setup. Select Disconnect in the same place to turn online payments back off. It takes effect at once, with no confirmation step: the page reloads with the section reading “Not connected.” again, and receipts already posted are untouched.",
-      "Two different things can happen, and only one of them tells you. If you select Disconnect, or you remove LineLedger from your Stripe account on Stripe’s side, the link is simply cleared: the Online payments section goes back to “Not connected.”, the invoice page hides its Pay now button, and a customer who selects Pay now on the dashboard sees “Online payments unavailable — This business isn’t accepting online card payments right now.” No email is sent, so reconnecting is up to you. If instead the link breaks while the app still believes it is connected, the app finds out the moment a customer tries to pay: the section switches to “Stripe connection needs attention — Card payments are paused until you reconnect your Stripe account.” with a Reconnect Stripe button, and the owner receives one email, “Action needed: reconnect Stripe to keep accepting card payments”. Either way, invoices and statements stay fully readable — only card payment pauses until you reconnect.",
+      "Two different things can happen, and only one of them tells you. If you select Disconnect, or you remove Juniper Tally from your Stripe account on Stripe’s side, the link is simply cleared: the Online payments section goes back to “Not connected.”, the invoice page hides its Pay now button, and a customer who selects Pay now on the dashboard sees “Online payments unavailable — This business isn’t accepting online card payments right now.” No email is sent, so reconnecting is up to you. If instead the link breaks while the app still believes it is connected, the app finds out the moment a customer tries to pay: the section switches to “Stripe connection needs attention — Card payments are paused until you reconnect your Stripe account.” with a Reconnect Stripe button, and the owner receives one email, “Action needed: reconnect Stripe to keep accepting card payments”. Either way, invoices and statements stay fully readable — only card payment pauses until you reconnect.",
       "See every open invoice with its balance, and open any of their invoice PDFs.",
       "View their account statement over a date range and download it as a PDF.",
       "Open an invoice’s own page — line items, totals, payment schedule, and payment instructions — from the link in the email you sent them.",
@@ -1902,7 +1902,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "warning",
         "heading": "When the Stripe link stops working",
-        "text": "Two different things can happen, and only one of them tells you. If you select Disconnect, or you remove LineLedger from your Stripe account on Stripe’s side, the link is simply cleared: the Online payments section goes back to “Not connected.”, the invoice page hides its Pay now button, and a customer who selects Pay now on the dashboard sees “Online payments unavailable — This business isn’t accepting online card payments right now.” No email is sent, so reconnecting is up to you. If instead the link breaks while the app still believes it is connected, the app finds out the moment a customer tries to pay: the section switches to “Stripe connection needs attention — Card payments are paused until you reconnect your Stripe account.” with a Reconnect Stripe button, and the owner receives one email, “Action needed: reconnect Stripe to keep accepting card payments”. Either way, invoices and statements stay fully readable — only card payment pauses until you reconnect."
+        "text": "Two different things can happen, and only one of them tells you. If you select Disconnect, or you remove Juniper Tally from your Stripe account on Stripe’s side, the link is simply cleared: the Online payments section goes back to “Not connected.”, the invoice page hides its Pay now button, and a customer who selects Pay now on the dashboard sees “Online payments unavailable — This business isn’t accepting online card payments right now.” No email is sent, so reconnecting is up to you. If instead the link breaks while the app still believes it is connected, the app finds out the moment a customer tries to pay: the section switches to “Stripe connection needs attention — Card payments are paused until you reconnect your Stripe account.” with a Reconnect Stripe button, and the owner receives one email, “Action needed: reconnect Stripe to keep accepting card payments”. Either way, invoices and statements stay fully readable — only card payment pauses until you reconnect."
       },
       {
         "type": "heading",
@@ -1929,16 +1929,16 @@ export const docPages: DocPage[] =
       "Open Customers from the sidebar — it sits in the Sales group (called Revenues for a non-profit organization). Each row shows the customer’s Open balance: their balance in Accounts Receivable, the same figure AR Aging and their statement show. It nets their invoices against payments, credit memos, and any journal entries posted to Accounts Receivable, so it can be negative when they have credit on account — in the demo data, Acme Studios shows -120.00 after a goodwill credit memo. The name opens their statement report, the balance figure opens their customer statement (see Send a customer a statement below), and the row’s menu offers Edit, Statement…, Merge…, and Deactivate. Search by name or email, and switch on Show inactive to include customers you no longer do business with.",
       "Before you can invoice someone, they need a customer record. You only have to set this up once — every future invoice, statement, and payment reuses it. The form is split into six tabs: Profile, Address, Payment & billing, Tax info, Notes, and Attachments. Only the display name is required, so fill in the rest as you go.",
       "To add a customer:",
-      "Set a credit limit and the invoice form will warn you when a new invoice would push the customer over it. It is only a heads-up — you can still bill past the limit. When you stop doing business with a customer, mark them inactive instead of deleting: they disappear from selectors but their history stays intact. In a hurry? The Customer box on a new invoice lets you type a name to add a customer on the spot, and the payee picker on a cheque or expense offers “Create … as a new customer”, which opens this form with the name already filled in.",
+      "Set a credit limit and the invoice form will warn you when a new invoice would push the customer over it. It is only a heads-up — you can still bill past the limit. When you stop doing business with a customer, mark them inactive instead of deleting: they disappear from selectors but their history stays intact. In a hurry? The Customer box on a new invoice lets you type a name to add a customer on the spot, and the payee picker on a check or expense offers “Create … as a new customer”, which opens this form with the name already filled in.",
       "If a teammate already has a customer open for editing, you see who is editing instead of the form, and Owners and Admins can take over. The same applies to every invoice, credit memo, and receipt described on this page, and to actions such as voiding, merging, or deactivating while someone is editing. See\n Settings → Edit locks \n for how a lock is held and released.",
-      "If a customer owed you money before you started using LineLedger, enter it in the Opening balance box on the Payment & billing tab while you create them: the Amount owed and the As of date. Saving posts an opening invoice — it debits Accounts Receivable and credits Opening Balance Equity — so the amount shows on their statement and on AR Aging from day one. The box is only offered on a new customer. Once the Opening Balances workspace has been opened at least once, owners also see a tip in the box that links to it — the workspace edits these per customer and keeps them tied to your draft trial balance. See\n Opening balances .",
+      "If a customer owed you money before you started using Juniper Tally, enter it in the Opening balance box on the Payment & billing tab while you create them: the Amount owed and the As of date. Saving posts an opening invoice — it debits Accounts Receivable and credits Opening Balance Equity — so the amount shows on their statement and on AR Aging from day one. The box is only offered on a new customer. Once the Opening Balances workspace has been opened at least once, owners also see a tip in the box that links to it — the workspace edits these per customer and keeps them tied to your draft trial balance. See\n Opening balances .",
       "If the same customer was entered twice — say “Acme Studios” and “Acme Studios Inc.” — merge them rather than deleting one. All invoices, payments, and other history move to the customer you keep, and the duplicate is deactivated and removed from the list.",
       "To merge two customers:",
       "Merging cannot be undone. Check the summary before you confirm, and note that a merge is refused while either customer is open for editing by someone else.",
       "Looking for Class or Location on an invoice line? Those columns are off by default. Turn Classes and Locations on under Settings → Organizations once, and a Class and Location selector appears on every transaction line you create afterward — invoices, credit memos, bills, journal entries — so you can slice your reports by department, project, or storefront. On the invoice form they also become toggles in the Fields menu described below.",
       "An invoice is a bill you send a customer for products or services. Creating one records the sale, adds the amount to what the customer owes you, and — once posted — flows straight into your financial reports.",
       "To create an invoice:",
-      "Every amount field on the invoice form doubles as a quick calculator with + − × ÷. Start typing math — for example 100*1.13 or 250/4 — and a tape pops up showing each operation. Press Enter (or click away) to commit the final value into the field. It works the same on credit memos, receipts, bills, cheques, and every other dollar cell in the app.",
+      "Every amount field on the invoice form doubles as a quick calculator with + − × ÷. Start typing math — for example 100*1.13 or 250/4 — and a tape pops up showing each operation. Press Enter (or click away) to commit the final value into the field. It works the same on credit memos, receipts, bills, checks, and every other dollar cell in the app.",
       "A draft stays out of your books, and you can open it and change it as often as you like. There is no Delete option for a draft invoice in the app, so a draft you no longer need stays on the Invoices list with its Draft badge. Posting locks the amounts into your books and assigns the invoice its place on your reports and the customer’s statement.",
       "Posting an invoice debits Accounts Receivable for the total and credits your revenue accounts, with any sales tax broken out to its own account. If a line uses an inventory-tracked item, posting also reduces that item’s quantity on hand and books its cost to cost-of-goods-sold — so your profit is recorded the moment you sell.",
       "To send or print an invoice:",
@@ -1956,22 +1956,22 @@ export const docPages: DocPage[] =
       "A credit memo reduces what a customer owes you — use one for a return, a billing correction, or a goodwill adjustment. It is the mirror image of an invoice.",
       "To create a credit memo:",
       "A credit memo lowers the customer’s balance: it credits Accounts Receivable and debits the revenue (or other) account on each line. The credit then sits on the customer’s account as a whole: it lowers their Open balance and shows on their statement, but it is not applied to any one invoice, and nothing applies it to their next payment for you. When you record a payment from them while they have open invoices, the Receive payment form shows the available credit and their net balance, for reference only.",
-      "When the customer would rather have their money back than a credit on account, open the posted credit memo and select Refund to client. Choose By cheque to create a draft refund cheque you review and post — it debits Accounts Receivable and credits your bank — or By credit card to record the refund straight away. The card option books a negative customer receipt against Undeposited Funds, so you deposit it with your other card takings on a bank deposit. Either way the credit memo tracks how much has been refunded and shows a Partly refunded or Refunded badge, and you can drop a refund back off by voiding it. While a refund stands, the credit memo can’t be voided or edited below the amount refunded, so void the refund first.",
+      "When the customer would rather have their money back than a credit on account, open the posted credit memo and select Refund to client. Choose By check to create a draft refund check you review and post — it debits Accounts Receivable and credits your bank — or By credit card to record the refund straight away. The card option books a negative customer receipt against Undeposited Funds, so you deposit it with your other card takings on a bank deposit. Either way the credit memo tracks how much has been refunded and shows a Partly refunded or Refunded badge, and you can drop a refund back off by voiding it. While a refund stands, the credit memo can’t be voided or edited below the amount refunded, so void the refund first.",
       "When a customer pays, record a receipt to clear the invoice from their balance and move the money into your bank.",
       "To record a payment:",
       "Recording a receipt debits the bank or undeposited-funds account and credits Accounts Receivable, clearing the invoices it is applied to. Card payments your customers make through the Customer portal arrive here automatically.",
       "If the customer has credit on account — a credit memo or an earlier overpayment — a green panel on the form shows the available credit and what they actually owe once it is taken off. Any part of a receipt you do not apply to an invoice is kept as customer credit, and the form says so before you post. Once you have typed into an Apply cell, or when you reopen a saved receipt, changing the Amount no longer moves money between invoices, so a payment cannot be silently pulled off the invoice it was meant for.",
-      "Sometimes a customer pays the same invoice twice — by card, then again by cheque — and you hand one payment back. No goods or services are being credited, so this needs no credit memo: the second payment is an overpayment, kept as credit on their account, and you refund that credit.",
+      "Sometimes a customer pays the same invoice twice — by card, then again by check — and you hand one payment back. No goods or services are being credited, so this needs no credit memo: the second payment is an overpayment, kept as credit on their account, and you refund that credit.",
       "To refund an overpayment:",
-      "A card refund books a negative receipt to Undeposited Funds: it debits Accounts Receivable and credits Undeposited Funds. Put it on a bank deposit with your other card takings and it nets out of the batch; when refunds outweigh the receipts, the deposit total is negative and the deposit takes the money out of the bank, as the card processor does on your statement. A cheque refund is a draft cheque that debits Accounts Receivable and credits your bank — review, print and post it. The invoice itself doesn’t change: it stays paid by its original payment, and the refund is listed under the payment whose credit it used. You can also refund from the payment’s own page, which shows its unapplied credit.",
-      "While a refund stands, its payment can’t be voided or moved to another customer, and the refunded credit can’t be applied to an invoice — remove the refund first. Remove a refund from the invoice or the payment: a card refund is voided, a draft refund cheque deleted. A card refund already on a deposit has to come off the deposit first. Refunds of foreign-currency payments aren’t supported yet, and a refund of a payment taken through Stripe is only recorded here — issue it in your Stripe dashboard too.",
-      "A statement is the customer’s view of their account with Demo Company Inc. — the classic “here is what you owe” letter. LineLedger builds it straight from the ledger, so it always ties to AR Aging. The Customer statement page previews it on screen like any report; what you see there is exactly what the PDF and the email carry.",
+      "A card refund books a negative receipt to Undeposited Funds: it debits Accounts Receivable and credits Undeposited Funds. Put it on a bank deposit with your other card takings and it nets out of the batch; when refunds outweigh the receipts, the deposit total is negative and the deposit takes the money out of the bank, as the card processor does on your statement. A check refund is a draft check that debits Accounts Receivable and credits your bank — review, print and post it. The invoice itself doesn’t change: it stays paid by its original payment, and the refund is listed under the payment whose credit it used. You can also refund from the payment’s own page, which shows its unapplied credit.",
+      "While a refund stands, its payment can’t be voided or moved to another customer, and the refunded credit can’t be applied to an invoice — remove the refund first. Remove a refund from the invoice or the payment: a card refund is voided, a draft refund check deleted. A card refund already on a deposit has to come off the deposit first. Refunds of foreign-currency payments aren’t supported yet, and a refund of a payment taken through Stripe is only recorded here — issue it in your Stripe dashboard too.",
+      "A statement is the customer’s view of their account with Demo Company Inc. — the classic “here is what you owe” letter. Juniper Tally builds it straight from the ledger, so it always ties to AR Aging. The Customer statement page previews it on screen like any report; what you see there is exactly what the PDF and the email carry.",
       "To preview, download, or email a statement:",
       "Column choices apply to the statement in front of you. When the selection differs from the company default, a Save as default columns button appears — select it and every statement of that type starts with those columns, including the PDF and the emailed copy. Saving the default takes the same access as Settings → Invoices. The sales rep is never offered: it is internal, and stays off everything the customer receives.",
       "The emailed statement carries the PDF and a one-click link to the live statement in the\n Customer portal . Replies go to the address set under Settings → Invoices — the email form shows it. Sending a statement by hand works even for a customer whose automated invoice emails are turned off, and does not change that setting.",
       "An Open invoices statement’s rows always add up to the customer’s balance in Accounts Receivable. Invoices from before the Start date are carried in the Balance forward row, and if the ledger balance differs from the open invoices — because of a credit memo, an unapplied payment, or a journal entry posted to Accounts Receivable — one extra row, Credits on account or Other balance, absorbs the difference, so the total due equals the aging total.",
-      "LineLedger can chase overdue invoices for you. A built-in four-step ladder emails the customer a friendly nudge three days before the due date, then follow-ups one, seven, and fourteen days after it — each one a little firmer. Once a customer is opted in, reminders run on their own every morning, so collections keep moving without anyone remembering to send them.",
-      "Automated reminders are off for every customer until you turn them on. Open the customer, go to the Payment & billing tab, and switch on Send payment reminders under Email preferences. The neighbouring switch, Email invoices to this customer, is separate — it covers invoices generated by a recurring schedule. LineLedger never emails a customer unless one of these is on; sending an invoice or a statement by hand always works regardless.",
+      "Juniper Tally can chase overdue invoices for you. A built-in four-step ladder emails the customer a friendly nudge three days before the due date, then follow-ups one, seven, and fourteen days after it — each one a little firmer. Once a customer is opted in, reminders run on their own every morning, so collections keep moving without anyone remembering to send them.",
+      "Automated reminders are off for every customer until you turn them on. Open the customer, go to the Payment & billing tab, and switch on Send payment reminders under Email preferences. The neighbouring switch, Email invoices to this customer, is separate — it covers invoices generated by a recurring schedule. Juniper Tally never emails a customer unless one of these is on; sending an invoice or a statement by hand always works regardless.",
       "After that, a reminder only goes out when it makes sense: the invoice is still open with a balance owing, reminders are switched on for that invoice, and the customer has an email address on file. Every reminder quotes the live balance owing, so a partial payment is always reflected.",
       "To work today’s reminders by hand:",
       "Skip turns reminders off for that one invoice for good: it gets no more reminders and drops off this worklist, even with Show reminders-off customers on, so Send now is no longer available for it — and there is no switch to turn them back on. Turn off reminders turns the automated ones off for that customer across every invoice. It writes the same switch as the customer form, so while someone else has that customer open for editing it is refused with an error message. After Turn off reminders, the customer’s invoices still appear when you switch on Show reminders-off customers, and Send now still works for them — it is an explicit, one-off send that leaves the customer’s preference untouched.",
@@ -1980,7 +1980,7 @@ export const docPages: DocPage[] =
       "Select New customer in the top-right corner.",
       "On the Profile tab, enter a Display name — this is what you will pick from lists everywhere else in the app. Add the Company name, the contact person’s name and Job title, their Email, and a Work phone or Mobile phone if you have them. Email is what the app uses when you send an invoice or a statement. The form warns you if the name matches a customer you already have.",
       "On the Address tab, fill in the Bill to address and, if goods go somewhere else, the Ship to address. Same as billing copies one to the other.",
-      "On the Payment & billing tab, set Default terms (they auto-populate on new invoices), a Default tax code, a Preferred payment method, and a Credit limit. Sub-customer of nests this customer as a job under another one. The two Email preferences switches decide whether LineLedger may email this customer at all — see Payment reminders below.",
+      "On the Payment & billing tab, set Default terms (they auto-populate on new invoices), a Default tax code, a Preferred payment method, and a Credit limit. Sub-customer of nests this customer as a job under another one. The two Email preferences switches decide whether Juniper Tally may email this customer at all — see Payment reminders below.",
       "Use the Tax info tab for the customer’s Business / Tax number, Notes for internal notes the customer never sees, and Attachments for contracts or other files (PDF, images, or Office docs up to 10 MB each).",
       "Select Save.",
       "On the Customers list, open the row menu of the duplicate you want to get rid of and choose Merge….",
@@ -2013,7 +2013,7 @@ export const docPages: DocPage[] =
       "Select Save & post.",
       "Open the invoice. Under Payments it lists the payments applied to it; under Overpayment (customer credit) it lists the customer’s payments that no invoice took, and the credit remaining.",
       "Select Refund to client. When more than one payment holds credit, choose one under From payment — the newest is picked for you.",
-      "Choose By credit card for a refund made through the card terminal, or By cheque to write one. Check the Amount and the Date, then select Record refund or Create draft cheque.",
+      "Choose By credit card for a refund made through the card terminal, or By check to write one. Check the Amount and the Date, then select Record refund or Create draft check.",
       "On the Customers list, select the customer’s Open balance, or choose Statement… from their row menu. (The Statement… button on the customer’s AR statement report opens the same page.)",
       "Pick the Statement type. Open invoices lists each unpaid invoice with its due date and balance, plus an aging summary. Account activity lists every charge and payment over the period, with a running balance.",
       "Choose the Period, or set Start and End. For Open invoices the period starts out as All — every invoice still open on the End date. Narrow it and the invoices dated inside the range are listed, with everything still open from before the Start date gathered into one Balance forward row. Account activity starts at the fiscal year to date.",
@@ -2064,7 +2064,7 @@ export const docPages: DocPage[] =
           "Select New customer in the top-right corner.",
           "On the Profile tab, enter a Display name — this is what you will pick from lists everywhere else in the app. Add the Company name, the contact person’s name and Job title, their Email, and a Work phone or Mobile phone if you have them. Email is what the app uses when you send an invoice or a statement. The form warns you if the name matches a customer you already have.",
           "On the Address tab, fill in the Bill to address and, if goods go somewhere else, the Ship to address. Same as billing copies one to the other.",
-          "On the Payment & billing tab, set Default terms (they auto-populate on new invoices), a Default tax code, a Preferred payment method, and a Credit limit. Sub-customer of nests this customer as a job under another one. The two Email preferences switches decide whether LineLedger may email this customer at all — see Payment reminders below.",
+          "On the Payment & billing tab, set Default terms (they auto-populate on new invoices), a Default tax code, a Preferred payment method, and a Credit limit. Sub-customer of nests this customer as a job under another one. The two Email preferences switches decide whether Juniper Tally may email this customer at all — see Payment reminders below.",
           "Use the Tax info tab for the customer’s Business / Tax number, Notes for internal notes the customer never sees, and Attachments for contracts or other files (PDF, images, or Office docs up to 10 MB each).",
           "Select Save."
         ]
@@ -2085,7 +2085,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "tip",
         "heading": "Tip",
-        "text": "Set a credit limit and the invoice form will warn you when a new invoice would push the customer over it. It is only a heads-up — you can still bill past the limit. When you stop doing business with a customer, mark them inactive instead of deleting: they disappear from selectors but their history stays intact. In a hurry? The Customer box on a new invoice lets you type a name to add a customer on the spot, and the payee picker on a cheque or expense offers “Create … as a new customer”, which opens this form with the name already filled in."
+        "text": "Set a credit limit and the invoice form will warn you when a new invoice would push the customer over it. It is only a heads-up — you can still bill past the limit. When you stop doing business with a customer, mark them inactive instead of deleting: they disappear from selectors but their history stays intact. In a hurry? The Customer box on a new invoice lets you type a name to add a customer on the spot, and the payee picker on a check or expense offers “Create … as a new customer”, which opens this form with the name already filled in."
       },
       {
         "type": "callout",
@@ -2099,7 +2099,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "If a customer owed you money before you started using LineLedger, enter it in the Opening balance box on the Payment & billing tab while you create them: the Amount owed and the As of date. Saving posts an opening invoice — it debits Accounts Receivable and credits Opening Balance Equity — so the amount shows on their statement and on AR Aging from day one. The box is only offered on a new customer. Once the Opening Balances workspace has been opened at least once, owners also see a tip in the box that links to it — the workspace edits these per customer and keeps them tied to your draft trial balance. See\n Opening balances ."
+        "text": "If a customer owed you money before you started using Juniper Tally, enter it in the Opening balance box on the Payment & billing tab while you create them: the Amount owed and the As of date. Saving posts an opening invoice — it debits Accounts Receivable and credits Opening Balance Equity — so the amount shows on their statement and on AR Aging from day one. The box is only offered on a new customer. Once the Opening Balances workspace has been opened at least once, owners also see a tip in the box that links to it — the workspace edits these per customer and keeps them tied to your draft trial balance. See\n Opening balances ."
       },
       {
         "type": "heading",
@@ -2168,7 +2168,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "tip",
         "heading": "Tip",
-        "text": "Every amount field on the invoice form doubles as a quick calculator with + − × ÷. Start typing math — for example 100*1.13 or 250/4 — and a tape pops up showing each operation. Press Enter (or click away) to commit the final value into the field. It works the same on credit memos, receipts, bills, cheques, and every other dollar cell in the app."
+        "text": "Every amount field on the invoice form doubles as a quick calculator with + − × ÷. Start typing math — for example 100*1.13 or 250/4 — and a tape pops up showing each operation. Press Enter (or click away) to commit the final value into the field. It works the same on credit memos, receipts, bills, checks, and every other dollar cell in the app."
       },
       {
         "type": "figure",
@@ -2344,7 +2344,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "When the customer would rather have their money back than a credit on account, open the posted credit memo and select Refund to client. Choose By cheque to create a draft refund cheque you review and post — it debits Accounts Receivable and credits your bank — or By credit card to record the refund straight away. The card option books a negative customer receipt against Undeposited Funds, so you deposit it with your other card takings on a bank deposit. Either way the credit memo tracks how much has been refunded and shows a Partly refunded or Refunded badge, and you can drop a refund back off by voiding it. While a refund stands, the credit memo can’t be voided or edited below the amount refunded, so void the refund first."
+        "text": "When the customer would rather have their money back than a credit on account, open the posted credit memo and select Refund to client. Choose By check to create a draft refund check you review and post — it debits Accounts Receivable and credits your bank — or By credit card to record the refund straight away. The card option books a negative customer receipt against Undeposited Funds, so you deposit it with your other card takings on a bank deposit. Either way the credit memo tracks how much has been refunded and shows a Partly refunded or Refunded badge, and you can drop a refund back off by voiding it. While a refund stands, the credit memo can’t be voided or edited below the amount refunded, so void the refund first."
       },
       {
         "type": "heading",
@@ -2393,7 +2393,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Sometimes a customer pays the same invoice twice — by card, then again by cheque — and you hand one payment back. No goods or services are being credited, so this needs no credit memo: the second payment is an overpayment, kept as credit on their account, and you refund that credit."
+        "text": "Sometimes a customer pays the same invoice twice — by card, then again by check — and you hand one payment back. No goods or services are being credited, so this needs no credit memo: the second payment is an overpayment, kept as credit on their account, and you refund that credit."
       },
       {
         "type": "paragraph",
@@ -2405,18 +2405,18 @@ export const docPages: DocPage[] =
         "items": [
           "Open the invoice. Under Payments it lists the payments applied to it; under Overpayment (customer credit) it lists the customer’s payments that no invoice took, and the credit remaining.",
           "Select Refund to client. When more than one payment holds credit, choose one under From payment — the newest is picked for you.",
-          "Choose By credit card for a refund made through the card terminal, or By cheque to write one. Check the Amount and the Date, then select Record refund or Create draft cheque."
+          "Choose By credit card for a refund made through the card terminal, or By check to write one. Check the Amount and the Date, then select Record refund or Create draft check."
         ]
       },
       {
         "type": "paragraph",
-        "text": "A card refund books a negative receipt to Undeposited Funds: it debits Accounts Receivable and credits Undeposited Funds. Put it on a bank deposit with your other card takings and it nets out of the batch; when refunds outweigh the receipts, the deposit total is negative and the deposit takes the money out of the bank, as the card processor does on your statement. A cheque refund is a draft cheque that debits Accounts Receivable and credits your bank — review, print and post it. The invoice itself doesn’t change: it stays paid by its original payment, and the refund is listed under the payment whose credit it used. You can also refund from the payment’s own page, which shows its unapplied credit."
+        "text": "A card refund books a negative receipt to Undeposited Funds: it debits Accounts Receivable and credits Undeposited Funds. Put it on a bank deposit with your other card takings and it nets out of the batch; when refunds outweigh the receipts, the deposit total is negative and the deposit takes the money out of the bank, as the card processor does on your statement. A check refund is a draft check that debits Accounts Receivable and credits your bank — review, print and post it. The invoice itself doesn’t change: it stays paid by its original payment, and the refund is listed under the payment whose credit it used. You can also refund from the payment’s own page, which shows its unapplied credit."
       },
       {
         "type": "callout",
         "kind": "note",
         "heading": "Note",
-        "text": "While a refund stands, its payment can’t be voided or moved to another customer, and the refunded credit can’t be applied to an invoice — remove the refund first. Remove a refund from the invoice or the payment: a card refund is voided, a draft refund cheque deleted. A card refund already on a deposit has to come off the deposit first. Refunds of foreign-currency payments aren’t supported yet, and a refund of a payment taken through Stripe is only recorded here — issue it in your Stripe dashboard too."
+        "text": "While a refund stands, its payment can’t be voided or moved to another customer, and the refunded credit can’t be applied to an invoice — remove the refund first. Remove a refund from the invoice or the payment: a card refund is voided, a draft refund check deleted. A card refund already on a deposit has to come off the deposit first. Refunds of foreign-currency payments aren’t supported yet, and a refund of a payment taken through Stripe is only recorded here — issue it in your Stripe dashboard too."
       },
       {
         "type": "heading",
@@ -2424,7 +2424,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "A statement is the customer’s view of their account with Demo Company Inc. — the classic “here is what you owe” letter. LineLedger builds it straight from the ledger, so it always ties to AR Aging. The Customer statement page previews it on screen like any report; what you see there is exactly what the PDF and the email carry."
+        "text": "A statement is the customer’s view of their account with Demo Company Inc. — the classic “here is what you owe” letter. Juniper Tally builds it straight from the ledger, so it always ties to AR Aging. The Customer statement page previews it on screen like any report; what you see there is exactly what the PDF and the email carry."
       },
       {
         "type": "paragraph",
@@ -2464,11 +2464,11 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "LineLedger can chase overdue invoices for you. A built-in four-step ladder emails the customer a friendly nudge three days before the due date, then follow-ups one, seven, and fourteen days after it — each one a little firmer. Once a customer is opted in, reminders run on their own every morning, so collections keep moving without anyone remembering to send them."
+        "text": "Juniper Tally can chase overdue invoices for you. A built-in four-step ladder emails the customer a friendly nudge three days before the due date, then follow-ups one, seven, and fourteen days after it — each one a little firmer. Once a customer is opted in, reminders run on their own every morning, so collections keep moving without anyone remembering to send them."
       },
       {
         "type": "paragraph",
-        "text": "Automated reminders are off for every customer until you turn them on. Open the customer, go to the Payment & billing tab, and switch on Send payment reminders under Email preferences. The neighbouring switch, Email invoices to this customer, is separate — it covers invoices generated by a recurring schedule. LineLedger never emails a customer unless one of these is on; sending an invoice or a statement by hand always works regardless."
+        "text": "Automated reminders are off for every customer until you turn them on. Open the customer, go to the Payment & billing tab, and switch on Send payment reminders under Email preferences. The neighbouring switch, Email invoices to this customer, is separate — it covers invoices generated by a recurring schedule. Juniper Tally never emails a customer unless one of these is on; sending an invoice or a statement by hand always works regardless."
       },
       {
         "type": "paragraph",
@@ -2543,7 +2543,7 @@ export const docPages: DocPage[] =
       "The forecast is one of the cash-focused reports under Reports → Company & Financial. The\n Reports \n page covers the rest of the reporting suite, including the historical Cash Flow statement that explains where cash already went.",
       "Below the cards, the Dashboard draws a few charts straight from your posted books so you can read the trend without opening a report. They are always expanded — there is nothing to set up.",
       "Every chart in the app — on the Dashboard, the financial statements, and the forecast — carries the same three buttons: PNG saves it as an image, PDF wraps it in a branded one-page report, and Print opens your browser’s print dialog. Handy for dropping a cash-flow chart into a board deck or emailing it to your accountant.",
-      "At the bottom, a single feed lists the eight latest documents across the whole business — invoices, bills (including employee reimbursements), cheques, vendor payments, customer receipts, and deposits — newest first, each with its number, the customer or vendor (or the deposit’s memo), its date, and its amount. Drafts and voided documents are left out. Money coming in is marked with a green inbound arrow; money going out with a grey outbound arrow and a minus sign. Select any row to open the document it came from.",
+      "At the bottom, a single feed lists the eight latest documents across the whole business — invoices, bills (including employee reimbursements), checks, vendor payments, customer receipts, and deposits — newest first, each with its number, the customer or vendor (or the deposit’s memo), its date, and its amount. Drafts and voided documents are left out. Money coming in is marked with a green inbound arrow; money going out with a grey outbound arrow and a minus sign. Select any row to open the document it came from.",
       "A brand-new organization shows a couple of one-time helpers above the cards. Both are per organization, and both go away on their own once you are done with them.",
       "The switcher sits at the very top of the sidebar. Its button shows the organization you are in — the logo, or its initials, on a square in the organization’s branding colours, beside its display name — so it is obvious at a glance which set of books you are working in.",
       "To open another organization:",
@@ -2557,7 +2557,7 @@ export const docPages: DocPage[] =
       "Optionally type a figure into Low-cash alert at — the balance you never want to drop below. Leave it blank to be warned only when cash would go negative.",
       "Optionally change Ignore receivables overdue past — how many days overdue an invoice can be before the forecast stops counting on it. The default is 90 days.",
       "Read the three summary tiles, then scan the chart and the period-by-period table. Hover any Expected in or Expected out figure to see exactly what is behind it.",
-      "Committed balance — the high-confidence track, built only from what is already on your books. It starts from today’s book cash (the same bank-plus-undeposited total as the Dashboard card, so cheques you have written but that have not cleared are already deducted). Each open invoice’s balance is added on the date it is realistically expected — its due date pushed out by how late your customers typically pay, learned from the invoices settled in the past year. That delay applies to overdue invoices too, so being overdue does not by itself put an invoice in the first period: it lands in whichever period its expected date falls in, and only one whose expected date has already passed is pulled forward into the first period. For example, if customers typically pay 12 days late, an invoice that is 5 days overdue is still expected 7 days from now, which is the second week on the Weekly view. Each open bill’s balance is deducted on its due date, overdue bills in the first period. Post-dated entries already posted to a cash account — a post-dated cheque, a future-dated bank charge — land on the date they are booked. Anything expected after the end of the horizon is left out. This is the track that drives the low-cash alert.",
+      "Committed balance — the high-confidence track, built only from what is already on your books. It starts from today’s book cash (the same bank-plus-undeposited total as the Dashboard card, so checks you have written but that have not cleared are already deducted). Each open invoice’s balance is added on the date it is realistically expected — its due date pushed out by how late your customers typically pay, learned from the invoices settled in the past year. That delay applies to overdue invoices too, so being overdue does not by itself put an invoice in the first period: it lands in whichever period its expected date falls in, and only one whose expected date has already passed is pulled forward into the first period. For example, if customers typically pay 12 days late, an invoice that is 5 days overdue is still expected 7 days from now, which is the second week on the Weekly view. Each open bill’s balance is deducted on its due date, overdue bills in the first period. Post-dated entries already posted to a cash account — a post-dated check, a future-dated bank charge — land on the date they are booked. Anything expected after the end of the horizon is left out. This is the track that drives the low-cash alert.",
       "With run-rate — the committed track plus an estimate of ordinary day-to-day operations: your net operating cash over the last 90 days, spread per day across each period. Because that run-rate already reflects the recurring bills and invoices you raise every month, recurring templates are deliberately not projected on top of it — that would count them twice.",
       "Cash on hand today — the forecast’s starting balance. Once you have reconciled a bank account, the tile also ties that book balance to the bank: the amount Cleared at bank, the uncleared payments (shown in parentheses), any uncleared deposits, and the balance sitting in Other cash accounts that are never reconciled, such as petty cash or Undeposited Funds. Until then it simply reads “book balance of your bank and cash accounts”.",
       "Lowest projected balance — the low point of the committed track across the whole horizon, including today’s opening balance. It turns red when it falls below your floor.",
@@ -2573,7 +2573,7 @@ export const docPages: DocPage[] =
       "Select the switcher at the top of the sidebar. The menu, headed Organizations, lists every organization you belong to; the one you are in carries a check mark.",
       "Select any other organization — each carries a small open-in-new-tab arrow. It opens in a new browser tab on that organization’s Dashboard, and the tab you clicked in stays exactly where it was.",
       "Select New organization at the bottom of the menu to start the setup wizard for another set of books — see Create an organization .",
-      "Search everything — the Search… box at the top of the sidebar opens with ⌘K on a Mac or Ctrl+K elsewhere. Type at least two characters and results are grouped by kind: invoices, credit memos, bills, bill payments, receipts, cheques, deposits, journal entries, contacts, accounts, items, and tax returns. You only see the kinds whose pages you can open — someone with access to Customers alone sees invoices, credit memos, receipts, and customers. Select a result to open it — an account opens its General Ledger, or the Chart of Accounts if you can’t open Reports.",
+      "Search everything — the Search… box at the top of the sidebar opens with ⌘K on a Mac or Ctrl+K elsewhere. Type at least two characters and results are grouped by kind: invoices, credit memos, bills, bill payments, receipts, checks, deposits, journal entries, contacts, accounts, items, and tax returns. You only see the kinds whose pages you can open — someone with access to Customers alone sees invoices, credit memos, receipts, and customers. Select a result to open it — an account opens its General Ledger, or the Chart of Accounts if you can’t open Reports.",
       "Escape goes back — after drilling from a card into a report, press Escape to return to the Dashboard, exactly as the browser’s Back button would. If a dialog or menu is open, Escape closes that first. The behaviour is on by default and is your own choice: switch it off under Settings → Appearance → Escape goes back.",
       "The Dashboard is a launchpad — apart from closing the setup banner, the tips box, or the insight card, nothing you do here changes your books. Every action lands on the matching feature page, so you pick up exactly where the workflow expects you.",
       "Cash on Hand — every bank and undeposited-funds account behind the Cash on hand card.",
@@ -2678,7 +2678,7 @@ export const docPages: DocPage[] =
         "type": "list",
         "ordered": false,
         "items": [
-          "Committed balance — the high-confidence track, built only from what is already on your books. It starts from today’s book cash (the same bank-plus-undeposited total as the Dashboard card, so cheques you have written but that have not cleared are already deducted). Each open invoice’s balance is added on the date it is realistically expected — its due date pushed out by how late your customers typically pay, learned from the invoices settled in the past year. That delay applies to overdue invoices too, so being overdue does not by itself put an invoice in the first period: it lands in whichever period its expected date falls in, and only one whose expected date has already passed is pulled forward into the first period. For example, if customers typically pay 12 days late, an invoice that is 5 days overdue is still expected 7 days from now, which is the second week on the Weekly view. Each open bill’s balance is deducted on its due date, overdue bills in the first period. Post-dated entries already posted to a cash account — a post-dated cheque, a future-dated bank charge — land on the date they are booked. Anything expected after the end of the horizon is left out. This is the track that drives the low-cash alert.",
+          "Committed balance — the high-confidence track, built only from what is already on your books. It starts from today’s book cash (the same bank-plus-undeposited total as the Dashboard card, so checks you have written but that have not cleared are already deducted). Each open invoice’s balance is added on the date it is realistically expected — its due date pushed out by how late your customers typically pay, learned from the invoices settled in the past year. That delay applies to overdue invoices too, so being overdue does not by itself put an invoice in the first period: it lands in whichever period its expected date falls in, and only one whose expected date has already passed is pulled forward into the first period. For example, if customers typically pay 12 days late, an invoice that is 5 days overdue is still expected 7 days from now, which is the second week on the Weekly view. Each open bill’s balance is deducted on its due date, overdue bills in the first period. Post-dated entries already posted to a cash account — a post-dated check, a future-dated bank charge — land on the date they are booked. Anything expected after the end of the horizon is left out. This is the track that drives the low-cash alert.",
           "With run-rate — the committed track plus an estimate of ordinary day-to-day operations: your net operating cash over the last 90 days, spread per day across each period. Because that run-rate already reflects the recurring bills and invoices you raise every month, recurring templates are deliberately not projected on top of it — that would count them twice."
         ]
       },
@@ -2765,7 +2765,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "At the bottom, a single feed lists the eight latest documents across the whole business — invoices, bills (including employee reimbursements), cheques, vendor payments, customer receipts, and deposits — newest first, each with its number, the customer or vendor (or the deposit’s memo), its date, and its amount. Drafts and voided documents are left out. Money coming in is marked with a green inbound arrow; money going out with a grey outbound arrow and a minus sign. Select any row to open the document it came from."
+        "text": "At the bottom, a single feed lists the eight latest documents across the whole business — invoices, bills (including employee reimbursements), checks, vendor payments, customer receipts, and deposits — newest first, each with its number, the customer or vendor (or the deposit’s memo), its date, and its amount. Drafts and voided documents are left out. Money coming in is marked with a green inbound arrow; money going out with a grey outbound arrow and a minus sign. Select any row to open the document it came from."
       },
       {
         "type": "heading",
@@ -2824,7 +2824,7 @@ export const docPages: DocPage[] =
         "type": "list",
         "ordered": false,
         "items": [
-          "Search everything — the Search… box at the top of the sidebar opens with ⌘K on a Mac or Ctrl+K elsewhere. Type at least two characters and results are grouped by kind: invoices, credit memos, bills, bill payments, receipts, cheques, deposits, journal entries, contacts, accounts, items, and tax returns. You only see the kinds whose pages you can open — someone with access to Customers alone sees invoices, credit memos, receipts, and customers. Select a result to open it — an account opens its General Ledger, or the Chart of Accounts if you can’t open Reports.",
+          "Search everything — the Search… box at the top of the sidebar opens with ⌘K on a Mac or Ctrl+K elsewhere. Type at least two characters and results are grouped by kind: invoices, credit memos, bills, bill payments, receipts, checks, deposits, journal entries, contacts, accounts, items, and tax returns. You only see the kinds whose pages you can open — someone with access to Customers alone sees invoices, credit memos, receipts, and customers. Select a result to open it — an account opens its General Ledger, or the Chart of Accounts if you can’t open Reports.",
           "Escape goes back — after drilling from a card into a report, press Escape to return to the Dashboard, exactly as the browser’s Back button would. If a dialog or menu is open, Escape closes that first. The behaviour is on by default and is your own choice: switch it off under Settings → Appearance → Escape goes back.",
           "The Dashboard is a launchpad — apart from closing the setup banner, the tips box, or the insight card, nothing you do here changes your books. Every action lands on the matching feature page, so you pick up exactly where the workflow expects you."
         ]
@@ -2852,7 +2852,7 @@ export const docPages: DocPage[] =
     "heading": "Documents",
     "subheading": "Store organization-wide files in folders and find every attachment across your books in one place.",
     "paragraphs": [
-      "The Documents area is a central place for files that belong to the whole organization — incorporation paperwork, lease agreements, insurance certificates, anything you want kept together rather than pinned to one transaction. It complements the per-record attachments you drop onto invoices, bills, cheques, and expenses, and the Attachment index lets you search those from here too. The examples below use our sample business, Demo Company Inc.",
+      "The Documents area is a central place for files that belong to the whole organization — incorporation paperwork, lease agreements, insurance certificates, anything you want kept together rather than pinned to one transaction. It complements the per-record attachments you drop onto invoices, bills, checks, and expenses, and the Attachment index lets you search those from here too. The examples below use our sample business, Demo Company Inc.",
       "Documents is for storing files. If you want to email or drop a receipt and have the app read it and prepare an entry for you, use the Inbox instead — it stages incoming receipts, reads them, and promotes each one to a draft bill or expense you review and post. See\n Inbox \n for that workflow.",
       "Open Documents → Repository from the sidebar to see your folders. Each card shows how many subfolders and files it holds, plus a Shared badge when the folder has a share list. Two buttons sit in the top-right corner: Attachment index, which also has its own entry in the sidebar, and New folder.",
       "Owners, Admins, and Accountants get the Documents section automatically. A Custom member only sees the Documents group in the sidebar — and can only open a folder you share with them — when the Documents section is part of their access. Section access is set per member under Settings → Organizations; see\n Settings .",
@@ -2868,14 +2868,14 @@ export const docPages: DocPage[] =
       "Ticking a member is not enough on its own. A Custom member whose access does not include the Documents section cannot open a folder you share with them — the Documents group does not appear in their sidebar and the folder link is refused. Grant the section under Settings → Organizations first, then share the folder. Sharing also does not cascade: each subfolder has its own list, so a member shared on “Incorporation” only sees “Articles” inside it if you share that subfolder as well.",
       "Who can do what:",
       "The Actions menu — shown only to Owners, Admins, and the folder’s creator — is also where you Rename a folder or choose Delete folder. Deleting a folder removes everything inside it, including subfolders and files, and the files are purged from storage, not just hidden — there is no undo, so use Share rather than Delete folder if you only want to limit access.",
-      "The Attachment index is a single table of every file attached to a record across the organization — invoices, bills, credit memos, vendor credits, cheques, expenses, fixed assets, bank reconciliations, customer and vendor records, and receipts captured by the Inbox. Use it when you remember a file existed but cannot remember exactly where you put it. Files stored in Documents folders are intentionally left out — this is the cross-transaction view.",
+      "The Attachment index is a single table of every file attached to a record across the organization — invoices, bills, credit memos, vendor credits, checks, expenses, fixed assets, bank reconciliations, customer and vendor records, and receipts captured by the Inbox. Use it when you remember a file existed but cannot remember exactly where you put it. Files stored in Documents folders are intentionally left out — this is the cross-transaction view.",
       "To open the Attachment index:",
       "The table shows the newest uploads first and 25 rows per page, with page links underneath. Each row also shows who uploaded the file, the date, and its size, and the file name opens or downloads the file exactly as it would from the record itself.",
       "A short description makes a file easier to recognize later — useful when the original filename is something like “scan_2026-05-12_001.pdf”. It shows under the file name wherever the file is listed.",
       "To edit a file’s name or description:",
-      "Most records that back a number in your books carry an Attachments panel with the same dropzone you use in a folder. You will find it on the page of an invoice, credit memo, vendor credit, and fixed asset; on both the form and the page of a bill, a cheque, and an expense; on a bank reconciliation while you work it and on a completed one; and on customer and vendor records — the Attachments tab of the customer form, and the Attachments panel at the foot of a saved vendor’s form — for contracts, a void cheque, or a tax form that belongs to the contact rather than to one transaction.",
+      "Most records that back a number in your books carry an Attachments panel with the same dropzone you use in a folder. You will find it on the page of an invoice, credit memo, vendor credit, and fixed asset; on both the form and the page of a bill, a check, and an expense; on a bank reconciliation while you work it and on a completed one; and on customer and vendor records — the Attachments tab of the customer form, and the Attachments panel at the foot of a saved vendor’s form — for contracts, a void check, or a tax form that belongs to the contact rather than to one transaction.",
       "To attach a file to a record:",
-      "One person edits a record at a time. If a teammate has a cheque, expense, or bill open for editing, its edit form shows you who is editing instead, and Owners and Admins can take over — but attaching or removing a file from the record’s own page still works, so you can file the receipt while they finish. See\n Settings → Edit locks \n for how a lock is held and released.",
+      "One person edits a record at a time. If a teammate has a check, expense, or bill open for editing, its edit form shows you who is editing instead, and Owners and Admins can take over — but attaching or removing a file from the record’s own page still works, so you can file the receipt while they finish. See\n Settings → Edit locks \n for how a lock is held and released.",
       "A reconciliation in progress has a Statement & documents panel under the Reconcile now button. Drop the monthly statement PDF there while you work. Files you stage are held until you finish: the panel says “1 file(s) will be attached when you reconcile”, and selecting Reconcile now uploads them the moment the reconciliation completes, so the statement and the closed period stay together in your audit trail. If you would rather not wait, select Upload now beside that message. A completed reconciliation keeps the same panel, so you can add a statement later, and a statement you drop onto the Begin reconciliation panel to auto-fill the ending balance is carried into the attachments too.",
       "Open Documents → Repository from the sidebar.",
       "Select New folder in the top-right corner.",
@@ -2894,13 +2894,13 @@ export const docPages: DocPage[] =
       "Everyone else — cannot see the folder at all.",
       "Open Documents → Attachment index from the sidebar, or select Attachment index in the top-right corner of the repository.",
       "Type into “Search file name…” to filter by file name. The search matches the file name only, not the description.",
-      "Read the Attached to column to see which record holds the file. An invoice, bill, credit memo, or vendor credit shows its document number as a link that opens the record, and a fixed asset shows its name as a link. A customer or vendor row reads Contact followed by the contact’s name, with no link. A cheque, expense, bank reconciliation, or Inbox receipt row shows only the record type and its internal ID — “Cheque #12”, “Expense #5”, “BankReconciliation #3”, “InboxItem #8” — not the cheque number, the reference, or the statement date, and has no link either; use the file name, uploader, and date to place it, then open the record from its own area.",
+      "Read the Attached to column to see which record holds the file. An invoice, bill, credit memo, or vendor credit shows its document number as a link that opens the record, and a fixed asset shows its name as a link. A customer or vendor row reads Contact followed by the contact’s name, with no link. A check, expense, bank reconciliation, or Inbox receipt row shows only the record type and its internal ID — “Check #12”, “Expense #5”, “BankReconciliation #3”, “InboxItem #8” — not the check number, the reference, or the statement date, and has no link either; use the file name, uploader, and date to place it, then open the record from its own area.",
       "Select Repository in the top-right corner to return to the folder grid.",
       "From a folder, select the pencil icon next to the file. In the Edit document dialog, change the File name or add a Description (up to 500 characters), then select Save.",
       "From the Attachment index, select Add description (or the existing description text) in the Description column, type your note in the Edit description dialog, and select Save. Only the description can be changed here — the file keeps its name.",
-      "Open the record and find the Attachments panel — it is below the totals on a bill, cheque, or expense form, and at the bottom of an invoice or bill page.",
+      "Open the record and find the Attachments panel — it is below the totals on a bill, check, or expense form, and at the bottom of an invoice or bill page.",
       "Drag files onto the dropzone or click it to pick them. The panel notes the limit: PDF, images, or Office docs up to 10 MB each.",
-      "On a saved record, select Upload 1 file(s) (the count follows what you staged). On a bill, cheque, expense, or customer you are still creating, the panel says “1 file(s) will be attached when you save” and the files go up with the record when you save or post it.",
+      "On a saved record, select Upload 1 file(s) (the count follows what you staged). On a bill, check, expense, or customer you are still creating, the panel says “1 file(s) will be attached when you save” and the files go up with the record when you save or post it.",
       "Select the X next to a file to remove it; the app asks you to confirm.",
       "Inbox — email or drop a receipt to have it read and turned into a draft bill or expense, instead of just filing the raw image here.",
       "Banking — reconciling an account, including dropping a statement onto the Begin reconciliation panel to auto-fill the ending balance.",
@@ -2910,7 +2910,7 @@ export const docPages: DocPage[] =
     "blocks": [
       {
         "type": "paragraph",
-        "text": "The Documents area is a central place for files that belong to the whole organization — incorporation paperwork, lease agreements, insurance certificates, anything you want kept together rather than pinned to one transaction. It complements the per-record attachments you drop onto invoices, bills, cheques, and expenses, and the Attachment index lets you search those from here too. The examples below use our sample business, Demo Company Inc."
+        "text": "The Documents area is a central place for files that belong to the whole organization — incorporation paperwork, lease agreements, insurance certificates, anything you want kept together rather than pinned to one transaction. It complements the per-record attachments you drop onto invoices, bills, checks, and expenses, and the Attachment index lets you search those from here too. The examples below use our sample business, Demo Company Inc."
       },
       {
         "type": "callout",
@@ -3063,7 +3063,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The Attachment index is a single table of every file attached to a record across the organization — invoices, bills, credit memos, vendor credits, cheques, expenses, fixed assets, bank reconciliations, customer and vendor records, and receipts captured by the Inbox. Use it when you remember a file existed but cannot remember exactly where you put it. Files stored in Documents folders are intentionally left out — this is the cross-transaction view."
+        "text": "The Attachment index is a single table of every file attached to a record across the organization — invoices, bills, credit memos, vendor credits, checks, expenses, fixed assets, bank reconciliations, customer and vendor records, and receipts captured by the Inbox. Use it when you remember a file existed but cannot remember exactly where you put it. Files stored in Documents folders are intentionally left out — this is the cross-transaction view."
       },
       {
         "type": "paragraph",
@@ -3075,15 +3075,15 @@ export const docPages: DocPage[] =
         "items": [
           "Open Documents → Attachment index from the sidebar, or select Attachment index in the top-right corner of the repository.",
           "Type into “Search file name…” to filter by file name. The search matches the file name only, not the description.",
-          "Read the Attached to column to see which record holds the file. An invoice, bill, credit memo, or vendor credit shows its document number as a link that opens the record, and a fixed asset shows its name as a link. A customer or vendor row reads Contact followed by the contact’s name, with no link. A cheque, expense, bank reconciliation, or Inbox receipt row shows only the record type and its internal ID — “Cheque #12”, “Expense #5”, “BankReconciliation #3”, “InboxItem #8” — not the cheque number, the reference, or the statement date, and has no link either; use the file name, uploader, and date to place it, then open the record from its own area.",
+          "Read the Attached to column to see which record holds the file. An invoice, bill, credit memo, or vendor credit shows its document number as a link that opens the record, and a fixed asset shows its name as a link. A customer or vendor row reads Contact followed by the contact’s name, with no link. A check, expense, bank reconciliation, or Inbox receipt row shows only the record type and its internal ID — “Check #12”, “Expense #5”, “BankReconciliation #3”, “InboxItem #8” — not the check number, the reference, or the statement date, and has no link either; use the file name, uploader, and date to place it, then open the record from its own area.",
           "Select Repository in the top-right corner to return to the folder grid."
         ]
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/documents/attached-index.png",
-        "alt": "The Attachment index table listing files with File, Description, Attached to, Uploaded by, Date, and Size columns, where an invoice row shows a linked document number, a vendor row shows Contact and the vendor’s name, and a cheque row shows Cheque and an internal ID as plain text",
-        "caption": "The Attachment index, newest file first. An invoice or bill number in the Attached to column is a link; a customer or vendor row shows the contact’s name, and a cheque, expense, or reconciliation row shows only its record type and internal ID, with no link."
+        "alt": "The Attachment index table listing files with File, Description, Attached to, Uploaded by, Date, and Size columns, where an invoice row shows a linked document number, a vendor row shows Contact and the vendor’s name, and a check row shows Check and an internal ID as plain text",
+        "caption": "The Attachment index, newest file first. An invoice or bill number in the Attached to column is a link; a customer or vendor row shows the contact’s name, and a check, expense, or reconciliation row shows only its record type and internal ID, with no link."
       },
       {
         "type": "callout",
@@ -3117,7 +3117,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Most records that back a number in your books carry an Attachments panel with the same dropzone you use in a folder. You will find it on the page of an invoice, credit memo, vendor credit, and fixed asset; on both the form and the page of a bill, a cheque, and an expense; on a bank reconciliation while you work it and on a completed one; and on customer and vendor records — the Attachments tab of the customer form, and the Attachments panel at the foot of a saved vendor’s form — for contracts, a void cheque, or a tax form that belongs to the contact rather than to one transaction."
+        "text": "Most records that back a number in your books carry an Attachments panel with the same dropzone you use in a folder. You will find it on the page of an invoice, credit memo, vendor credit, and fixed asset; on both the form and the page of a bill, a check, and an expense; on a bank reconciliation while you work it and on a completed one; and on customer and vendor records — the Attachments tab of the customer form, and the Attachments panel at the foot of a saved vendor’s form — for contracts, a void check, or a tax form that belongs to the contact rather than to one transaction."
       },
       {
         "type": "paragraph",
@@ -3127,23 +3127,23 @@ export const docPages: DocPage[] =
         "type": "list",
         "ordered": true,
         "items": [
-          "Open the record and find the Attachments panel — it is below the totals on a bill, cheque, or expense form, and at the bottom of an invoice or bill page.",
+          "Open the record and find the Attachments panel — it is below the totals on a bill, check, or expense form, and at the bottom of an invoice or bill page.",
           "Drag files onto the dropzone or click it to pick them. The panel notes the limit: PDF, images, or Office docs up to 10 MB each.",
-          "On a saved record, select Upload 1 file(s) (the count follows what you staged). On a bill, cheque, expense, or customer you are still creating, the panel says “1 file(s) will be attached when you save” and the files go up with the record when you save or post it.",
+          "On a saved record, select Upload 1 file(s) (the count follows what you staged). On a bill, check, expense, or customer you are still creating, the panel says “1 file(s) will be attached when you save” and the files go up with the record when you save or post it.",
           "Select the X next to a file to remove it; the app asks you to confirm."
         ]
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/documents/attachment-card.png",
-        "alt": "The Attachments panel on a cheque form with one attached file, the drag-and-drop dropzone noting PDF, images, or Office docs up to 10 MB each, and an Upload 1 file(s) button",
-        "caption": "The Attachments panel on a cheque. Every record that accepts files uses this same panel; on a record you have not saved yet, the button is replaced by a note that the files will be attached when you save."
+        "alt": "The Attachments panel on a check form with one attached file, the drag-and-drop dropzone noting PDF, images, or Office docs up to 10 MB each, and an Upload 1 file(s) button",
+        "caption": "The Attachments panel on a check. Every record that accepts files uses this same panel; on a record you have not saved yet, the button is replaced by a note that the files will be attached when you save."
       },
       {
         "type": "callout",
         "kind": "note",
         "heading": "Attaching is not editing",
-        "text": "One person edits a record at a time. If a teammate has a cheque, expense, or bill open for editing, its edit form shows you who is editing instead, and Owners and Admins can take over — but attaching or removing a file from the record’s own page still works, so you can file the receipt while they finish. See\n Settings → Edit locks \n for how a lock is held and released."
+        "text": "One person edits a record at a time. If a teammate has a check, expense, or bill open for editing, its edit form shows you who is editing instead, and Owners and Admins can take over — but attaching or removing a file from the record’s own page still works, so you can file the receipt while they finish. See\n Settings → Edit locks \n for how a lock is held and released."
       },
       {
         "type": "heading",
@@ -3225,8 +3225,8 @@ export const docPages: DocPage[] =
       "Open an existing employee and the dialog also shows a read-only Contact ID (API). It is different from the Employee ID you typed: it is the number an integration passes as sales_rep_id to credit this person with a sale, or as contact_id on their expense records. See the API guide if you connect other software.",
       "When someone leaves the team, mark them inactive instead of deleting: they drop out of selectors but their reimbursement and payroll history stays intact for your records.",
       "If a teammate already has an employee open in the edit dialog, you see who is editing instead of the form; the reimbursement form and reimbursement page work the same way, and voiding or deleting waits until they are done. Owners and Admins can take over. See Settings → Edit locks for how locks are released.",
-      "You do not have to start from the Employees list. When you are writing a cheque or recording an expense, the Pay to the order of (or Paid to) picker searches vendors, customers, employees, and other names together, with a badge showing each person’s role. Type a name nobody has yet and the picker offers Create “…” as a new employee: it opens the Employees page in a new tab with the New employee dialog already filled in with that name, so the cheque you were writing stays put. Save the employee, switch back, and pick them.",
-      "Going the other way, an employee’s name on a cheque, an expense, or a search result links straight back to their record here. And if you set someone up as an Other name before they joined the team, Settings → Lists → Other names can convert that record into an employee in one step — see the Lists guide .",
+      "You do not have to start from the Employees list. When you are writing a check or recording an expense, the Pay to the order of (or Paid to) picker searches vendors, customers, employees, and other names together, with a badge showing each person’s role. Type a name nobody has yet and the picker offers Create “…” as a new employee: it opens the Employees page in a new tab with the New employee dialog already filled in with that name, so the check you were writing stays put. Save the employee, switch back, and pick them.",
+      "Going the other way, an employee’s name on a check, an expense, or a search result links straight back to their record here. And if you set someone up as an Other name before they joined the team, Settings → Lists → Other names can convert that record into an employee in one step — see the Lists guide .",
       "When an employee pays for something out of pocket, you owe them back. Reimbursements are their own area under Employees — open Employees → Reimbursements from the sidebar. Each reimbursement is numbered automatically (REIM-…) and works much like a vendor bill, except the money is owed to a teammate instead of a supplier and it is tracked in its own liability account.",
       "To create a reimbursement:",
       "Posting a reimbursement debits the expense account on each line, debits any recoverable tax to its tax account, and credits Employee Reimbursements Payable (account 2300) — a current liability of its own, separate from Accounts Payable. That keeps what you owe staff distinct from what you owe suppliers on the balance sheet; it also means reimbursements do not appear on AP Aging. Reimbursements are always in your home currency. Each line’s Description carries through as the memo on the journal entry, so the ledger reads like the expense report.",
@@ -3256,9 +3256,9 @@ export const docPages: DocPage[] =
       "Open the Tax picker on the line if the expense included recoverable tax. You can tick up to two codes (say GST and PST), and the tax for each is worked out for you. Each code you tick gets its own box below the picker, labelled with the code and showing its calculated amount in grey; type over a box when the receipt shows a different figure for that tax. Enter each tax in its own box, never the receipt’s combined tax in one.",
       "Select Add line for each further receipt, then select Post reimbursement to finalize it, or Save draft to keep working on it later.",
       "Open the posted reimbursement and select Pay employee. The Pay bills form opens with Pay to set to Employee (reimbursement) and the employee already chosen.",
-      "Check the Payment # and Date, then choose the bank account in Pay from and a Method. For a cheque, enter the Cheque #; for anything else, an optional Reference.",
+      "Check the Payment # and Date, then choose the bank account in Pay from and a Method. For a check, enter the Check #; for anything else, an optional Reference.",
       "Under Open bills, every unpaid reimbursement for this employee is listed. Type the amount you are paying in the Apply column for each one — a partial payment is fine — and check the Payment total.",
-      "Select Save & post, or Save, post & print cheque when the method is a cheque.",
+      "Select Save & post, or Save, post & print check when the method is a check.",
       "Sales by Rep — revenue per sales rep over a period, with a drill-down into each rep’s invoices and credit memos by revenue account.",
       "Contact statement (customer) — every transaction on a customer’s account, with a Rep column on the staff view.",
       "Balance Sheet and General Ledger — the Employee Reimbursements Payable account (2300) is the total still owed to staff, and the ledger shows every reimbursement and payment behind it."
@@ -3330,17 +3330,17 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "You do not have to start from the Employees list. When you are writing a cheque or recording an expense, the Pay to the order of (or Paid to) picker searches vendors, customers, employees, and other names together, with a badge showing each person’s role. Type a name nobody has yet and the picker offers Create “…” as a new employee: it opens the Employees page in a new tab with the New employee dialog already filled in with that name, so the cheque you were writing stays put. Save the employee, switch back, and pick them."
+        "text": "You do not have to start from the Employees list. When you are writing a check or recording an expense, the Pay to the order of (or Paid to) picker searches vendors, customers, employees, and other names together, with a badge showing each person’s role. Type a name nobody has yet and the picker offers Create “…” as a new employee: it opens the Employees page in a new tab with the New employee dialog already filled in with that name, so the check you were writing stays put. Save the employee, switch back, and pick them."
       },
       {
         "type": "paragraph",
-        "text": "Going the other way, an employee’s name on a cheque, an expense, or a search result links straight back to their record here. And if you set someone up as an Other name before they joined the team, Settings → Lists → Other names can convert that record into an employee in one step — see the Lists guide ."
+        "text": "Going the other way, an employee’s name on a check, an expense, or a search result links straight back to their record here. And if you set someone up as an Other name before they joined the team, Settings → Lists → Other names can convert that record into an employee in one step — see the Lists guide ."
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/employees/payee-picker-create-employee.png",
-        "alt": "The Pay to the order of picker on the cheque form with a new name typed in and the Create as a new employee option shown",
-        "caption": "The payee picker on a cheque. Type a name that is not on file yet and choose Create as a new employee to set them up without leaving the cheque."
+        "alt": "The Pay to the order of picker on the check form with a new name typed in and the Create as a new employee option shown",
+        "caption": "The payee picker on a check. Type a name that is not on file yet and choose Create as a new employee to set them up without leaving the check."
       },
       {
         "type": "heading",
@@ -3392,9 +3392,9 @@ export const docPages: DocPage[] =
         "ordered": true,
         "items": [
           "Open the posted reimbursement and select Pay employee. The Pay bills form opens with Pay to set to Employee (reimbursement) and the employee already chosen.",
-          "Check the Payment # and Date, then choose the bank account in Pay from and a Method. For a cheque, enter the Cheque #; for anything else, an optional Reference.",
+          "Check the Payment # and Date, then choose the bank account in Pay from and a Method. For a check, enter the Check #; for anything else, an optional Reference.",
           "Under Open bills, every unpaid reimbursement for this employee is listed. Type the amount you are paying in the Apply column for each one — a partial payment is fine — and check the Payment total.",
-          "Select Save & post, or Save, post & print cheque when the method is a cheque."
+          "Select Save & post, or Save, post & print check when the method is a check."
         ]
       },
       {
@@ -3802,36 +3802,36 @@ export const docPages: DocPage[] =
     "slug": "fixed-assets",
     "title": "Fixed assets",
     "heading": "Fixed assets",
-    "subheading": "Keep a register of the equipment, vehicles, and property your business owns, and let LineLedger depreciate it for you.",
+    "subheading": "Keep a register of the equipment, vehicles, and property your business owns, and let Juniper Tally depreciate it for you.",
     "paragraphs": [
-      "The Fixed assets register is where you record the long-lived things your business owns — equipment, vehicles, furniture, buildings. Each record keeps the cost, the in-service date, the depreciation details, and the accounts the asset uses, all in one place and separate from your day-to-day expenses. Once an asset is set up, LineLedger can draft its monthly depreciation for you. The examples below use our sample business, Demo Company Inc., and its Delivery Van.",
+      "The Fixed assets register is where you record the long-lived things your business owns — equipment, vehicles, furniture, buildings. Each record keeps the cost, the in-service date, the depreciation details, and the accounts the asset uses, all in one place and separate from your day-to-day expenses. Once an asset is set up, Juniper Tally can draft its monthly depreciation for you. The examples below use our sample business, Demo Company Inc., and its Delivery Van.",
       "Open Fixed assets from the sidebar, under Accounting, to see the register. Each row shows the asset number, name, category, the date you acquired it, its cost, and its status. Select any column heading except Category to sort by it — select it again to flip the order — and the list shows 25 assets per page.",
       "The Fixed assets entry appears in the sidebar only while the Fixed assets feature is switched on for your organization — several industry presets start with it off. To turn it on, open Settings → Organizations, select your organization, flip Fixed assets in the Features section, and Save. Turning it off later only hides the register; it never deletes your assets. See\n Settings → Feature toggles .",
       "Add an asset when you buy something that will serve the business for more than a year. You record it once; the register then holds its details and the accounts it depreciates against.",
       "To record an asset:",
-      "Choose a Category and LineLedger fills in the three accounts and a default useful life for you, so every vehicle or every computer is booked consistently. It only fills fields that are still empty, so anything you typed first stays put, and you can still override any field on the individual asset. Categories are set up under Settings → Lists → Asset categories.",
-      "When you buy an asset, you usually record the purchase first — as a bill, a cheque, or a journal entry — and code the line to a fixed-asset account. LineLedger can turn that line straight into an asset record so you do not retype the details.",
+      "Choose a Category and Juniper Tally fills in the three accounts and a default useful life for you, so every vehicle or every computer is booked consistently. It only fills fields that are still empty, so anything you typed first stays put, and you can still override any field on the individual asset. Categories are set up under Settings → Lists → Asset categories.",
+      "When you buy an asset, you usually record the purchase first — as a bill, a check, or a journal entry — and code the line to a fixed-asset account. Juniper Tally can turn that line straight into an asset record so you do not retype the details.",
       "To create an asset from a purchase:",
-      "An asset created this way keeps a Source link back to the bill, cheque, or journal entry it came from, so you can always trace the asset to the transaction that paid for it. The link shows on both the asset’s detail page and its edit form.",
-      "If you are moving to LineLedger with assets you already own, you do not have to key each one in. An Owner can load the whole register — cost and accumulated depreciation to date, one asset per row — from a CSV file in the Opening balances workspace. It is the same importer the QuickBooks migration wizard uses, run on its own, so it also works for an organization that was created without an import and needs its history backfilled.",
+      "An asset created this way keeps a Source link back to the bill, check, or journal entry it came from, so you can always trace the asset to the transaction that paid for it. The link shows on both the asset’s detail page and its edit form.",
+      "If you are moving to Juniper Tally with assets you already own, you do not have to key each one in. An Owner can load the whole register — cost and accumulated depreciation to date, one asset per row — from a CSV file in the Opening balances workspace. It is the same importer the QuickBooks migration wizard uses, run on its own, so it also works for an organization that was created without an import and needs its history backfilled.",
       "To import your asset register:",
       "Each row becomes an asset record, In service and with its category created by name if it does not exist yet (the row’s accounts and useful life become that category’s defaults). The import then posts one journal entry dated the As of date: it debits each asset account for the cost, credits the accumulated depreciation account for the depreciation to date, and credits Opening Balance Equity for the net book value. The opening entry the workspace maintains absorbs those postings, so your draft trial balance still lands on its targets.",
-      "The Balance Sheet carries an imported asset at its correct net book value. The asset’s own Depreciation card, however, counts only depreciation entries LineLedger generated and you posted, so an imported asset shows Accumulated (as generated) 0.00 and a Net book value equal to its full cost. Before you turn on automatic depreciation for an imported asset, select Finalize & lock on the Opening balances page (or set a closing date at the conversion date): months ending on or before that date are then marked Locked and skipped, and LineLedger drafts only the months after your conversion. Without a lock it would draft every month back to the In-service date — depreciation the import has already recorded. Import CSV is unavailable while the workspace is finalized; select Un-finalize to load more.",
-      "The rest of the workspace — trial balance targets, customer and vendor balances, outstanding cheques and deposits — is described under\n Opening balances , and a full QuickBooks conversion under\n Migration .",
+      "The Balance Sheet carries an imported asset at its correct net book value. The asset’s own Depreciation card, however, counts only depreciation entries Juniper Tally generated and you posted, so an imported asset shows Accumulated (as generated) 0.00 and a Net book value equal to its full cost. Before you turn on automatic depreciation for an imported asset, select Finalize & lock on the Opening balances page (or set a closing date at the conversion date): months ending on or before that date are then marked Locked and skipped, and Juniper Tally drafts only the months after your conversion. Without a lock it would draft every month back to the In-service date — depreciation the import has already recorded. Import CSV is unavailable while the workspace is finalized; select Un-finalize to load more.",
+      "The rest of the workspace — trial balance targets, customer and vendor balances, outstanding checks and deposits — is described under\n Opening balances , and a full QuickBooks conversion under\n Migration .",
       "Open any asset to see everything on one page: its identification, acquisition cost and dates, the three GL accounts, its serial and location details, the depreciation schedule (once a useful life is set), a Disposal section (once it is retired), your Notes, and any files you have attached. Attach the purchase invoice or warranty documents here to keep the paper trail with the record — PDF, images, or Office docs up to 10 MB each. Select Edit to change any of it.",
       "If a teammate already has an asset open for editing, you see who is editing instead of the form, and Archive, Restore, and Delete are refused until they are done. Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released.",
-      "LineLedger can keep an asset depreciating on its own using the straight-line method: it spreads the depreciable base — the cost minus the salvage value — evenly across the useful life you entered. It follows a full-month convention: month one is the calendar month that contains the In-service date, with no proration by day, so an asset placed in service on the 28th still takes a whole month. Each night, LineLedger looks for months that have fully ended and drafts the depreciation entry for you, so you no longer have to remember it.",
+      "Juniper Tally can keep an asset depreciating on its own using the straight-line method: it spreads the depreciable base — the cost minus the salvage value — evenly across the useful life you entered. It follows a full-month convention: month one is the calendar month that contains the In-service date, with no proration by day, so an asset placed in service on the 28th still takes a whole month. Each night, Juniper Tally looks for months that have fully ended and drafts the depreciation entry for you, so you no longer have to remember it.",
       "To turn on automatic depreciation:",
       "Once a useful life is set, the asset’s detail page shows a Depreciation card — badged “Auto-depreciation on” or “Auto-depreciation off” — with Accumulated (as generated), the current Net book value, and a month-by-month schedule. Each row in the schedule carries a status:",
-      "LineLedger never posts depreciation behind your back. It creates one draft journal entry per month that debits the depreciation expense account and credits the accumulated depreciation account for the month’s amount — bundling every due asset onto the same entry, each line memoed with the asset’s number and name. Nothing reaches your reports until you open that draft and post it. Until then, the asset’s accumulated total and net book value reflect only the months you have already posted.",
-      "Find the drafts under Accounting → Journal — each is dated the last day of the month and memoed “Monthly depreciation —” followed by the month, for example “Monthly depreciation — August 2026.” Open one, select Edit to check the amounts, then select Post entry. If you void a posted entry, the month stays Voided and is never regenerated. A draft journal entry has no Delete action in the app; if one is deleted through the API, LineLedger drafts its months again the next night.",
+      "Juniper Tally never posts depreciation behind your back. It creates one draft journal entry per month that debits the depreciation expense account and credits the accumulated depreciation account for the month’s amount — bundling every due asset onto the same entry, each line memoed with the asset’s number and name. Nothing reaches your reports until you open that draft and post it. Until then, the asset’s accumulated total and net book value reflect only the months you have already posted.",
+      "Find the drafts under Accounting → Journal — each is dated the last day of the month and memoed “Monthly depreciation —” followed by the month, for example “Monthly depreciation — August 2026.” Open one, select Edit to check the amounts, then select Post entry. If you void a posted entry, the month stays Voided and is never regenerated. A draft journal entry has no Delete action in the app; if one is deleted through the API, Juniper Tally drafts its months again the next night.",
       "Retiring an asset stops its depreciation from the disposal month onward, and archiving one pauses it altogether until you restore it. A month whose share rounds to 0.00 is skipped — the final month still brings the schedule to the exact depreciable base. Catch-up for a backdated In-service date is capped at 60 months per asset per nightly run, so a long backlog fills in over a few nights. On a self-hosted install the nightly run depends on the scheduler — see\n Self-hosting .",
       "If you would rather not use automatic depreciation — or you need to cover a locked month, or you follow a method other than straight-line — record depreciation yourself with a journal entry on whatever schedule your accountant follows.",
       "To record depreciation by hand:",
       "Because manual depreciation usually repeats every month for the same amount, you can save it as a schedule under Accounting → Recurring entries so you do not have to rewrite it. A schedule never posts on its own: on each due date it creates a draft journal entry, and you still open that draft and post it. Keeping the three accounts on the asset record makes the entry quick to fill in. See\n Accounting → Recurring (memorized) journal entries .",
       "When an asset is sold, scrapped, or lost, mark it so on the record. Open the asset, select Edit, and in the Status section choose Disposed, Sold, or Lost. A Disposal date appears — it is required — along with a Disposal notes field. Save the asset and its detail page shows a Disposal section. The record stays in the register for history.",
       "Changing the status does not move money, and it stops automatic depreciation from the disposal month onward. Book any gain or loss and remove the asset and its accumulated depreciation from the balance sheet with a journal entry dated at the disposal — credit the asset account, debit accumulated depreciation, record the proceeds, and post the difference to a gain or loss account.",
-      "Use the Actions menu on an asset’s detail page to Archive it, or turn off the Active switch on its edit form — the two do the same thing. An archived asset drops out of the register unless you turn on “Show inactive,” and LineLedger stops drafting its depreciation while it is archived, but its history stays intact, which is the right choice for an asset you no longer track. Restore brings it back and resumes any months still uncovered. Delete takes the asset out of the app for good — it no longer appears in the register, even with “Show inactive” on, and the app warns that it cannot be undone through the UI — so reach for it only when you created an asset by mistake. A deleted asset’s Asset # stays taken, and saving another asset with that number fails, so give any replacement a new number.",
+      "Use the Actions menu on an asset’s detail page to Archive it, or turn off the Active switch on its edit form — the two do the same thing. An archived asset drops out of the register unless you turn on “Show inactive,” and Juniper Tally stops drafting its depreciation while it is archived, but its history stays intact, which is the right choice for an asset you no longer track. Restore brings it back and resumes any months still uncovered. Delete takes the asset out of the app for good — it no longer appears in the register, even with “Show inactive” on, and the app warns that it cannot be undone through the UI — so reach for it only when you created an asset by mistake. A deleted asset’s Asset # stays taken, and saving another asset with that number fails, so give any replacement a new number.",
       "All of these are described under\n Reports .",
       "Open Fixed assets from the sidebar and select New asset.",
       "Under Identification, enter a Name (for example, Delivery Van). The Asset # fills in automatically — you can type your own, but each number can be used only once in the organization. Optionally choose a Category and add a Description.",
@@ -3841,8 +3841,8 @@ export const docPages: DocPage[] =
       "Under Depreciation, enter the Useful life (months) and the Salvage value, then optionally turn on Auto-generate monthly depreciation (see below).",
       "Under Status, leave the asset In service for now; you set this to Disposed, Sold, or Lost later when you retire it. The Active switch beside it is the same one that Archive turns off.",
       "Add any Notes for your own reference, then select Save asset.",
-      "Open the bill, cheque (labelled Check for a US organization), or journal entry whose line is coded to a fixed-asset account.",
-      "At the end of that line, select the cube button — its tooltip reads Create asset record. On a bill or cheque the button shows on every fixed-asset line; on a journal entry it shows only on a debit line, because a credit to a fixed-asset account is a disposal, not a purchase.",
+      "Open the bill, check (labelled Check for a US organization), or journal entry whose line is coded to a fixed-asset account.",
+      "At the end of that line, select the cube button — its tooltip reads Create asset record. On a bill or check the button shows on every fixed-asset line; on a journal entry it shows only on a debit line, because a credit to a fixed-asset account is a disposal, not a purchase.",
       "The New asset form opens with the Name and Description taken from the line (or from the vendor reference or payee name when the line has no description), the Asset account, the Acquired date set to the document’s date, and the Cost set to the line amount before tax. Add the depreciation details and select Save asset.",
       "Open Accounting → Opening balances (the sidebar entry shows for Owners only) and check the As of date — the conversion date your balances carry over on, usually your last year-end in the old system.",
       "In the Other opening data card, find the Fixed assets tile and select Import CSV.",
@@ -3854,10 +3854,10 @@ export const docPages: DocPage[] =
       "Under Depreciation, turn on Auto-generate monthly depreciation.",
       "Select Save asset.",
       "Pending — a future month, or one whose draft has not been generated yet.",
-      "Draft — LineLedger has generated the journal entry; review and post it to record the depreciation.",
+      "Draft — Juniper Tally has generated the journal entry; review and post it to record the depreciation.",
       "Posted — the entry is posted; this month now counts toward accumulated depreciation and net book value.",
       "Voided — you voided the entry; that month is left as recorded and is not regenerated.",
-      "Locked — record manually — the month ends inside a closed period, so LineLedger will not touch it. Record it by hand instead.",
+      "Locked — record manually — the month ends inside a closed period, so Juniper Tally will not touch it. Record it by hand instead.",
       "Open Accounting → Journal and select New entry.",
       "Debit the depreciation-expense account for the period’s depreciation.",
       "Credit the accumulated-depreciation account for the same amount.",
@@ -3865,7 +3865,7 @@ export const docPages: DocPage[] =
       "Accounting → Journal — review and post the drafted depreciation entries, and record disposal entries.",
       "Accounting → Recurring entries — schedule a manual depreciation entry so a draft is ready to review and post every month.",
       "Accounting → Opening balances (Owners) — load an existing register with cost and accumulated depreciation from CSV; see Opening balances .",
-      "Purchases → Bills and Banking → Cheques — record the purchase, then use the “Create asset record” button to turn the fixed-asset line into an asset.",
+      "Purchases → Bills and Banking → Checks — record the purchase, then use the “Create asset record” button to turn the fixed-asset line into an asset.",
       "Settings → Organizations — the Fixed assets feature toggle; see Settings .",
       "API — assets and asset categories are available at /api/v1/assets and /api/v1/asset-categories, and answer 423 while someone is editing the record in the app; see API .",
       "Balance Sheet — your fixed-asset accounts and accumulated depreciation as of a date, which together give the net book value on the statement.",
@@ -3874,7 +3874,7 @@ export const docPages: DocPage[] =
     "blocks": [
       {
         "type": "paragraph",
-        "text": "The Fixed assets register is where you record the long-lived things your business owns — equipment, vehicles, furniture, buildings. Each record keeps the cost, the in-service date, the depreciation details, and the accounts the asset uses, all in one place and separate from your day-to-day expenses. Once an asset is set up, LineLedger can draft its monthly depreciation for you. The examples below use our sample business, Demo Company Inc., and its Delivery Van."
+        "text": "The Fixed assets register is where you record the long-lived things your business owns — equipment, vehicles, furniture, buildings. Each record keeps the cost, the in-service date, the depreciation details, and the accounts the asset uses, all in one place and separate from your day-to-day expenses. Once an asset is set up, Juniper Tally can draft its monthly depreciation for you. The examples below use our sample business, Demo Company Inc., and its Delivery Van."
       },
       {
         "type": "paragraph",
@@ -3922,13 +3922,13 @@ export const docPages: DocPage[] =
         "type": "figure",
         "src": "/docs/screenshots/fixed-assets/create.png",
         "alt": "The New asset form with Identification, Acquisition, GL accounts, Details, Depreciation, and Status sections, the Auto-generate monthly depreciation switch, and a Notes box above the Save asset button",
-        "caption": "The New asset form. Turn on “Auto-generate monthly depreciation” to have LineLedger draft the entries for you; the switch stays greyed out until the in-service date, useful life, and both depreciation accounts are set."
+        "caption": "The New asset form. Turn on “Auto-generate monthly depreciation” to have Juniper Tally draft the entries for you; the switch stays greyed out until the in-service date, useful life, and both depreciation accounts are set."
       },
       {
         "type": "callout",
         "kind": "tip",
         "heading": "Tip",
-        "text": "Choose a Category and LineLedger fills in the three accounts and a default useful life for you, so every vehicle or every computer is booked consistently. It only fills fields that are still empty, so anything you typed first stays put, and you can still override any field on the individual asset. Categories are set up under Settings → Lists → Asset categories."
+        "text": "Choose a Category and Juniper Tally fills in the three accounts and a default useful life for you, so every vehicle or every computer is booked consistently. It only fills fields that are still empty, so anything you typed first stays put, and you can still override any field on the individual asset. Categories are set up under Settings → Lists → Asset categories."
       },
       {
         "type": "heading",
@@ -3936,7 +3936,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "When you buy an asset, you usually record the purchase first — as a bill, a cheque, or a journal entry — and code the line to a fixed-asset account. LineLedger can turn that line straight into an asset record so you do not retype the details."
+        "text": "When you buy an asset, you usually record the purchase first — as a bill, a check, or a journal entry — and code the line to a fixed-asset account. Juniper Tally can turn that line straight into an asset record so you do not retype the details."
       },
       {
         "type": "paragraph",
@@ -3946,8 +3946,8 @@ export const docPages: DocPage[] =
         "type": "list",
         "ordered": true,
         "items": [
-          "Open the bill, cheque (labelled Check for a US organization), or journal entry whose line is coded to a fixed-asset account.",
-          "At the end of that line, select the cube button — its tooltip reads Create asset record. On a bill or cheque the button shows on every fixed-asset line; on a journal entry it shows only on a debit line, because a credit to a fixed-asset account is a disposal, not a purchase.",
+          "Open the bill, check (labelled Check for a US organization), or journal entry whose line is coded to a fixed-asset account.",
+          "At the end of that line, select the cube button — its tooltip reads Create asset record. On a bill or check the button shows on every fixed-asset line; on a journal entry it shows only on a debit line, because a credit to a fixed-asset account is a disposal, not a purchase.",
           "The New asset form opens with the Name and Description taken from the line (or from the vendor reference or payee name when the line has no description), the Asset account, the Acquired date set to the document’s date, and the Cost set to the line amount before tax. Add the depreciation details and select Save asset."
         ]
       },
@@ -3961,7 +3961,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "Note",
-        "text": "An asset created this way keeps a Source link back to the bill, cheque, or journal entry it came from, so you can always trace the asset to the transaction that paid for it. The link shows on both the asset’s detail page and its edit form."
+        "text": "An asset created this way keeps a Source link back to the bill, check, or journal entry it came from, so you can always trace the asset to the transaction that paid for it. The link shows on both the asset’s detail page and its edit form."
       },
       {
         "type": "heading",
@@ -3969,7 +3969,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "If you are moving to LineLedger with assets you already own, you do not have to key each one in. An Owner can load the whole register — cost and accumulated depreciation to date, one asset per row — from a CSV file in the Opening balances workspace. It is the same importer the QuickBooks migration wizard uses, run on its own, so it also works for an organization that was created without an import and needs its history backfilled."
+        "text": "If you are moving to Juniper Tally with assets you already own, you do not have to key each one in. An Owner can load the whole register — cost and accumulated depreciation to date, one asset per row — from a CSV file in the Opening balances workspace. It is the same importer the QuickBooks migration wizard uses, run on its own, so it also works for an organization that was created without an import and needs its history backfilled."
       },
       {
         "type": "paragraph",
@@ -4002,11 +4002,11 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "warning",
         "heading": "Imported depreciation shows on the balance sheet, not on the asset card",
-        "text": "The Balance Sheet carries an imported asset at its correct net book value. The asset’s own Depreciation card, however, counts only depreciation entries LineLedger generated and you posted, so an imported asset shows Accumulated (as generated) 0.00 and a Net book value equal to its full cost. Before you turn on automatic depreciation for an imported asset, select Finalize & lock on the Opening balances page (or set a closing date at the conversion date): months ending on or before that date are then marked Locked and skipped, and LineLedger drafts only the months after your conversion. Without a lock it would draft every month back to the In-service date — depreciation the import has already recorded. Import CSV is unavailable while the workspace is finalized; select Un-finalize to load more."
+        "text": "The Balance Sheet carries an imported asset at its correct net book value. The asset’s own Depreciation card, however, counts only depreciation entries Juniper Tally generated and you posted, so an imported asset shows Accumulated (as generated) 0.00 and a Net book value equal to its full cost. Before you turn on automatic depreciation for an imported asset, select Finalize & lock on the Opening balances page (or set a closing date at the conversion date): months ending on or before that date are then marked Locked and skipped, and Juniper Tally drafts only the months after your conversion. Without a lock it would draft every month back to the In-service date — depreciation the import has already recorded. Import CSV is unavailable while the workspace is finalized; select Un-finalize to load more."
       },
       {
         "type": "paragraph",
-        "text": "The rest of the workspace — trial balance targets, customer and vendor balances, outstanding cheques and deposits — is described under\n Opening balances , and a full QuickBooks conversion under\n Migration ."
+        "text": "The rest of the workspace — trial balance targets, customer and vendor balances, outstanding checks and deposits — is described under\n Opening balances , and a full QuickBooks conversion under\n Migration ."
       },
       {
         "type": "heading",
@@ -4034,7 +4034,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "LineLedger can keep an asset depreciating on its own using the straight-line method: it spreads the depreciable base — the cost minus the salvage value — evenly across the useful life you entered. It follows a full-month convention: month one is the calendar month that contains the In-service date, with no proration by day, so an asset placed in service on the 28th still takes a whole month. Each night, LineLedger looks for months that have fully ended and drafts the depreciation entry for you, so you no longer have to remember it."
+        "text": "Juniper Tally can keep an asset depreciating on its own using the straight-line method: it spreads the depreciable base — the cost minus the salvage value — evenly across the useful life you entered. It follows a full-month convention: month one is the calendar month that contains the In-service date, with no proration by day, so an asset placed in service on the 28th still takes a whole month. Each night, Juniper Tally looks for months that have fully ended and drafts the depreciation entry for you, so you no longer have to remember it."
       },
       {
         "type": "paragraph",
@@ -4059,10 +4059,10 @@ export const docPages: DocPage[] =
         "ordered": false,
         "items": [
           "Pending — a future month, or one whose draft has not been generated yet.",
-          "Draft — LineLedger has generated the journal entry; review and post it to record the depreciation.",
+          "Draft — Juniper Tally has generated the journal entry; review and post it to record the depreciation.",
           "Posted — the entry is posted; this month now counts toward accumulated depreciation and net book value.",
           "Voided — you voided the entry; that month is left as recorded and is not regenerated.",
-          "Locked — record manually — the month ends inside a closed period, so LineLedger will not touch it. Record it by hand instead."
+          "Locked — record manually — the month ends inside a closed period, so Juniper Tally will not touch it. Record it by hand instead."
         ]
       },
       {
@@ -4075,13 +4075,13 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "What automatic depreciation does to your books",
-        "text": "LineLedger never posts depreciation behind your back. It creates one draft journal entry per month that debits the depreciation expense account and credits the accumulated depreciation account for the month’s amount — bundling every due asset onto the same entry, each line memoed with the asset’s number and name. Nothing reaches your reports until you open that draft and post it. Until then, the asset’s accumulated total and net book value reflect only the months you have already posted."
+        "text": "Juniper Tally never posts depreciation behind your back. It creates one draft journal entry per month that debits the depreciation expense account and credits the accumulated depreciation account for the month’s amount — bundling every due asset onto the same entry, each line memoed with the asset’s number and name. Nothing reaches your reports until you open that draft and post it. Until then, the asset’s accumulated total and net book value reflect only the months you have already posted."
       },
       {
         "type": "callout",
         "kind": "tip",
         "heading": "Tip",
-        "text": "Find the drafts under Accounting → Journal — each is dated the last day of the month and memoed “Monthly depreciation —” followed by the month, for example “Monthly depreciation — August 2026.” Open one, select Edit to check the amounts, then select Post entry. If you void a posted entry, the month stays Voided and is never regenerated. A draft journal entry has no Delete action in the app; if one is deleted through the API, LineLedger drafts its months again the next night."
+        "text": "Find the drafts under Accounting → Journal — each is dated the last day of the month and memoed “Monthly depreciation —” followed by the month, for example “Monthly depreciation — August 2026.” Open one, select Edit to check the amounts, then select Post entry. If you void a posted entry, the month stays Voided and is never regenerated. A draft journal entry has no Delete action in the app; if one is deleted through the API, Juniper Tally drafts its months again the next night."
       },
       {
         "type": "callout",
@@ -4137,7 +4137,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Use the Actions menu on an asset’s detail page to Archive it, or turn off the Active switch on its edit form — the two do the same thing. An archived asset drops out of the register unless you turn on “Show inactive,” and LineLedger stops drafting its depreciation while it is archived, but its history stays intact, which is the right choice for an asset you no longer track. Restore brings it back and resumes any months still uncovered. Delete takes the asset out of the app for good — it no longer appears in the register, even with “Show inactive” on, and the app warns that it cannot be undone through the UI — so reach for it only when you created an asset by mistake. A deleted asset’s Asset # stays taken, and saving another asset with that number fails, so give any replacement a new number."
+        "text": "Use the Actions menu on an asset’s detail page to Archive it, or turn off the Active switch on its edit form — the two do the same thing. An archived asset drops out of the register unless you turn on “Show inactive,” and Juniper Tally stops drafting its depreciation while it is archived, but its history stays intact, which is the right choice for an asset you no longer track. Restore brings it back and resumes any months still uncovered. Delete takes the asset out of the app for good — it no longer appears in the register, even with “Show inactive” on, and the app warns that it cannot be undone through the UI — so reach for it only when you created an asset by mistake. A deleted asset’s Asset # stays taken, and saving another asset with that number fails, so give any replacement a new number."
       },
       {
         "type": "heading",
@@ -4150,7 +4150,7 @@ export const docPages: DocPage[] =
           "Accounting → Journal — review and post the drafted depreciation entries, and record disposal entries.",
           "Accounting → Recurring entries — schedule a manual depreciation entry so a draft is ready to review and post every month.",
           "Accounting → Opening balances (Owners) — load an existing register with cost and accumulated depreciation from CSV; see Opening balances .",
-          "Purchases → Bills and Banking → Cheques — record the purchase, then use the “Create asset record” button to turn the fixed-asset line into an asset.",
+          "Purchases → Bills and Banking → Checks — record the purchase, then use the “Create asset record” button to turn the fixed-asset line into an asset.",
           "Settings → Organizations — the Fixed assets feature toggle; see Settings .",
           "API — assets and asset categories are available at /api/v1/assets and /api/v1/asset-categories, and answer 423 while someone is editing the record in the app; see API ."
         ]
@@ -4199,7 +4199,7 @@ export const docPages: DocPage[] =
       "Voiding a grant reverses both the original award entry and every revenue recognition posted against it, then keeps the voided grant on file for your audit trail. The Void button is offered on any posted grant, Completed ones included, and asks you to confirm first. There is no delete: a posted grant cannot be edited or removed, only voided.",
       "All of these are described under\n Reports .",
       "Open Settings → Organizations and open your organization. You need to be an Owner or Admin.",
-      "Under Features, switch on Donations & grants. If the switch is missing, the person running your LineLedger site has turned the section off site-wide — see Site administration .",
+      "Under Features, switch on Donations & grants. If the switch is missing, the person running your Juniper Tally site has turned the section off site-wide — see Site administration .",
       "Choose a Contribution accounting method: Deferral method or Restricted fund method. Picking Restricted fund method reveals the Fund accounting switch; turning it on seeds a default General Fund.",
       "Open Donations from the Fundraising group in the sidebar, then select Record donation.",
       "Choose the Donor. Leave it on “Anonymous / no contact” for an unattributed gift. Picking a contact flags them as a donor, and donors sort to the top of the picker from then on.",
@@ -4238,7 +4238,7 @@ export const docPages: DocPage[] =
         "ordered": true,
         "items": [
           "Open Settings → Organizations and open your organization. You need to be an Owner or Admin.",
-          "Under Features, switch on Donations & grants. If the switch is missing, the person running your LineLedger site has turned the section off site-wide — see Site administration .",
+          "Under Features, switch on Donations & grants. If the switch is missing, the person running your Juniper Tally site has turned the section off site-wide — see Site administration .",
           "Choose a Contribution accounting method: Deferral method or Restricted fund method. Picking Restricted fund method reveals the Fund accounting switch; turning it on seeds a default General Fund."
         ]
       },
@@ -4432,7 +4432,7 @@ export const docPages: DocPage[] =
       "Everything you do lives in the left sidebar. Right under the organization switcher sit a Search… box (⌘K on a Mac, Ctrl+K on Windows) that finds invoices, bills, contacts, and more across the organization, and a small Calculator button. Dashboard and Insights always come next; below them the groups are arranged by what you are working on.",
       "Demo Company Inc. sees the groups below. Your own list depends on the features you turned on when you created the organization and on your role — a group you have no access to simply does not appear, and a feature you switched off takes its links with it:",
       "Banking, Sales, and Purchases start expanded; the other groups start collapsed, and clicking a group heading opens or closes it — the app remembers your choice. The account menu at the very bottom of the sidebar, under your name, holds Documentation, Support, Settings, Site Admin (site administrators only), and Log out.",
-      "The Inbox is the fastest way to capture a bill or expense: drag a PDF or photo onto the Review queue, or forward it to your organization's email-in address once you have switched on Accept documents by email on the Inbox email settings page. That page is not listed in the Settings menu: go to /settings/inbox-email directly (the Inbox page linked below describes the other way in). With Read receipts automatically turned on, LineLedger reads the document and fills in what it found — vendor, date, amount, tax — before the item lands in Needs review; otherwise the item waits there blank for you to fill in. Nothing is created until you open the item, check the details, choose what to Create as — Vendor bill, Expense (paid now), or Employee reimbursement — and select Create draft. That opens the new draft, and you post it from the bill or expense page itself, not from the queue. The fourth choice, Match a bank transaction, is the exception: Record transaction posts the receipt straight against an imported bank line. The\n Inbox \n page has the details.",
+      "The Inbox is the fastest way to capture a bill or expense: drag a PDF or photo onto the Review queue, or forward it to your organization's email-in address once you have switched on Accept documents by email on the Inbox email settings page. That page is not listed in the Settings menu: go to /settings/inbox-email directly (the Inbox page linked below describes the other way in). With Read receipts automatically turned on, Juniper Tally reads the document and fills in what it found — vendor, date, amount, tax — before the item lands in Needs review; otherwise the item waits there blank for you to fill in. Nothing is created until you open the item, check the details, choose what to Create as — Vendor bill, Expense (paid now), or Employee reimbursement — and select Create draft. That opens the new draft, and you post it from the bill or expense page itself, not from the queue. The fourth choice, Match a bank transaction, is the exception: Record transaction posts the receipt straight against an imported bank line. The\n Inbox \n page has the details.",
       "A handful of small behaviours work everywhere in the app and save a surprising amount of clicking once you know they are there:",
       "Invoices, bills, and the other numbered documents fill in the next number for you, but the number is an ordinary field: overwrite it if your numbering has a shape of its own. The app checks that the number is not already in use in the organization before it saves, so two documents can never share one.",
       "Star a report on the All Reports page and it becomes a link of its own in the sidebar's Reports group, listed after All Reports and Budgets (when budgets are turned on). There is no separate heading — starred reports simply sit beneath the group's regular links for one-click access, and un-starring removes them. See\n Reports \n for the full list.",
@@ -4442,8 +4442,8 @@ export const docPages: DocPage[] =
       "The account menu at the bottom of the sidebar is where help lives. Documentation opens these pages. Support opens your ticket list, where you can ask a question, report a problem, or suggest a feature and read the replies — tickets are reviewed and typically answered within 24 hours. Site administrators also see a Site Admin link to the operator's portal.",
       "To open a support ticket:",
       "When someone replies, a blue dot appears on your avatar in the sidebar and a count badge beside Support in the account menu. Open the ticket, read the reply, and answer with Add a reply → Send reply. Feature ideas go in the same way — choose the Feature request type and they reach the same queue.",
-      "Running LineLedger on your own server? The\n Self-hosting & upgrades \n page covers installation and updates, and\n Site administration \n explains the portal where support tickets are answered and organizations are managed.",
-      "Banking — Bank register, Cheques (labelled Checks in a US organization), Deposits, and Transfers.",
+      "Running Juniper Tally on your own server? The\n Self-hosting & upgrades \n page covers installation and updates, and\n Site administration \n explains the portal where support tickets are answered and organizations are managed.",
+      "Banking — Bank register, Checks (labelled Checks in a US organization), Deposits, and Transfers.",
       "Fundraising — Donations and Grants. Only organizations with fundraising turned on see this group; Demo Community Society does.",
       "Sales — Customers, Members (when membership is turned on), Estimates, Sales orders, Invoices, Invoice templates, Sales receipts, Credit memos, Recurring, and Receipts. Non-profits see this group labelled Revenues.",
       "Purchases — Vendors, Purchase orders, Bills, Vendor credits, Bill payments, Expenses, and Recurring.",
@@ -4459,10 +4459,10 @@ export const docPages: DocPage[] =
       "Every dollar cell is a calculator — type an expression such as 1050+52.50, 100*1.13, or 250/4 and a tape drops down showing each step. Press Enter to commit the result into the cell. Plus, minus, multiply (* or ×) and divide (/ or ÷) all work with normal precedence; dividing by zero shows Error on the tape and leaves the cell alone.",
       "The sidebar Calculator — the button beside the search box opens a tape calculator you can type into or click. Its Place in field button drops the result into whichever field you were last typing in, so you can work out a figure and land it without retyping.",
       "Type to pick an account — every Account box on a line is a search box. Type the start of a GL number (24 lists 2400, 2410… first) or any words from the name, in any order (bmo usd); case, accents, and punctuation are ignored. Arrow keys and Enter pick, Tab takes the highlighted match, Escape backs out, and emptying the box clears the account.",
-      "Resize line columns — on a wide screen, drag the edge of a column heading in an invoice, bill, cheque, or other line-item table to make it wider or narrower; Description takes up the difference. Your browser remembers the widths for each form, and double-clicking the edge puts that column back to its default.",
+      "Resize line columns — on a wide screen, drag the edge of a column heading in an invoice, bill, check, or other line-item table to make it wider or narrower; Description takes up the difference. Your browser remembers the widths for each form, and double-clicking the edge puts that column back to its default.",
       "Dashboard — snapshot of your finances.",
       "Insights — the daily insight card and the history of past insights.",
-      "Banking — bank register, statement import, reconciliation, cheques.",
+      "Banking — bank register, statement import, reconciliation, checks.",
       "Fundraising — donations, grants, and official receipts.",
       "Customers — billing the people you sell to — invoices, credit memos, and automated payment reminders.",
       "Members — your membership roster, dues, and renewals.",
@@ -4489,7 +4489,7 @@ export const docPages: DocPage[] =
       "Settings — profile, security, appearance, team members, and organization configuration.",
       "Import from QuickBooks — bring an existing set of books in.",
       "API — programmatic access via REST.",
-      "Self-hosting & upgrades — running LineLedger on your own server and keeping it current.",
+      "Self-hosting & upgrades — running Juniper Tally on your own server and keeping it current.",
       "Site administration — the operator's portal: users, organizations, support tickets, site settings.",
       "Add customers and vendors under the Sales and Purchases groups.",
       "Configure your chart of accounts, tax codes, and payment terms.",
@@ -4566,7 +4566,7 @@ export const docPages: DocPage[] =
         "type": "list",
         "ordered": false,
         "items": [
-          "Banking — Bank register, Cheques (labelled Checks in a US organization), Deposits, and Transfers.",
+          "Banking — Bank register, Checks (labelled Checks in a US organization), Deposits, and Transfers.",
           "Fundraising — Donations and Grants. Only organizations with fundraising turned on see this group; Demo Community Society does.",
           "Sales — Customers, Members (when membership is turned on), Estimates, Sales orders, Invoices, Invoice templates, Sales receipts, Credit memos, Recurring, and Receipts. Non-profits see this group labelled Revenues.",
           "Purchases — Vendors, Purchase orders, Bills, Vendor credits, Bill payments, Expenses, and Recurring.",
@@ -4585,14 +4585,14 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/getting-started/sidebar.png",
-        "alt": "The LineLedger sidebar for Demo Company Inc. showing the organization switcher, the Search box with its ⌘K hint and the Calculator button, the Dashboard and Insights links, the Banking, Sales, Purchases, Inventory, Employees, Payroll, Accounting, Reports, Documents, and Inbox groups, and the account menu at the bottom",
+        "alt": "The Juniper Tally sidebar for Demo Company Inc. showing the organization switcher, the Search box with its ⌘K hint and the Calculator button, the Dashboard and Insights links, the Banking, Sales, Purchases, Inventory, Employees, Payroll, Accounting, Reports, Documents, and Inbox groups, and the account menu at the bottom",
         "caption": "The sidebar groups every area by what you are working on. The organization switcher and search sit at the top; your account menu — with Documentation, Support, and Settings — sits at the bottom."
       },
       {
         "type": "callout",
         "kind": "tip",
         "heading": "Snap a receipt, skip the typing",
-        "text": "The Inbox is the fastest way to capture a bill or expense: drag a PDF or photo onto the Review queue, or forward it to your organization's email-in address once you have switched on Accept documents by email on the Inbox email settings page. That page is not listed in the Settings menu: go to /settings/inbox-email directly (the Inbox page linked below describes the other way in). With Read receipts automatically turned on, LineLedger reads the document and fills in what it found — vendor, date, amount, tax — before the item lands in Needs review; otherwise the item waits there blank for you to fill in. Nothing is created until you open the item, check the details, choose what to Create as — Vendor bill, Expense (paid now), or Employee reimbursement — and select Create draft. That opens the new draft, and you post it from the bill or expense page itself, not from the queue. The fourth choice, Match a bank transaction, is the exception: Record transaction posts the receipt straight against an imported bank line. The\n Inbox \n page has the details."
+        "text": "The Inbox is the fastest way to capture a bill or expense: drag a PDF or photo onto the Review queue, or forward it to your organization's email-in address once you have switched on Accept documents by email on the Inbox email settings page. That page is not listed in the Settings menu: go to /settings/inbox-email directly (the Inbox page linked below describes the other way in). With Read receipts automatically turned on, Juniper Tally reads the document and fills in what it found — vendor, date, amount, tax — before the item lands in Needs review; otherwise the item waits there blank for you to fill in. Nothing is created until you open the item, check the details, choose what to Create as — Vendor bill, Expense (paid now), or Employee reimbursement — and select Create draft. That opens the new draft, and you post it from the bill or expense page itself, not from the queue. The fourth choice, Match a bank transaction, is the exception: Record transaction posts the receipt straight against an imported bank line. The\n Inbox \n page has the details."
       },
       {
         "type": "heading",
@@ -4612,7 +4612,7 @@ export const docPages: DocPage[] =
           "Every dollar cell is a calculator — type an expression such as 1050+52.50, 100*1.13, or 250/4 and a tape drops down showing each step. Press Enter to commit the result into the cell. Plus, minus, multiply (* or ×) and divide (/ or ÷) all work with normal precedence; dividing by zero shows Error on the tape and leaves the cell alone.",
           "The sidebar Calculator — the button beside the search box opens a tape calculator you can type into or click. Its Place in field button drops the result into whichever field you were last typing in, so you can work out a figure and land it without retyping.",
           "Type to pick an account — every Account box on a line is a search box. Type the start of a GL number (24 lists 2400, 2410… first) or any words from the name, in any order (bmo usd); case, accents, and punctuation are ignored. Arrow keys and Enter pick, Tab takes the highlighted match, Escape backs out, and emptying the box clears the account.",
-          "Resize line columns — on a wide screen, drag the edge of a column heading in an invoice, bill, cheque, or other line-item table to make it wider or narrower; Description takes up the difference. Your browser remembers the widths for each form, and double-clicking the edge puts that column back to its default."
+          "Resize line columns — on a wide screen, drag the edge of a column heading in an invoice, bill, check, or other line-item table to make it wider or narrower; Description takes up the difference. Your browser remembers the widths for each form, and double-clicking the edge puts that column back to its default."
         ]
       },
       {
@@ -4637,7 +4637,7 @@ export const docPages: DocPage[] =
         "items": [
           "Dashboard — snapshot of your finances.",
           "Insights — the daily insight card and the history of past insights.",
-          "Banking — bank register, statement import, reconciliation, cheques.",
+          "Banking — bank register, statement import, reconciliation, checks.",
           "Fundraising — donations, grants, and official receipts.",
           "Customers — billing the people you sell to — invoices, credit memos, and automated payment reminders.",
           "Members — your membership roster, dues, and renewals.",
@@ -4664,7 +4664,7 @@ export const docPages: DocPage[] =
           "Settings — profile, security, appearance, team members, and organization configuration.",
           "Import from QuickBooks — bring an existing set of books in.",
           "API — programmatic access via REST.",
-          "Self-hosting & upgrades — running LineLedger on your own server and keeping it current.",
+          "Self-hosting & upgrades — running Juniper Tally on your own server and keeping it current.",
           "Site administration — the operator's portal: users, organizations, support tickets, site settings."
         ]
       },
@@ -4755,7 +4755,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Running LineLedger on your own server? The\n Self-hosting & upgrades \n page covers installation and updates, and\n Site administration \n explains the portal where support tickets are answered and organizations are managed."
+        "text": "Running Juniper Tally on your own server? The\n Self-hosting & upgrades \n page covers installation and updates, and\n Site administration \n explains the portal where support tickets are answered and organizations are managed."
       }
     ]
   },
@@ -4778,7 +4778,7 @@ export const docPages: DocPage[] =
       "Most receipts and bills arrive in your email in the first place. Instead of saving each one and dropping it in by hand, you can give Demo Company Inc. a private forwarding address and email documents straight into the inbox. Each attachment in an accepted format (PDF, PNG, JPG, JPEG, WEBP, or GIF) becomes its own inbox item, marked Email in the queue with the sender’s address recorded on it. Attachments in any other format — a Word file, a HEIC photo, a ZIP — are skipped without a warning, and the message text itself is not kept, so make sure the receipt is attached as a PDF or image.",
       "To set up email forwarding:",
       "For security, the forwarding address only accepts mail sent from the email address of a member of your organization — the same address that member signs in with. Anything from an unknown sender is refused, so a leaked address cannot be used to stuff your books with junk. The check is membership alone: an account a site administrator has disabled can still email documents in until that person is removed from the organization. If the address does get out, select Generate new address and confirm — the old one stops working immediately.",
-      "Email forwarding depends on two things only the person who runs your server can configure: an inbound mail domain and a signing secret for the mail provider’s webhook. If the domain is missing, Settings → Inbox email says “Inbound email is not configured on this server” the moment you switch Accept documents by email on. If the domain is set but the secret is not, the page still shows an address — but every forwarded email is refused, with no warning on the page. So if forwarded documents never appear in the queue, ask your operator to check both; drag-and-drop uploads keep working regardless. For the operator: these are the INBOUND_DOMAIN and INBOUND_EMAIL_SIGNING_SECRET settings, and automatic reading needs INBOX_OCR_ENABLED and ANTHROPIC_API_KEY — all four are listed under Optional subsystems in the LineLedger README.",
+      "Email forwarding depends on two things only the person who runs your server can configure: an inbound mail domain and a signing secret for the mail provider’s webhook. If the domain is missing, Settings → Inbox email says “Inbound email is not configured on this server” the moment you switch Accept documents by email on. If the domain is set but the secret is not, the page still shows an address — but every forwarded email is refused, with no warning on the page. So if forwarded documents never appear in the queue, ask your operator to check both; drag-and-drop uploads keep working regardless. For the operator: these are the INBOUND_DOMAIN and INBOUND_EMAIL_SIGNING_SECRET settings, and automatic reading needs INBOX_OCR_ENABLED and ANTHROPIC_API_KEY — all four are listed under Optional subsystems in the Juniper Tally README.",
       "Once an item reaches Needs review, you check what was read and turn it into a transaction. Select Review on its row in the queue to open the review screen. The document sits on the left — an image previews inline and opens full-size in a new tab when you click it, while a PDF gets an Open document button that opens it in a new tab — and the form on the right holds the details to confirm, with a category-and-tax line grid below it. Back to inbox (or the Escape key, which asks first if you have typed into the form) returns you to the queue.",
       "To promote a document:",
       "Every dollar cell on the review screen — the Amount and the tax box on each line — doubles as a calculator with + − × ÷. Type 45.99*3 or 120/4 and a tape shows each step; press Enter or click away to commit the result.",
@@ -4935,7 +4935,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "What your operator has to set up",
-        "text": "Email forwarding depends on two things only the person who runs your server can configure: an inbound mail domain and a signing secret for the mail provider’s webhook. If the domain is missing, Settings → Inbox email says “Inbound email is not configured on this server” the moment you switch Accept documents by email on. If the domain is set but the secret is not, the page still shows an address — but every forwarded email is refused, with no warning on the page. So if forwarded documents never appear in the queue, ask your operator to check both; drag-and-drop uploads keep working regardless. For the operator: these are the INBOUND_DOMAIN and INBOUND_EMAIL_SIGNING_SECRET settings, and automatic reading needs INBOX_OCR_ENABLED and ANTHROPIC_API_KEY — all four are listed under Optional subsystems in the LineLedger README."
+        "text": "Email forwarding depends on two things only the person who runs your server can configure: an inbound mail domain and a signing secret for the mail provider’s webhook. If the domain is missing, Settings → Inbox email says “Inbound email is not configured on this server” the moment you switch Accept documents by email on. If the domain is set but the secret is not, the page still shows an address — but every forwarded email is refused, with no warning on the page. So if forwarded documents never appear in the queue, ask your operator to check both; drag-and-drop uploads keep working regardless. For the operator: these are the INBOUND_DOMAIN and INBOUND_EMAIL_SIGNING_SECRET settings, and automatic reading needs INBOX_OCR_ENABLED and ANTHROPIC_API_KEY — all four are listed under Optional subsystems in the Juniper Tally README."
       },
       {
         "type": "heading",
@@ -5059,7 +5059,7 @@ export const docPages: DocPage[] =
       "Open Insights from the sidebar — it sits directly under Dashboard at the top, in every organization. The page itself is titled Daily insights.",
       "The Daily insight card sits near the top of the Dashboard, above the four summary cards. It shows a headline, a one- or two-sentence explanation, and usually a button that takes you to the page where you can act — View AR aging, View forecast, Open reconcile, and so on. A Past insights button opens the Insights page, and the × in the corner (Dismiss for today) closes the card on this browser for that day only: your colleagues still see it, and the next new insight reappears on its own.",
       "Insights are never computed while you are looking at a page. A scheduled job, insights:generate, runs once a night at 05:00 server time and queues one small job per organization. Each job works out “today” in that organization’s time zone (the Timezone field on the organization’s edit page, Settings → Organizations → Edit organization), so the insight lands on your local calendar day, and it stores at most one insight per organization per day — running it twice changes nothing. The Dashboard card shows today’s insight, or yesterday’s if the morning run has not reached your time zone yet. On a quiet day — young books, nothing overdue, nothing due, no notable change — the job stores nothing and the card simply does not appear.",
-      "The nightly run comes from the scheduler, and the per-organization jobs run on the queue, so both must be running for insights to appear. The\n Self-hosting & upgrades \n page describes the queue worker and scheduler. The server settings that switch on AI wording (below) are environment variables, documented with the rest of them in the README that ships with LineLedger.",
+      "The nightly run comes from the scheduler, and the per-organization jobs run on the queue, so both must be running for insights to appear. The\n Self-hosting & upgrades \n page describes the queue worker and scheduler. The server settings that switch on AI wording (below) are environment variables, documented with the rest of them in the README that ships with Juniper Tally.",
       "Each night the app runs seventeen detectors over your books. Every detector checks one condition and, when it is met, proposes a candidate with a score and a category: Deadline (something with a date attached), Heads-up (housekeeping your books need), or Did you know (a fact about how the organization is doing). The candidates are then ranked:",
       "The winner’s figures — counts, amounts, dates, percentages — are worked out that night and stored with the insight, so a row in the history never changes after the fact, even once you post more entries. The revenue, expense-category, cash-trend, and sales-tax insights read the posted general ledger; the two forecast insights use the Cash Flow Forecast engine; the rest read the records behind them — invoices still in Draft, imported bank statement lines, paused recurring templates, open bills and invoices, payments applied to invoices, customer balances, donation records, and pay runs and remittances.",
       "These are the kinds of insight the app can raise today, with the button each one carries. The wording adapts to the organization. Where an organization tracks membership, such as Demo Community Society, the receivables-concentration insight reads “One member holds …% of your receivables” instead of “One customer holds …”, the days-to-get-paid insight describes the invoices it averaged as “dues invoices” (it still counts every settled invoice, dues or not), and the overdue insight adds “Most are member dues” when at least half of the overdue invoices are dues. A non-profit’s revenue buttons open the Statement of Operations instead of the Income Statement.",
@@ -5072,8 +5072,8 @@ export const docPages: DocPage[] =
       "Closing the card with × hides one day’s insight on one browser. If you would rather not see the card at all, use the switch at the top of the Insights page: Show daily insights on my dashboard. It is a personal setting — it follows your login across every device and every organization you belong to, and it does not affect anyone else. Insights are still computed and still listed on this page while it is off.",
       "To hide the card, or bring it back:",
       "Closed today’s card by mistake? While the switch is on and there is a current insight, a “Show today's insight on the dashboard again” button appears under it. Select it to clear the dismissal on this browser and go straight back to the Dashboard.",
-      "By default every insight uses LineLedger’s own built-in wording — the sentences in the list above — and nothing leaves your server. Optionally, an organization can have the wording written by Claude, Anthropic’s AI model, which picks the most useful of the top-ranked candidates and phrases it in plain language. The figures never change: they are computed by the app before anything is sent, and the AI is only allowed to quote them.",
-      "The option is doubly opt-in, and off on both sides until someone acts. The site operator first enables it server-wide by setting INSIGHTS_AI_ENABLED=true and an Anthropic API key (ANTHROPIC_API_KEY) in the server’s environment, as described in the README that ships with LineLedger; only then does the switch appear on the organization’s edit page. Then an Owner or Admin turns it on for the organization.",
+      "By default every insight uses Juniper Tally’s own built-in wording — the sentences in the list above — and nothing leaves your server. Optionally, an organization can have the wording written by Claude, Anthropic’s AI model, which picks the most useful of the top-ranked candidates and phrases it in plain language. The figures never change: they are computed by the app before anything is sent, and the AI is only allowed to quote them.",
+      "The option is doubly opt-in, and off on both sides until someone acts. The site operator first enables it server-wide by setting INSIGHTS_AI_ENABLED=true and an Anthropic API key (ANTHROPIC_API_KEY) in the server’s environment, as described in the README that ships with Juniper Tally; only then does the switch appear on the organization’s edit page. Then an Owner or Admin turns it on for the organization.",
       "To have AI write your organization’s daily insight:",
       "Insights show the same class of aggregate figures as the Dashboard, so they follow the same rule: every member of the organization can see the Daily insight card, the Insights page, and the Financial health panel, whatever their role or section access — a Custom member limited to, say, Customers still sees them. The buttons on an insight are a different matter: they open ordinary pages, so a member without access to Banking or Reports is stopped at the page itself. Only an Owner or Admin can change the Write my daily insight with AI switch, and the Show daily insights on my dashboard switch is personal to each user. Roles and section access are described on the\n Settings \n page.",
       "All of them are described on the\n Reports \n page.",
@@ -5159,7 +5159,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "Self-hosting",
-        "text": "The nightly run comes from the scheduler, and the per-organization jobs run on the queue, so both must be running for insights to appear. The\n Self-hosting & upgrades \n page describes the queue worker and scheduler. The server settings that switch on AI wording (below) are environment variables, documented with the rest of them in the README that ships with LineLedger."
+        "text": "The nightly run comes from the scheduler, and the per-organization jobs run on the queue, so both must be running for insights to appear. The\n Self-hosting & upgrades \n page describes the queue worker and scheduler. The server settings that switch on AI wording (below) are environment variables, documented with the rest of them in the README that ships with Juniper Tally."
       },
       {
         "type": "heading",
@@ -5324,11 +5324,11 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "By default every insight uses LineLedger’s own built-in wording — the sentences in the list above — and nothing leaves your server. Optionally, an organization can have the wording written by Claude, Anthropic’s AI model, which picks the most useful of the top-ranked candidates and phrases it in plain language. The figures never change: they are computed by the app before anything is sent, and the AI is only allowed to quote them."
+        "text": "By default every insight uses Juniper Tally’s own built-in wording — the sentences in the list above — and nothing leaves your server. Optionally, an organization can have the wording written by Claude, Anthropic’s AI model, which picks the most useful of the top-ranked candidates and phrases it in plain language. The figures never change: they are computed by the app before anything is sent, and the AI is only allowed to quote them."
       },
       {
         "type": "paragraph",
-        "text": "The option is doubly opt-in, and off on both sides until someone acts. The site operator first enables it server-wide by setting INSIGHTS_AI_ENABLED=true and an Anthropic API key (ANTHROPIC_API_KEY) in the server’s environment, as described in the README that ships with LineLedger; only then does the switch appear on the organization’s edit page. Then an Owner or Admin turns it on for the organization."
+        "text": "The option is doubly opt-in, and off on both sides until someone acts. The site operator first enables it server-wide by setting INSIGHTS_AI_ENABLED=true and an Anthropic API key (ANTHROPIC_API_KEY) in the server’s environment, as described in the README that ships with Juniper Tally; only then does the switch appear on the organization’s edit page. Then an Owner or Admin turns it on for the organization."
       },
       {
         "type": "paragraph",
@@ -5713,13 +5713,13 @@ export const docPages: DocPage[] =
       "Open an existing tax code, agency, payment term, or payment method for editing and the dialog shows its API id, labelled “Payment Method ID (API)” on a payment method. That is the number the REST API takes as tax_code_id, agency_id, terms_id, or payment_method_id. A tax code’s id is also what the AI assistant’s proposed invoices and bills take as tax_code_id on a line. Codes and names can be renamed; the id never changes. See\n API .",
       "Payment terms define when an invoice or bill is due — Due on receipt, Net 15, Net 30, Net 60, and so on. Assign default terms to customers and vendors so new transactions inherit them and aging reports work without manual intervention.",
       "To add a payment term:",
-      "Payment methods describe how money moved: cash, cheque, EFT, credit card, e-transfer, wire. You pick one on customer receipts, sales receipts, bill payments, expenses, and tax return payments, and each customer can carry a Preferred payment method that pre-fills on their customer receipts and sales receipts. A method can also carry behaviour — marking a method as a cheque method unlocks the Print cheque action on bill payments that use it. A receipt’s method later shows up as the Payment type column when you pick receipts on a deposit, so tidy names pay off.",
+      "Payment methods describe how money moved: cash, check, EFT, credit card, e-transfer, wire. You pick one on customer receipts, sales receipts, bill payments, expenses, and tax return payments, and each customer can carry a Preferred payment method that pre-fills on their customer receipts and sales receipts. A method can also carry behaviour — marking a method as a check method unlocks the Print check action on bill payments that use it. A receipt’s method later shows up as the Payment type column when you pick receipts on a deposit, so tidy names pay off.",
       "To add a payment method:",
-      "An other name is a one-time payee — a raffle winner, a walk-in refund, “Cash” — that is not a vendor, customer, or employee and does not need a full record. Cheques and expenses written to an other name stay linked to it, so you can see everything paid to that name without inventing a fake vendor. QuickBooks calls these Other Names. The fastest way to add one is straight from the Pay to the order of field on a cheque (or Paid to on an expense): type the name and choose + Add “…” as Other name. A box opens with the name filled in: check it, then select the check-mark button or press Enter to create the other name and pick it as the payee (the ✕ button backs out without creating anything). If an active contact of any kind already has the same name (ignoring capitals), it is picked instead, so you never get a duplicate. Every name added that way lands on this list.",
+      "An other name is a one-time payee — a raffle winner, a walk-in refund, “Cash” — that is not a vendor, customer, or employee and does not need a full record. Checks and expenses written to an other name stay linked to it, so you can see everything paid to that name without inventing a fake vendor. QuickBooks calls these Other Names. The fastest way to add one is straight from the Pay to the order of field on a check (or Paid to on an expense): type the name and choose + Add “…” as Other name. A box opens with the name filled in: check it, then select the check-mark button or press Enter to create the other name and pick it as the payee (the ✕ button backs out without creating anything). If an active contact of any kind already has the same name (ignoring capitals), it is picked instead, so you never get a duplicate. Every name added that way lands on this list.",
       "To add an other name:",
-      "Select Transactions on any row to open the Transactions report filtered to that name across all dates. If a one-time payee turns into a regular supplier, use the row menu to Convert to vendor, Convert to customer, or Convert to employee. It keeps the same record, so every cheque and expense already written to it stays linked — but the change cannot be undone, and the name moves from this list to that page. You only see the Transactions button and the Convert options for pages your role can open. Switch off Active to hide a name from the payee picker; it shows an Inactive badge here and its history stays put.",
+      "Select Transactions on any row to open the Transactions report filtered to that name across all dates. If a one-time payee turns into a regular supplier, use the row menu to Convert to vendor, Convert to customer, or Convert to employee. It keeps the same record, so every check and expense already written to it stays linked — but the change cannot be undone, and the name moves from this list to that page. You only see the Transactions button and the Convert options for pages your role can open. Switch off Active to hide a name from the payee picker; it shows an Inactive badge here and its history stays put.",
       "Classes and locations are optional tracking dimensions — extra labels you can attach to transaction lines to slice your reporting beyond the chart of accounts. A class might be a department, program, or product line; a location might be a store, region, or property. In Demo Company Inc. the classes are Funeral Services, Cremation Services, and Merchandise, and the locations are Main Chapel and North Branch. Each is its own list you maintain here.",
-      "Both are off by default. Switch on the Classes switch, the Locations switch, or both on the organization’s edit page under Settings → Organizations. Once on, a Class and Location selector appears on the lines of invoices, credit memos, estimates, sales orders, bills, vendor credits, purchase orders, cheques, expenses, deposits, journal entries, inventory adjustments, and the invoice, journal-entry, and recurring-journal templates — but not on customer receipts or sales receipts. Tags follow the line into the general ledger and let you filter the Income Statement, Statement of Operations, General Ledger, Transactions, Budget vs. Actual, and the sales and purchases reports by class or location, without changing any totals. The Balance Sheet has no class or location filter.",
+      "Both are off by default. Switch on the Classes switch, the Locations switch, or both on the organization’s edit page under Settings → Organizations. Once on, a Class and Location selector appears on the lines of invoices, credit memos, estimates, sales orders, bills, vendor credits, purchase orders, checks, expenses, deposits, journal entries, inventory adjustments, and the invoice, journal-entry, and recurring-journal templates — but not on customer receipts or sales receipts. Tags follow the line into the general ledger and let you filter the Income Statement, Statement of Operations, General Ledger, Transactions, Budget vs. Actual, and the sales and purchases reports by class or location, without changing any totals. The Balance Sheet has no class or location filter.",
       "To add a class or location:",
       "Tagging lines with classes and locations never changes a single total — it only adds a way to filter and group your reports. If you are not sure you need them yet, leave them off; you can switch them on later and the dropdowns simply appear.",
       "Funds power restricted-fund accounting for non-profits (the ASNPO restricted fund method). Each fund has a name and a Type — General fund, Restricted fund, or Endowment fund — that records its restriction class; a new fund starts as Restricted fund. The Type is a label on the Funds list and does not change any report. In particular, the Statement of Changes in Net Assets splits net assets into unrestricted, restricted, and endowment by the chart-of-accounts Type of the equity account each balance sits in (Unrestricted Net Assets, Restricted Net Assets, or Endowment Net Assets), not by fund. You tag donations, grants, and journal lines to a fund, and your reports roll up per fund so you can show donors exactly how their money was used. Demo Community Society has a General Fund, a restricted Building Fund, and an Endowment.",
@@ -5757,11 +5757,11 @@ export const docPages: DocPage[] =
       "Select Save.",
       "Open Settings → Lists → Payment methods, then select New method.",
       "Enter a Name.",
-      "Turn on Cheque method if this method should enable cheque printing. (In a US organization the label reads Check throughout.)",
+      "Turn on Check method if this method should enable check printing. (In a US organization the label reads Check throughout.)",
       "In a US organization, turn on Card or payment app for a credit, debit or prepaid card, or for an app such as PayPal or Venmo. The 1099 Summary leaves out payments made with it, since the card company or app reports them on Form 1099-K. Credit card starts with it turned on.",
       "Select Save.",
       "Open Settings → Lists → Other names, then select New other name.",
-      "Enter the Name as it should print on cheques. If another contact of any kind already uses that name, the dialog warns you (“Another contact already uses this name.”) — it is a heads-up, not a block.",
+      "Enter the Name as it should print on checks. If another contact of any kind already uses that name, the dialog warns you (“Another contact already uses this name.”) — it is a heads-up, not a block.",
       "Optionally add Notes for your own reference; they are internal only and never printed.",
       "Select Save.",
       "Open Settings → Lists → Classes (or Settings → Lists → Locations).",
@@ -5986,7 +5986,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Payment methods describe how money moved: cash, cheque, EFT, credit card, e-transfer, wire. You pick one on customer receipts, sales receipts, bill payments, expenses, and tax return payments, and each customer can carry a Preferred payment method that pre-fills on their customer receipts and sales receipts. A method can also carry behaviour — marking a method as a cheque method unlocks the Print cheque action on bill payments that use it. A receipt’s method later shows up as the Payment type column when you pick receipts on a deposit, so tidy names pay off."
+        "text": "Payment methods describe how money moved: cash, check, EFT, credit card, e-transfer, wire. You pick one on customer receipts, sales receipts, bill payments, expenses, and tax return payments, and each customer can carry a Preferred payment method that pre-fills on their customer receipts and sales receipts. A method can also carry behaviour — marking a method as a check method unlocks the Print check action on bill payments that use it. A receipt’s method later shows up as the Payment type column when you pick receipts on a deposit, so tidy names pay off."
       },
       {
         "type": "paragraph",
@@ -5998,7 +5998,7 @@ export const docPages: DocPage[] =
         "items": [
           "Open Settings → Lists → Payment methods, then select New method.",
           "Enter a Name.",
-          "Turn on Cheque method if this method should enable cheque printing. (In a US organization the label reads Check throughout.)",
+          "Turn on Check method if this method should enable check printing. (In a US organization the label reads Check throughout.)",
           "In a US organization, turn on Card or payment app for a credit, debit or prepaid card, or for an app such as PayPal or Venmo. The 1099 Summary leaves out payments made with it, since the card company or app reports them on Form 1099-K. Credit card starts with it turned on.",
           "Select Save."
         ]
@@ -6006,8 +6006,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/lists/payment-methods.png",
-        "alt": "The Payment methods list with Cash, Cheque, E-transfer, EFT, Wire, and Credit card, and a check mark in the Cheque column beside Cheque",
-        "caption": "The Payment methods list. The check mark in the Cheque column marks methods that enable cheque printing."
+        "alt": "The Payment methods list with Cash, Check, E-transfer, EFT, Wire, and Credit card, and a check mark in the Check column beside Check",
+        "caption": "The Payment methods list. The check mark in the Check column marks methods that enable check printing."
       },
       {
         "type": "heading",
@@ -6015,7 +6015,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "An other name is a one-time payee — a raffle winner, a walk-in refund, “Cash” — that is not a vendor, customer, or employee and does not need a full record. Cheques and expenses written to an other name stay linked to it, so you can see everything paid to that name without inventing a fake vendor. QuickBooks calls these Other Names. The fastest way to add one is straight from the Pay to the order of field on a cheque (or Paid to on an expense): type the name and choose + Add “…” as Other name. A box opens with the name filled in: check it, then select the check-mark button or press Enter to create the other name and pick it as the payee (the ✕ button backs out without creating anything). If an active contact of any kind already has the same name (ignoring capitals), it is picked instead, so you never get a duplicate. Every name added that way lands on this list."
+        "text": "An other name is a one-time payee — a raffle winner, a walk-in refund, “Cash” — that is not a vendor, customer, or employee and does not need a full record. Checks and expenses written to an other name stay linked to it, so you can see everything paid to that name without inventing a fake vendor. QuickBooks calls these Other Names. The fastest way to add one is straight from the Pay to the order of field on a check (or Paid to on an expense): type the name and choose + Add “…” as Other name. A box opens with the name filled in: check it, then select the check-mark button or press Enter to create the other name and pick it as the payee (the ✕ button backs out without creating anything). If an active contact of any kind already has the same name (ignoring capitals), it is picked instead, so you never get a duplicate. Every name added that way lands on this list."
       },
       {
         "type": "paragraph",
@@ -6026,7 +6026,7 @@ export const docPages: DocPage[] =
         "ordered": true,
         "items": [
           "Open Settings → Lists → Other names, then select New other name.",
-          "Enter the Name as it should print on cheques. If another contact of any kind already uses that name, the dialog warns you (“Another contact already uses this name.”) — it is a heads-up, not a block.",
+          "Enter the Name as it should print on checks. If another contact of any kind already uses that name, the dialog warns you (“Another contact already uses this name.”) — it is a heads-up, not a block.",
           "Optionally add Notes for your own reference; they are internal only and never printed.",
           "Select Save."
         ]
@@ -6041,7 +6041,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "Transactions and one-way Convert",
-        "text": "Select Transactions on any row to open the Transactions report filtered to that name across all dates. If a one-time payee turns into a regular supplier, use the row menu to Convert to vendor, Convert to customer, or Convert to employee. It keeps the same record, so every cheque and expense already written to it stays linked — but the change cannot be undone, and the name moves from this list to that page. You only see the Transactions button and the Convert options for pages your role can open. Switch off Active to hide a name from the payee picker; it shows an Inactive badge here and its history stays put."
+        "text": "Select Transactions on any row to open the Transactions report filtered to that name across all dates. If a one-time payee turns into a regular supplier, use the row menu to Convert to vendor, Convert to customer, or Convert to employee. It keeps the same record, so every check and expense already written to it stays linked — but the change cannot be undone, and the name moves from this list to that page. You only see the Transactions button and the Convert options for pages your role can open. Switch off Active to hide a name from the payee picker; it shows an Inactive badge here and its history stays put."
       },
       {
         "type": "heading",
@@ -6053,7 +6053,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Both are off by default. Switch on the Classes switch, the Locations switch, or both on the organization’s edit page under Settings → Organizations. Once on, a Class and Location selector appears on the lines of invoices, credit memos, estimates, sales orders, bills, vendor credits, purchase orders, cheques, expenses, deposits, journal entries, inventory adjustments, and the invoice, journal-entry, and recurring-journal templates — but not on customer receipts or sales receipts. Tags follow the line into the general ledger and let you filter the Income Statement, Statement of Operations, General Ledger, Transactions, Budget vs. Actual, and the sales and purchases reports by class or location, without changing any totals. The Balance Sheet has no class or location filter."
+        "text": "Both are off by default. Switch on the Classes switch, the Locations switch, or both on the organization’s edit page under Settings → Organizations. Once on, a Class and Location selector appears on the lines of invoices, credit memos, estimates, sales orders, bills, vendor credits, purchase orders, checks, expenses, deposits, journal entries, inventory adjustments, and the invoice, journal-entry, and recurring-journal templates — but not on customer receipts or sales receipts. Tags follow the line into the general ledger and let you filter the Income Statement, Statement of Operations, General Ledger, Transactions, Budget vs. Actual, and the sales and purchases reports by class or location, without changing any totals. The Balance Sheet has no class or location filter."
       },
       {
         "type": "paragraph",
@@ -6227,7 +6227,7 @@ export const docPages: DocPage[] =
     "heading": "Members",
     "subheading": "Track your membership roster, dues, renewals, and dues revenue.",
     "paragraphs": [
-      "Roster Members are the people who belong to your organization and pay dues — the contacts you track here. They are different from your organization’s Team members, which are the users who can sign in to LineLedger.\n Settings → Team and permissions \n covers those sign-in accounts.",
+      "Roster Members are the people who belong to your organization and pay dues — the contacts you track here. They are different from your organization’s Team members, which are the users who can sign in to Juniper Tally.\n Settings → Team and permissions \n covers those sign-in accounts.",
       "The Members area is where you keep your membership roster — who belongs to your organization, what level they hold, and the dues they owe. Each member record links to a contact and to a full history of dues invoices, so you can always answer \"is this member paid up?\" from one place. Membership is usually a non-profit or association need, so the examples below use our sample charity, Demo Community Society — the demo organization with Membership switched on — rather than the for-profit Demo Company Inc.",
       "Members is an optional feature, so it stays out of the way for businesses that do not need it. To switch it on, open Settings → Organizations, open the organization, and turn on Membership under Features. You can also tick the same Membership switch while creating a new organization in the setup wizard. Either way, a Members item then appears in the sidebar — inside the Sales group, which is labelled Revenues for a non-profit organization — for every team member who has access to the Customers section.",
       "Next, set up at least one Membership level under Settings → Lists → Membership levels. A level carries the default dues, the billing frequency, the revenue account dues are booked to, and optional default payment terms and tax code. Members inherit those defaults, so you only configure them once. See\n Lists \n for how to create one. Demo Community Society has two levels: Individual at $50 a year and Family at $90 a year.",
@@ -6273,7 +6273,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "Note",
-        "text": "Roster Members are the people who belong to your organization and pay dues — the contacts you track here. They are different from your organization’s Team members, which are the users who can sign in to LineLedger.\n Settings → Team and permissions \n covers those sign-in accounts."
+        "text": "Roster Members are the people who belong to your organization and pay dues — the contacts you track here. They are different from your organization’s Team members, which are the users who can sign in to Juniper Tally.\n Settings → Team and permissions \n covers those sign-in accounts."
       },
       {
         "type": "paragraph",
@@ -6491,12 +6491,12 @@ export const docPages: DocPage[] =
       "In company setup, choose Import from QuickBooks, then select Opening balances to start from a conversion date or Full transaction history to replay the journal from a selected start date. Full history can use Journal CSV or native IIF. Before committing a step, confirm the mode and the dates.",
       "Setup is always the first step, and what it asks depends on the mode. In Opening balances mode it collects the conversion date and the date strategy; in Full transaction history mode it collects an optional history start date and three matching options. Select Save & continue to move on to the Chart of accounts step. A click anywhere in a date field opens the calendar.",
       "To complete Setup in Opening balances mode:",
-      "In Full transaction history mode the Setup step looks different: instead of a conversion date it offers a History start date (optional) and three checkboxes — Auto-create accounts found in the file but not in the chart, Link transaction names to customers/vendors (on by default), and Reconstruct documents (invoices, bills, cheques, deposits, receipts) where possible. These shape how the ledger replay later in the run handles unknown accounts, names, and document types; see Options worth knowing below. The history start date matters only if you choose to lock the imported history at the end.",
+      "In Full transaction history mode the Setup step looks different: instead of a conversion date it offers a History start date (optional) and three checkboxes — Auto-create accounts found in the file but not in the chart, Link transaction names to customers/vendors (on by default), and Reconstruct documents (invoices, bills, checks, deposits, receipts) where possible. These shape how the ledger replay later in the run handles unknown accounts, names, and document types; see Options worth knowing below. The history start date matters only if you choose to lock the imported history at the end.",
       "After Setup, work down the step list. The list adapts to your mode — the Items, Inventory on hand, Fixed assets, and Trial balance steps appear only in Opening balances mode, and the Transaction history step appears only in Full transaction history mode, because the replayed ledger already carries that detail.",
       "The wizard adapts the step list to the mode you chose. A typical run moves through:",
       "On the Control accounts step you can point a role at any imported account. Choosing an account whose type does not match the system role re-types it on the spot — pick an Income account to fill the Accounts Receivable role, for example, and the app converts that account to Accounts Receivable so it can act as the AR control. Useful when the QuickBooks chart had an off-type account you want to promote. Select Keep defaults to accept the seeded control accounts unchanged.",
       "In Full transaction history mode the Transaction history step replaces the opening-balance steps. QuickBooks usually exports the ledger as one file per year (or per quarter for big companies), so the upload accepts several files at once and merges them into a single replay. The replay runs as a background job, so a queue worker must be running; the page shows Replaying transaction history… with a running count and updates automatically, and large files keep running even if you navigate away.",
-      "If Reconstruct documents is on but you skipped the Chart of accounts step, the Transaction history step shows this warning. Without a typed chart, accounts the replay creates are untyped (Other Asset) and every invoice, bill, receipt, cheque, and deposit falls back to a plain journal entry. Go back and import the QuickBooks Account Listing on the Chart of accounts step — it carries the account types — or turn off document reconstruction in Setup.",
+      "If Reconstruct documents is on but you skipped the Chart of accounts step, the Transaction history step shows this warning. Without a typed chart, accounts the replay creates are untyped (Other Asset) and every invoice, bill, receipt, check, and deposit falls back to a plain journal entry. Go back and import the QuickBooks Account Listing on the Chart of accounts step — it carries the account types — or turn off document reconstruction in Setup.",
       "In QuickBooks Desktop choose Reports → Accountant & Taxes → Journal, set the date range to All, then Export → CSV. The Journal report lists each transaction with its split lines and separate Debit and Credit columns, which the importer needs; adding the “Trans #” column makes grouping exact but is optional. The General Ledger report is organised by account with a single signed Amount column and cannot be imported directly. A native IIF file also works.",
       "To replay your transaction history:",
       "In Opening balances mode the final upload is the Trial balance. Its template has three columns — account_code, debit, credit. The importer matches each row to an account by code, then posts a single journal entry on the conversion date that brings those accounts to their QuickBooks balances. Any difference goes to Opening Balance Equity so the entry always balances.",
@@ -6515,7 +6515,7 @@ export const docPages: DocPage[] =
       "Either way the app confirms Conversion complete and returns you to the dashboard. Owners and Admins can move the lock date later from the Close the books card under Settings → Organizations → Edit organization — see\n Accounting .",
       "Each step commits as you go, so the wizard is not all-or-nothing. If you select Abandon migration in an Opening balances run, the data you already imported stays in the organization; in a Full transaction history run, the replayed transactions and any reconstructed documents are removed. Either way the run is over: the app returns you to the dashboard, the Continue import banner and the Import from QuickBooks item under Settings disappear, and no button or menu starts a new run. To begin again, type the import page’s address into your browser yourself — your organization’s address followed by /import-from-quickbooks, such as …/demo/import-from-quickbooks for Demo Company Inc. — which opens a fresh run; or carry the balances over in the Opening balances workspace instead. Abandon migration is only on the standalone page — inside the setup wizard the button is Finish later, which keeps the run.",
       "Import from QuickBooks — this page. Chosen in the setup wizard when the organization is created. It reads QuickBooks exports (lists, open documents, a trial balance, or the whole journal) and writes them in one guided run, then finalizes it. An Opening balances run always locks the books through its conversion date; a Full transaction history run locks only if you tick the lock box when you finish. Best when you have QuickBooks Desktop exports in hand and want the lists and history loaded for you.",
-      "Opening balances — the workspace under Accounting → Opening balances in the sidebar, available to Owners on every organization, however it was started — including one created with Import from QuickBooks. It holds a draft trial balance you type or import, opening balances per customer and vendor, outstanding cheques and deposits in transit, and inventory and fixed-asset imports, across six tabs — Overview, Trial balance, Customers (AR), Vendors (AP), Outstanding cheques, and Deposits in transit. One opening journal entry follows every save, nothing locks until you select Finalize & lock, and Un-finalize reopens it. Best when you are coming from any other system, or want to enter and adjust balances over time rather than in one sitting. See\n Opening balances .",
+      "Opening balances — the workspace under Accounting → Opening balances in the sidebar, available to Owners on every organization, however it was started — including one created with Import from QuickBooks. It holds a draft trial balance you type or import, opening balances per customer and vendor, outstanding checks and deposits in transit, and inventory and fixed-asset imports, across six tabs — Overview, Trial balance, Customers (AR), Vendors (AP), Outstanding checks, and Deposits in transit. One opening journal entry follows every save, nothing locks until you select Finalize & lock, and Un-finalize reopens it. Best when you are coming from any other system, or want to enter and adjust balances over time rather than in one sitting. See\n Opening balances .",
       "Confirm the Conversion date — usually your QuickBooks fiscal year-end. The wizard pre-fills it with your most recent fiscal year-end; change it if you convert on a different day.",
       "Leave “Use original invoice dates when importing open AR invoices” ticked to keep each open invoice on its real date so aging buckets stay accurate. Untick it to date every imported invoice as the conversion day.",
       "Do the same with “Use original bill dates when importing open AP bills” for open bills.",
@@ -6544,7 +6544,7 @@ export const docPages: DocPage[] =
       "Use original dates — preserve each open invoice or bill’s real date instead of dating it to the conversion day, so aging stays accurate. Set per document type on the Setup step; both are on by default.",
       "Auto-create accounts found in the file but not in the chart — let the replay add an account on the fly when a file references one that does not exist yet. For Journal CSVs, attach an Account Listing on the Transaction history step so those accounts are typed correctly; otherwise they default to Other Asset and should be reviewed. Leave it off to require a matching chart first.",
       "Link transaction names to customers/vendors — link each replayed transaction to the customer or vendor whose name matches the transaction’s Name, ignoring upper and lower case. The name is the only thing compared — there is no reference-number match — so a name spelled differently from your contact list stays unlinked.",
-      "Reconstruct documents — turn recognised transaction types into real documents during the replay — invoices, credit memos, customer receipts, bills, bill payments, deposits, and cheques — with account-level lines; everything else stays a plain journal entry. Receipts and payments are auto-applied oldest-first. Each rebuilt invoice, credit memo, receipt, deposit line, bill, and bill payment is tied to the customer or vendor named on the transaction — an existing contact with that name, or a new one the replay creates. Cheques only match a contact that already exists and never create one, so importing your customer and vendor lists first still gives the cleanest result. A rebuilt cheque leaves off any line coded to Accounts Receivable or Accounts Payable (its journal entry still holds that line), so a cheque that only settles a receivable or payable — a customer refund, say — is not rebuilt and stays a plain journal entry.",
+      "Reconstruct documents — turn recognised transaction types into real documents during the replay — invoices, credit memos, customer receipts, bills, bill payments, deposits, and checks — with account-level lines; everything else stays a plain journal entry. Receipts and payments are auto-applied oldest-first. Each rebuilt invoice, credit memo, receipt, deposit line, bill, and bill payment is tied to the customer or vendor named on the transaction — an existing contact with that name, or a new one the replay creates. Checks only match a contact that already exists and never create one, so importing your customer and vendor lists first still gives the cleanest result. A rebuilt check leaves off any line coded to Accounts Receivable or Accounts Payable (its journal entry still holds that line), so a check that only settles a receivable or payable — a customer refund, say — is not rebuilt and stays a plain journal entry.",
       "In Opening balances mode, select Finalize & lock. The step warns you first — Finalize will lock the books — because this sets the organization’s lock date to the conversion date, so no new postings dated on or before it will be accepted.",
       "In Full transaction history mode, select Finish import. Locking is optional — tick “Lock everything on or before the history start date” only if you want to freeze the imported history; leave it off to keep the books fully open. The lock uses the History start date you entered in Setup, so if you left that blank, nothing is locked.",
       "Run each bank account’s first reconciliation using the QuickBooks statement-side balance as the beginning balance — see\n Banking .",
@@ -6576,7 +6576,7 @@ export const docPages: DocPage[] =
         "ordered": false,
         "items": [
           "Import from QuickBooks — this page. Chosen in the setup wizard when the organization is created. It reads QuickBooks exports (lists, open documents, a trial balance, or the whole journal) and writes them in one guided run, then finalizes it. An Opening balances run always locks the books through its conversion date; a Full transaction history run locks only if you tick the lock box when you finish. Best when you have QuickBooks Desktop exports in hand and want the lists and history loaded for you.",
-          "Opening balances — the workspace under Accounting → Opening balances in the sidebar, available to Owners on every organization, however it was started — including one created with Import from QuickBooks. It holds a draft trial balance you type or import, opening balances per customer and vendor, outstanding cheques and deposits in transit, and inventory and fixed-asset imports, across six tabs — Overview, Trial balance, Customers (AR), Vendors (AP), Outstanding cheques, and Deposits in transit. One opening journal entry follows every save, nothing locks until you select Finalize & lock, and Un-finalize reopens it. Best when you are coming from any other system, or want to enter and adjust balances over time rather than in one sitting. See\n Opening balances ."
+          "Opening balances — the workspace under Accounting → Opening balances in the sidebar, available to Owners on every organization, however it was started — including one created with Import from QuickBooks. It holds a draft trial balance you type or import, opening balances per customer and vendor, outstanding checks and deposits in transit, and inventory and fixed-asset imports, across six tabs — Overview, Trial balance, Customers (AR), Vendors (AP), Outstanding checks, and Deposits in transit. One opening journal entry follows every save, nothing locks until you select Finalize & lock, and Un-finalize reopens it. Best when you are coming from any other system, or want to enter and adjust balances over time rather than in one sitting. See\n Opening balances ."
         ]
       },
       {
@@ -6637,7 +6637,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "In Full transaction history mode the Setup step looks different: instead of a conversion date it offers a History start date (optional) and three checkboxes — Auto-create accounts found in the file but not in the chart, Link transaction names to customers/vendors (on by default), and Reconstruct documents (invoices, bills, cheques, deposits, receipts) where possible. These shape how the ledger replay later in the run handles unknown accounts, names, and document types; see Options worth knowing below. The history start date matters only if you choose to lock the imported history at the end."
+        "text": "In Full transaction history mode the Setup step looks different: instead of a conversion date it offers a History start date (optional) and three checkboxes — Auto-create accounts found in the file but not in the chart, Link transaction names to customers/vendors (on by default), and Reconstruct documents (invoices, bills, checks, deposits, receipts) where possible. These shape how the ledger replay later in the run handles unknown accounts, names, and document types; see Options worth knowing below. The history start date matters only if you choose to lock the imported history at the end."
       },
       {
         "type": "heading",
@@ -6705,7 +6705,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "warning",
         "heading": "Import your chart of accounts first",
-        "text": "If Reconstruct documents is on but you skipped the Chart of accounts step, the Transaction history step shows this warning. Without a typed chart, accounts the replay creates are untyped (Other Asset) and every invoice, bill, receipt, cheque, and deposit falls back to a plain journal entry. Go back and import the QuickBooks Account Listing on the Chart of accounts step — it carries the account types — or turn off document reconstruction in Setup."
+        "text": "If Reconstruct documents is on but you skipped the Chart of accounts step, the Transaction history step shows this warning. Without a typed chart, accounts the replay creates are untyped (Other Asset) and every invoice, bill, receipt, check, and deposit falls back to a plain journal entry. Go back and import the QuickBooks Account Listing on the Chart of accounts step — it carries the account types — or turn off document reconstruction in Setup."
       },
       {
         "type": "callout",
@@ -6783,7 +6783,7 @@ export const docPages: DocPage[] =
           "Use original dates — preserve each open invoice or bill’s real date instead of dating it to the conversion day, so aging stays accurate. Set per document type on the Setup step; both are on by default.",
           "Auto-create accounts found in the file but not in the chart — let the replay add an account on the fly when a file references one that does not exist yet. For Journal CSVs, attach an Account Listing on the Transaction history step so those accounts are typed correctly; otherwise they default to Other Asset and should be reviewed. Leave it off to require a matching chart first.",
           "Link transaction names to customers/vendors — link each replayed transaction to the customer or vendor whose name matches the transaction’s Name, ignoring upper and lower case. The name is the only thing compared — there is no reference-number match — so a name spelled differently from your contact list stays unlinked.",
-          "Reconstruct documents — turn recognised transaction types into real documents during the replay — invoices, credit memos, customer receipts, bills, bill payments, deposits, and cheques — with account-level lines; everything else stays a plain journal entry. Receipts and payments are auto-applied oldest-first. Each rebuilt invoice, credit memo, receipt, deposit line, bill, and bill payment is tied to the customer or vendor named on the transaction — an existing contact with that name, or a new one the replay creates. Cheques only match a contact that already exists and never create one, so importing your customer and vendor lists first still gives the cleanest result. A rebuilt cheque leaves off any line coded to Accounts Receivable or Accounts Payable (its journal entry still holds that line), so a cheque that only settles a receivable or payable — a customer refund, say — is not rebuilt and stays a plain journal entry."
+          "Reconstruct documents — turn recognised transaction types into real documents during the replay — invoices, credit memos, customer receipts, bills, bill payments, deposits, and checks — with account-level lines; everything else stays a plain journal entry. Receipts and payments are auto-applied oldest-first. Each rebuilt invoice, credit memo, receipt, deposit line, bill, and bill payment is tied to the customer or vendor named on the transaction — an existing contact with that name, or a new one the replay creates. Checks only match a contact that already exists and never create one, so importing your customer and vendor lists first still gives the cleanest result. A rebuilt check leaves off any line coded to Accounts Receivable or Accounts Payable (its journal entry still holds that line), so a check that only settles a receivable or payable — a customer refund, say — is not rebuilt and stays a plain journal entry."
         ]
       },
       {
@@ -6900,16 +6900,16 @@ export const docPages: DocPage[] =
     "paragraphs": [
       "Multi-currency lets you trade with customers and vendors in other currencies while keeping a single set of books. Your organization has one home currency — the currency your financial statements are always expressed in — and you enable the foreign currencies you deal in alongside it. Our sample business, Demo Company Inc., keeps its books in CAD with USD enabled and a US customer, Stateside Imports (USD), to bill in dollars.",
       "Every journal entry is posted in home-currency amounts, so the ledger and every report always balance in one currency. When a transaction is in a foreign currency, the app also stores the foreign amount and the exchange rate it used, as a memo alongside the home figures. Reports read the home amounts; the foreign detail is there for reference and for revaluation.",
-      "Each customer or vendor transacts in one declared currency. All of their invoices, bills, and payments use it, and the app keeps separate receivable and payable control accounts per currency so foreign balances stay visible. Bank and credit-card accounts can be denominated in a foreign currency too, and the cheques, expenses, and deposits that move through them take that currency.",
+      "Each customer or vendor transacts in one declared currency. All of their invoices, bills, and payments use it, and the app keeps separate receivable and payable control accounts per currency so foreign balances stay visible. Bank and credit-card accounts can be denominated in a foreign currency too, and the checks, expenses, and deposits that move through them take that currency.",
       "Your home currency is set when you create the organization, and Settings → Currencies treats it as fixed. The Currency box on Settings → Organizations still lets you pick another two-decimal currency (the Japanese yen and other currencies without cents aren’t offered), but changing it converts nothing — every posted amount keeps the value it was booked at — so leave it alone once the books have any activity. A customer’s or vendor’s currency locks once they have an invoice, bill, receipt, or payment on the books. And a bank or credit-card account’s currency is fixed once the account has activity. Set all three up correctly from the start.\n An organization that already kept its books in a currency without cents, such as the yen, before that rule keeps it and can still save its other settings, but it cannot enable foreign currencies or take card payments, and an organization backup from it cannot be restored.",
       "Settings → Currencies is where you enable the currencies you trade in. The page shows your home currency and lists each foreign currency you have turned on, with the codes of the receivable (AR control) and payable (AP control) accounts it uses and whether it is Active.",
       "To enable a foreign currency:",
       "Once enabled, a currency appears under Foreign currencies with an Active badge. Select Deactivate to stop offering it on new contacts and accounts; existing transactions are unaffected, but there is no Reactivate button on this page, so deactivate only when you are done with that currency. The list offers the major two-decimal currencies — USD, EUR, GBP, AUD, and the like. Currencies with no decimals or three, such as the Japanese yen, cannot be enabled yet.",
       "The very first time you enable any foreign currency, the app also creates two Other Expense accounts: Exchange Gain or Loss (for realized differences when a foreign invoice or bill settles) and Unrealized Gain or Loss (for period-end revaluation), numbered 7990 and 7991 unless those codes are already taken. Single-currency organizations never see this clutter, and you will not have to create either account by hand.",
       "The Currency box on the customer form (on the Payment & billing tab, shown once a foreign currency is enabled) and on the vendor form lists your home currency plus every active foreign currency. Leave it on the home currency unless that contact bills or pays in another one. Once the contact has an invoice, bill, receipt, or payment — draft or posted — the box is greyed out. The customer form explains “Currency is locked once the customer has transactions.”; the vendor form’s note reads “Currency is locked once a vendor has posted transactions.”, though a draft locks it just the same. Two customers, or two vendors, can only be merged when they share a currency. See\n Customers \n and\n Vendors .",
-      "A US-dollar chequing account or a credit card billed in euros needs its own account in your chart, denominated in that currency. Once a foreign currency is enabled, the account dialog offers a Currency box for Bank and Credit Card accounts only; every other account stays in your home currency.",
+      "A US-dollar checking account or a credit card billed in euros needs its own account in your chart, denominated in that currency. Once a foreign currency is enabled, the account dialog offers a Currency box for Bank and Credit Card accounts only; every other account stays in your home currency.",
       "To add a foreign bank or credit-card account:",
-      "The account’s currency is fixed once it has activity — the box is greyed out on Edit after that. Turn on the Currency column from the column menu on the Chart of Accounts to see each account’s currency at a glance. Cheques and expenses paid from a foreign account, and deposits into one, are converted at the rate on their date exactly like a foreign invoice (see Foreign documents below). To move money between a foreign account and a home one, use a transfer: the form asks for the Amount sent and the Amount received and books any difference to Exchange Gain or Loss — see\n Banking .",
+      "The account’s currency is fixed once it has activity — the box is greyed out on Edit after that. Turn on the Currency column from the column menu on the Chart of Accounts to see each account’s currency at a glance. Checks and expenses paid from a foreign account, and deposits into one, are converted at the rate on their date exactly like a foreign invoice (see Foreign documents below). To move money between a foreign account and a home one, use a transfer: the form asks for the Amount sent and the Amount received and books any difference to Exchange Gain or Loss — see\n Banking .",
       "A journal entry line on a foreign-currency account — a foreign bank or credit-card account, or a currency’s receivable or payable account — is entered in that account’s currency. Choose the account and a row opens under the line with the Debit and Credit in that currency, such as Debit (USD), and an Exchange rate filled in with the rate in force on the entry date: the rate a foreign document dated that day would lock. The line’s own Debit and Credit then show the home-currency equivalent, read-only, and those home amounts are what has to balance. If your bank used another rate, type it instead. A filled-in rate follows the Date if you change it; a rate you type, or one already saved with the entry, stays put.",
       "To record a foreign account’s opening balance:",
       "Each line keeps its foreign amount and rate. The entry’s page shows them under the account, editing the entry shows them as saved, and saving it unchanged leaves them exactly as they were. Rounding each converted line to the cent can leave an entry that balances in the foreign currency a cent out in home currency; when it does, the cent goes onto the largest converted line, as on a foreign document. A journal entry template or recurring schedule holds home amounts only, so a line from one on a foreign account works its foreign amount out at the entry date’s rate — check it before you post.",
@@ -6920,18 +6920,18 @@ export const docPages: DocPage[] =
       "To enter a rate by hand:",
       "Each rate you save (and each one the app fetches) shows up in the recent-rates table below the form — Date, Pair (for example USD → CAD), Rate, and a Source badge reading Manual or Api so you can tell which is which. When you post a foreign invoice, bill, or payment, the rate in force on its date is locked onto that document — it never moves afterward, even if the rate changes the next day.",
       "A date with no rate of its own — a weekend, a market holiday, or a date still in the future — simply uses the most recent rate on or before it: your latest manual rate if you have one, otherwise the latest fetched rate. You are not asked to confirm it. Because a manual rate always comes first, an older manual rate keeps winning over newer fetched rates until you enter a more recent one. The app stops only when there is no rate at all on or before the date and the one-time fetch comes back empty too — for example, on a self-hosted server with automatic rates switched off. Then, on a document form, the post is refused with the message “No exchange rate available for USD→CAD on or before .”, and a revaluation reports “Missing a closing rate — enter a manual rate for that date first.” Enter a manual rate for that date under Exchange rates and try again.",
-      "A sales or purchase document takes its currency from the customer or vendor — invoices, credit memos, sales receipts, and customer payments follow the customer; bills, vendor credits, and bill payments follow the vendor. A cheque, expense, or deposit takes the currency of the bank or credit-card account it is paid from or deposited into. There is no currency picker on any of these forms: when you invoice Stateside Imports or enter a bill from a US vendor, the amounts you type are simply in their currency.",
+      "A sales or purchase document takes its currency from the customer or vendor — invoices, credit memos, sales receipts, and customer payments follow the customer; bills, vendor credits, and bill payments follow the vendor. A check, expense, or deposit takes the currency of the bank or credit-card account it is paid from or deposited into. There is no currency picker on any of these forms: when you invoice Stateside Imports or enter a bill from a US vendor, the amounts you type are simply in their currency.",
       "Posting converts the document to your home currency at the rate in force on the document date, locks that rate onto the document, and posts the journal entry in home amounts with the foreign figures kept as a memo. On a posted foreign invoice, the Total row carries the currency code and a Home equivalent row underneath shows the home-currency value and the locked rate — for example, “Home equivalent (CAD @ 1.35)”.",
-      "A foreign invoice debits the receivable control account for that currency (in home amounts) and credits revenue, with sales tax broken out; a foreign bill credits the matching payable control account and debits the expense. A cheque or expense from a foreign account credits that account and debits the expense lines; a deposit into a foreign account debits it and credits each line’s source. Because each currency has its own control accounts, you can always see what is owed to and by you in each currency.",
+      "A foreign invoice debits the receivable control account for that currency (in home amounts) and credits revenue, with sales tax broken out; a foreign bill credits the matching payable control account and debits the expense. A check or expense from a foreign account credits that account and debits the expense lines; a deposit into a foreign account debits it and credits each line’s source. Because each currency has its own control accounts, you can always see what is owed to and by you in each currency.",
       "Posting converts a foreign document to home cents in pieces. The receivable, payable, or bank side is converted from the document total, while the other side is converted one journal line at a time — one line per income or expense account (split further by class and location) plus one per sales-tax account — each rounded to the nearest cent on its own. Those separately rounded lines can add up to a little more or less than the converted total. The app moves the difference onto the largest line so the entry balances exactly — the general ledger only accepts entries whose debits and credits match to the penny. It is a rounding plug, not an error. It is usually a cent, but an entry with many lines can need a few cents, because each line can round by up to half a cent.",
       "Undeposited Funds is a home-currency clearing account, so a deposit into a foreign bank account cannot batch receipts from it. When a foreign customer pays, choose the foreign bank account directly in Deposit to on the receipt instead of Undeposited Funds.",
-      "Every amount field on a foreign invoice or bill doubles as a quick calculator with + − × ÷. Start typing math — for example 1050+52.50 or 1000*1.35 — and a tape pops up showing each operation. Press Enter (or click away) to commit the final value into the field. You’ll find the same calculator on the money fields of most transaction forms — journal entries, cheques, deposits, transfers, payments, and the like — but not on every amount box in the app: some, such as a donation’s Amount or a customer’s opening Amount owed, take a plain number only.",
-      "What a foreign customer or vendor already owed when you started using LineLedger is entered in their own currency. In the Opening Balances workspace, the row for a foreign contact carries a currency badge, you type the balance in that currency, and the footer totals everything as “Entered (home currency)”. The opening document locks its exchange rate exactly like a normal invoice or bill. See\n Opening balances .",
+      "Every amount field on a foreign invoice or bill doubles as a quick calculator with + − × ÷. Start typing math — for example 1050+52.50 or 1000*1.35 — and a tape pops up showing each operation. Press Enter (or click away) to commit the final value into the field. You’ll find the same calculator on the money fields of most transaction forms — journal entries, checks, deposits, transfers, payments, and the like — but not on every amount box in the app: some, such as a donation’s Amount or a customer’s opening Amount owed, take a plain number only.",
+      "What a foreign customer or vendor already owed when you started using Juniper Tally is entered in their own currency. In the Opening Balances workspace, the row for a foreign contact carries a currency badge, you type the balance in that currency, and the footer totals everything as “Entered (home currency)”. The opening document locks its exchange rate exactly like a normal invoice or bill. See\n Opening balances .",
       "A foreign bank or credit-card account’s opening balance is a journal entry in its own currency, as described under Journal entries on a foreign account above. The workspace’s draft trial balance can hold a target for the account, but it never posts one: the trial balance has the home-currency value and not the balance in the account’s currency.",
       "Exchange rates move between the day you book a foreign invoice or bill and the day it is paid. When you settle it at a different rate than it was booked at, the difference in home-currency terms is a realized exchange gain or loss, and the app posts it for you to the Exchange Gain or Loss account.",
       "Say you invoice Stateside Imports 1,000 USD when the rate is 1.35 — you book 1,350 CAD of receivable. They pay 1,000 USD when the rate is 1.30, worth 1,300 CAD. The app applies the payment, posts the 50 CAD shortfall to Exchange Gain or Loss as a loss, and clears the receivable to exactly zero. A favourable move produces a gain instead.",
       "Paying a foreign vendor bill works the same way in reverse: the payable is cleared at each bill’s locked rate, the bank is credited at the payment-date rate, and the difference lands in Exchange Gain or Loss. A cross-currency transfer between two of your own accounts books its spread there too. A sales receipt never produces a gain or loss, because the sale and the cash settle at the same moment.",
-      "A cheque line coded to a control account — Accounts Receivable (USD) when you refund a US customer’s credit balance, say — asks for the customer or vendor whose balance it settles, prefilled from the payee when the payee holds that role, and it carries no sales tax, because the balance already includes the tax the original invoice or bill recorded. The name is required when you post, not when you save a draft.",
+      "A check line coded to a control account — Accounts Receivable (USD) when you refund a US customer’s credit balance, say — asks for the customer or vendor whose balance it settles, prefilled from the payee when the payee holds that role, and it carries no sales tax, because the balance already includes the tax the original invoice or bill recorded. The name is required when you post, not when you save a draft.",
       "Balances still open at period end — foreign bank and credit-card accounts, plus foreign AR and AP — are worth more or less in home currency as rates move, even though no payment has happened. Revaluation, also called the Home Currency Adjustment, restates those open balances at the closing rate so your period-end statements are accurate.",
       "To run a revaluation:",
       "Revaluation restates open foreign balances at the closing rate and posts the difference as an unrealized gain or loss to the Unrealized Gain or Loss account, in a journal entry titled “Home currency adjustment” for the As of date. A second entry dated the next day reverses it automatically, so the adjustment never compounds into the new period or double-counts with the realized gain or loss booked when the balance eventually settles. If every balance already matches the closing rates, nothing posts and the page tells you so. A given date can only be revalued once.",
@@ -6944,7 +6944,7 @@ export const docPages: DocPage[] =
       "Leave the opening balance blank. A foreign-currency account can’t take an opening balance here, but the Opening balance (optional) box may stay on screen after you pick the currency — it only gives way to a note saying so once the dialog refreshes. Anything you type in it is discarded when you save. Record the starting balance with a journal entry at the correct exchange rate instead.",
       "Select Save.",
       "Open Accounting → Journal, select New entry, and set the Date to the day the balance was carried over.",
-      "On the first line, choose the foreign account — USD Chequing, say — and type its balance under Debit (USD), for example 10,000.00. Check the Exchange rate; at 1.35 the line shows 13,500.00 as its home equivalent.",
+      "On the first line, choose the foreign account — USD Checking, say — and type its balance under Debit (USD), for example 10,000.00. Check the Exchange rate; at 1.35 the line shows 13,500.00 as its home equivalent.",
       "On the second line, choose Opening Balance Equity and type the same home amount, 13,500.00, under Credit.",
       "Select Post entry. The account now holds 10,000.00 USD, carried at 13,500.00 CAD, and period-end revaluation restates exactly those 10,000.00 USD.",
       "On Settings → Currencies, find the Exchange rates section.",
@@ -6956,7 +6956,7 @@ export const docPages: DocPage[] =
       "Settings → Currencies — enable currencies, manage rates, and run revaluation.",
       "Customers and Vendors — set the one currency each contact transacts in.",
       "Accounting — the Chart of Accounts, where foreign bank and credit-card accounts live.",
-      "Banking — cross-currency transfers, deposits, and cheques.",
+      "Banking — cross-currency transfers, deposits, and checks.",
       "Opening balances — what foreign customers and vendors owed before you started.",
       "Reports — every report reads home amounts, and a report group can only combine organizations that share a home currency."
     ],
@@ -6975,7 +6975,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Each customer or vendor transacts in one declared currency. All of their invoices, bills, and payments use it, and the app keeps separate receivable and payable control accounts per currency so foreign balances stay visible. Bank and credit-card accounts can be denominated in a foreign currency too, and the cheques, expenses, and deposits that move through them take that currency."
+        "text": "Each customer or vendor transacts in one declared currency. All of their invoices, bills, and payments use it, and the app keeps separate receivable and payable control accounts per currency so foreign balances stay visible. Bank and credit-card accounts can be denominated in a foreign currency too, and the checks, expenses, and deposits that move through them take that currency."
       },
       {
         "type": "callout",
@@ -7034,7 +7034,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "A US-dollar chequing account or a credit card billed in euros needs its own account in your chart, denominated in that currency. Once a foreign currency is enabled, the account dialog offers a Currency box for Bank and Credit Card accounts only; every other account stays in your home currency."
+        "text": "A US-dollar checking account or a credit card billed in euros needs its own account in your chart, denominated in that currency. Once a foreign currency is enabled, the account dialog offers a Currency box for Bank and Credit Card accounts only; every other account stays in your home currency."
       },
       {
         "type": "paragraph",
@@ -7058,7 +7058,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The account’s currency is fixed once it has activity — the box is greyed out on Edit after that. Turn on the Currency column from the column menu on the Chart of Accounts to see each account’s currency at a glance. Cheques and expenses paid from a foreign account, and deposits into one, are converted at the rate on their date exactly like a foreign invoice (see Foreign documents below). To move money between a foreign account and a home one, use a transfer: the form asks for the Amount sent and the Amount received and books any difference to Exchange Gain or Loss — see\n Banking ."
+        "text": "The account’s currency is fixed once it has activity — the box is greyed out on Edit after that. Turn on the Currency column from the column menu on the Chart of Accounts to see each account’s currency at a glance. Checks and expenses paid from a foreign account, and deposits into one, are converted at the rate on their date exactly like a foreign invoice (see Foreign documents below). To move money between a foreign account and a home one, use a transfer: the form asks for the Amount sent and the Amount received and books any difference to Exchange Gain or Loss — see\n Banking ."
       },
       {
         "type": "heading",
@@ -7077,7 +7077,7 @@ export const docPages: DocPage[] =
         "ordered": true,
         "items": [
           "Open Accounting → Journal, select New entry, and set the Date to the day the balance was carried over.",
-          "On the first line, choose the foreign account — USD Chequing, say — and type its balance under Debit (USD), for example 10,000.00. Check the Exchange rate; at 1.35 the line shows 13,500.00 as its home equivalent.",
+          "On the first line, choose the foreign account — USD Checking, say — and type its balance under Debit (USD), for example 10,000.00. Check the Exchange rate; at 1.35 the line shows 13,500.00 as its home equivalent.",
           "On the second line, choose Opening Balance Equity and type the same home amount, 13,500.00, under Credit.",
           "Select Post entry. The account now holds 10,000.00 USD, carried at 13,500.00 CAD, and period-end revaluation restates exactly those 10,000.00 USD."
         ]
@@ -7139,7 +7139,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "A sales or purchase document takes its currency from the customer or vendor — invoices, credit memos, sales receipts, and customer payments follow the customer; bills, vendor credits, and bill payments follow the vendor. A cheque, expense, or deposit takes the currency of the bank or credit-card account it is paid from or deposited into. There is no currency picker on any of these forms: when you invoice Stateside Imports or enter a bill from a US vendor, the amounts you type are simply in their currency."
+        "text": "A sales or purchase document takes its currency from the customer or vendor — invoices, credit memos, sales receipts, and customer payments follow the customer; bills, vendor credits, and bill payments follow the vendor. A check, expense, or deposit takes the currency of the bank or credit-card account it is paid from or deposited into. There is no currency picker on any of these forms: when you invoice Stateside Imports or enter a bill from a US vendor, the amounts you type are simply in their currency."
       },
       {
         "type": "paragraph",
@@ -7155,7 +7155,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "Note",
-        "text": "A foreign invoice debits the receivable control account for that currency (in home amounts) and credits revenue, with sales tax broken out; a foreign bill credits the matching payable control account and debits the expense. A cheque or expense from a foreign account credits that account and debits the expense lines; a deposit into a foreign account debits it and credits each line’s source. Because each currency has its own control accounts, you can always see what is owed to and by you in each currency."
+        "text": "A foreign invoice debits the receivable control account for that currency (in home amounts) and credits revenue, with sales tax broken out; a foreign bill credits the matching payable control account and debits the expense. A check or expense from a foreign account credits that account and debits the expense lines; a deposit into a foreign account debits it and credits each line’s source. Because each currency has its own control accounts, you can always see what is owed to and by you in each currency."
       },
       {
         "type": "callout",
@@ -7173,7 +7173,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "tip",
         "heading": "Tip",
-        "text": "Every amount field on a foreign invoice or bill doubles as a quick calculator with + − × ÷. Start typing math — for example 1050+52.50 or 1000*1.35 — and a tape pops up showing each operation. Press Enter (or click away) to commit the final value into the field. You’ll find the same calculator on the money fields of most transaction forms — journal entries, cheques, deposits, transfers, payments, and the like — but not on every amount box in the app: some, such as a donation’s Amount or a customer’s opening Amount owed, take a plain number only."
+        "text": "Every amount field on a foreign invoice or bill doubles as a quick calculator with + − × ÷. Start typing math — for example 1050+52.50 or 1000*1.35 — and a tape pops up showing each operation. Press Enter (or click away) to commit the final value into the field. You’ll find the same calculator on the money fields of most transaction forms — journal entries, checks, deposits, transfers, payments, and the like — but not on every amount box in the app: some, such as a donation’s Amount or a customer’s opening Amount owed, take a plain number only."
       },
       {
         "type": "heading",
@@ -7181,7 +7181,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "What a foreign customer or vendor already owed when you started using LineLedger is entered in their own currency. In the Opening Balances workspace, the row for a foreign contact carries a currency badge, you type the balance in that currency, and the footer totals everything as “Entered (home currency)”. The opening document locks its exchange rate exactly like a normal invoice or bill. See\n Opening balances ."
+        "text": "What a foreign customer or vendor already owed when you started using Juniper Tally is entered in their own currency. In the Opening Balances workspace, the row for a foreign contact carries a currency badge, you type the balance in that currency, and the footer totals everything as “Entered (home currency)”. The opening document locks its exchange rate exactly like a normal invoice or bill. See\n Opening balances ."
       },
       {
         "type": "paragraph",
@@ -7208,8 +7208,8 @@ export const docPages: DocPage[] =
       {
         "type": "callout",
         "kind": "note",
-        "heading": "Settling a foreign balance by cheque",
-        "text": "A cheque line coded to a control account — Accounts Receivable (USD) when you refund a US customer’s credit balance, say — asks for the customer or vendor whose balance it settles, prefilled from the payee when the payee holds that role, and it carries no sales tax, because the balance already includes the tax the original invoice or bill recorded. The name is required when you post, not when you save a draft."
+        "heading": "Settling a foreign balance by check",
+        "text": "A check line coded to a control account — Accounts Receivable (USD) when you refund a US customer’s credit balance, say — asks for the customer or vendor whose balance it settles, prefilled from the payee when the payee holds that role, and it carries no sales tax, because the balance already includes the tax the original invoice or bill recorded. The name is required when you post, not when you save a draft."
       },
       {
         "type": "heading",
@@ -7259,7 +7259,7 @@ export const docPages: DocPage[] =
           "Settings → Currencies — enable currencies, manage rates, and run revaluation.",
           "Customers and Vendors — set the one currency each contact transacts in.",
           "Accounting — the Chart of Accounts, where foreign bank and credit-card accounts live.",
-          "Banking — cross-currency transfers, deposits, and cheques.",
+          "Banking — cross-currency transfers, deposits, and checks.",
           "Opening balances — what foreign customers and vendors owed before you started.",
           "Reports — every report reads home amounts, and a report group can only combine organizations that share a home currency."
         ]
@@ -7270,21 +7270,21 @@ export const docPages: DocPage[] =
     "slug": "opening-balances",
     "title": "Opening balances",
     "heading": "Opening balances",
-    "subheading": "Bring a whole set of books across as of one date — a draft trial balance, what customers owed you, what you owed vendors, and the cheques and deposits that had not cleared.",
+    "subheading": "Bring a whole set of books across as of one date — a draft trial balance, what customers owed you, what you owed vendors, and the checks and deposits that had not cleared.",
     "paragraphs": [
-      "“Opening balance” means three different things in LineLedger, and it pays to land on the right one. The first is the Opening balance (optional) field on the New account dialog — a one-off starting figure for a single bank, loan, or equipment account, described under\n Accounting . The second is the QuickBooks migration wizard’s Opening balances mode, which loads your old trial balance for you as part of a guided import — see\n Migrating from QuickBooks . The third is this page: the Opening balances workspace, for an organization that was created without an import and now needs to bring its history in after setup. It holds your old system’s closing figures as targets, lets you fill in the customer, vendor, and bank detail behind them, and keeps one opening journal entry in step with every save. The examples below use our sample business, Demo Company Inc.",
-      "Open Accounting → Opening balances from the sidebar. The entry appears only for the organization’s Owner — the workspace posts directly to the ledger and sets the lock date, so it is deliberately not offered to Admins, Accountants, or anyone on a custom role, and the pages refuse anyone else who types the address. Inside, a row of tabs runs across the top: Overview, Trial balance, Customers (AR), Vendors (AP), Outstanding cheques, and Deposits in transit. The heading reminds you of the as-of date and that “Everything here stays editable — the ledger follows every save.”",
-      "Use it when you are switching to LineLedger part-way through your history and want the books to open exactly where the old ones closed: an existing business moving from another program, a spreadsheet, or an accountant’s year-end package. If you are starting a brand-new business with nothing to carry over, you do not need it. If your old system is QuickBooks, the migration wizard’s Opening balances mode is the other route, and it does not feed this workspace: it posts its own opening journal entry on the conversion date, so the Trial balance tab here starts empty. Finishing that migration also locks the books through the conversion date, and until the lock is lifted the workspace cannot post anything dated on or before it — not the opening entry, and not an outstanding cheque written before that date. See\n Accounting → Period locking \n for how to lift a lock.",
+      "“Opening balance” means three different things in Juniper Tally, and it pays to land on the right one. The first is the Opening balance (optional) field on the New account dialog — a one-off starting figure for a single bank, loan, or equipment account, described under\n Accounting . The second is the QuickBooks migration wizard’s Opening balances mode, which loads your old trial balance for you as part of a guided import — see\n Migrating from QuickBooks . The third is this page: the Opening balances workspace, for an organization that was created without an import and now needs to bring its history in after setup. It holds your old system’s closing figures as targets, lets you fill in the customer, vendor, and bank detail behind them, and keeps one opening journal entry in step with every save. The examples below use our sample business, Demo Company Inc.",
+      "Open Accounting → Opening balances from the sidebar. The entry appears only for the organization’s Owner — the workspace posts directly to the ledger and sets the lock date, so it is deliberately not offered to Admins, Accountants, or anyone on a custom role, and the pages refuse anyone else who types the address. Inside, a row of tabs runs across the top: Overview, Trial balance, Customers (AR), Vendors (AP), Outstanding checks, and Deposits in transit. The heading reminds you of the as-of date and that “Everything here stays editable — the ledger follows every save.”",
+      "Use it when you are switching to Juniper Tally part-way through your history and want the books to open exactly where the old ones closed: an existing business moving from another program, a spreadsheet, or an accountant’s year-end package. If you are starting a brand-new business with nothing to carry over, you do not need it. If your old system is QuickBooks, the migration wizard’s Opening balances mode is the other route, and it does not feed this workspace: it posts its own opening journal entry on the conversion date, so the Trial balance tab here starts empty. Finishing that migration also locks the books through the conversion date, and until the lock is lifted the workspace cannot post anything dated on or before it — not the opening entry, and not an outstanding check written before that date. See\n Accounting → Period locking \n for how to lift a lock.",
       "Everything in the workspace is carried over as of one date — the Conversion date card on the Overview tab calls it “the date your balances are carried over as of — usually your last fiscal year-end in the old system.” The app suggests the end of your previous fiscal year; for Demo Company Inc., whose fiscal year follows the calendar, that is December 31 of last year. The opening journal entry is dated this day, and so is every opening invoice, bill, and credit you enter on the AR and AP tabs.",
       "To set or change the as-of date:",
-      "Pick the date before you enter detail. Moving it later re-dates the opening journal entry, but the opening invoices, bills, cheques, and deposits you have already saved stay on the dates they were given — so an opening invoice dated the old as-of date would then sit inside your new opening period. The date field is locked once you Finalize & lock.",
+      "Pick the date before you enter detail. Moving it later re-dates the opening journal entry, but the opening invoices, bills, checks, and deposits you have already saved stay on the dates they were given — so an opening invoice dated the old as-of date would then sit inside your new opening period. The date field is locked once you Finalize & lock.",
       "The Overview is a live reconciliation between what you said the balances should be (the draft) and what the ledger actually holds. Each card answers one question:",
       "Figures turn green when they tie and amber while a difference remains. Work the tabs until Unexplained balance and both Still to explain lines read zero — that is the whole job.",
       "The Trial balance tab holds your targets: one row per account, with the closing Debit or Credit balance from your old system. The tab says it plainly — “Every save updates the books; AR, AP and Inventory rows are targets for their own tabs and are never posted from here.” Accounts Receivable, Accounts Payable, and Inventory rows carry a “sub-ledger target” badge because their balances are satisfied by customer, vendor, and stock detail rather than by this grid. You can load the grid from a CSV file or type it in, and the two mix freely.",
       "To import a trial balance from a CSV file:",
       "To add or change a target by hand:",
       "The Totals footer adds up both columns. If they differ, an extra line — Out of balance (goes to Opening Balance Equity) — shows the gap, and the Overview’s Imbalance turns amber. Every Debit and Credit cell doubles as a calculator: type 1250+300 or 4800/12 and press Enter to commit the result.",
-      "The workspace keeps exactly one journal entry, dated the as-of date, with the memo “Opening balances — draft trial balance”. For each target account other than AR, AP, Inventory, and a foreign-currency account, it works out what is already posted to that account on or before the as-of date — a per-account opening balance you entered when creating the account, an outstanding cheque, a fixed-asset import — and posts only the difference, so the account lands exactly on its target. Debits and credits that do not offset each other are plugged to Opening Balance Equity (called Opening Balance Net Assets in a non-profit chart). The entry is re-posted in place every time a target changes, and voided if you clear every target; each re-post is recorded in the audit log. AR, AP, and Inventory are never plugged: a lump-sum line on a control account has no customer or vendor behind it and would show up as “Unattributed” on your aging reports.",
+      "The workspace keeps exactly one journal entry, dated the as-of date, with the memo “Opening balances — draft trial balance”. For each target account other than AR, AP, Inventory, and a foreign-currency account, it works out what is already posted to that account on or before the as-of date — a per-account opening balance you entered when creating the account, an outstanding check, a fixed-asset import — and posts only the difference, so the account lands exactly on its target. Debits and credits that do not offset each other are plugged to Opening Balance Equity (called Opening Balance Net Assets in a non-profit chart). The entry is re-posted in place every time a target changes, and voided if you clear every target; each re-post is recorded in the audit log. AR, AP, and Inventory are never plugged: a lump-sum line on a control account has no customer or vendor behind it and would show up as “Unattributed” on your aging reports.",
       "The workspace never posts a row on a foreign-currency account, and the grid marks it “target for a USD journal entry” (or whichever currency the account is in). The trial balance has only the account’s home-currency value, but its balance also has to be held in its own currency, or the period-end revaluation would write the whole balance off as an unrealized loss. Record the balance with a journal entry dated on or before the as-of date — the amount in the account’s currency at the exchange rate, against Opening Balance Equity. Until that entry is posted, the target sits in the Unexplained balance on the Overview. See\n Multi-currency .",
       "The Customers (AR) and Vendors (AP) tabs are mirror images. Each lists every customer or vendor with three columns — Customer (or Vendor), Opening document no., and Opening balance — and a search box at the top. What you type in Opening balance becomes a real opening document dated the as-of date: a positive customer balance is an opening invoice, a negative one (type a minus sign) an opening credit memo; a positive vendor balance is an opening bill, a negative one an opening vendor credit. Because they are real documents, the customer’s statement, AR Aging, AP Aging, and Open Invoices all show them from day one, and a payment received later is applied to them like any other invoice or bill.",
       "To enter opening balances per customer or vendor:",
@@ -7292,18 +7292,18 @@ export const docPages: DocPage[] =
       "To import balances from a CSV file:",
       "An opening invoice debits Accounts Receivable and credits Opening Balance Equity; an opening credit memo does the reverse. An opening bill debits Opening Balance Equity and credits Accounts Payable; an opening vendor credit does the reverse. No revenue, expense, or sales tax is touched — the sale or purchase was already reported in your old system. For a foreign-currency contact the posting goes to that currency’s AR or AP account at the rate on the as-of date; see\n Multi-currency .",
       "An opening invoice that already has a payment applied cannot be rewritten from the grid — the save is refused and tells you to adjust it from the invoice screen instead. The New customer form has a one-at-a-time version of the same thing: an Opening balance box with Amount owed and As of date, offered only while you are creating the customer. It posts an opening invoice dated the As of date on that form, which defaults to today — set it to the workspace’s as-of date so the invoice lands in the opening period — and the Customers (AR) tab then lists it like any other. Once the workspace has been opened, an Owner also sees a tip in that box linking to the Customers (AR) tab. The New vendor form has no opening balance field; enter what you owed each vendor on the Vendors (AP) tab.",
-      "Your old system’s bank balance is a book balance: it already deducts cheques you wrote that had not cleared, and already includes deposits the bank had not yet shown. The Outstanding cheques and Deposits in transit tabs carry those items across as real, posted cheques and deposits at their original dates — “so a future reconciliation can tick it when it cashes,” as the cheques tab puts it. Without them, your first reconciliation could never balance.",
-      "To add an outstanding cheque:",
+      "Your old system’s bank balance is a book balance: it already deducts checks you wrote that had not cleared, and already includes deposits the bank had not yet shown. The Outstanding checks and Deposits in transit tabs carry those items across as real, posted checks and deposits at their original dates — “so a future reconciliation can tick it when it cashes,” as the checks tab puts it. Without them, your first reconciliation could never balance.",
+      "To add an outstanding check:",
       "To add a deposit in transit:",
-      "Both tabs also take a CSV: select Import, then Download template. The cheques file has bank_account_code, cheque_no, cheque_date, payee_name, amount, and memo, and rows whose cheque number already exists on that bank are skipped, so it is safe to re-run. The deposits file has bank_account_code, deposit_date, description, amount, and memo — deposits get generated numbers, so import that file once. Use the pencil icon on a row to edit an item and the trash icon to remove it; removing voids its posting and re-nets the bank. Only home-currency bank accounts are offered; record a foreign bank’s opening items with a journal entry at the correct exchange rate.",
-      "An outstanding cheque debits Opening Balance Equity and credits the bank, dated the day the cheque was written; a deposit in transit debits the bank and credits Opening Balance Equity, dated the day it was deposited. The opening journal entry then nets the bank to your book balance target, which means its own bank line equals the statement-side balance — book balance plus outstanding cheques minus deposits in transit. That line is marked cleared, so when you start the account’s first reconciliation it is ticked for you, while the carried-over cheques and deposits stay unticked until they show up on a statement. Type the First rec beginning balance from the Bank math card (or the Bank accounts card on the Overview) as that reconciliation’s Beginning balance. See\n Banking .",
-      "Editing an existing outstanding cheque or deposit in transit holds an edit lock while the dialog is open. If a teammate already has that item open, you see who is editing instead of the form, and Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released.",
+      "Both tabs also take a CSV: select Import, then Download template. The checks file has bank_account_code, cheque_no, cheque_date, payee_name, amount, and memo, and rows whose check number already exists on that bank are skipped, so it is safe to re-run. The deposits file has bank_account_code, deposit_date, description, amount, and memo — deposits get generated numbers, so import that file once. Use the pencil icon on a row to edit an item and the trash icon to remove it; removing voids its posting and re-nets the bank. Only home-currency bank accounts are offered; record a foreign bank’s opening items with a journal entry at the correct exchange rate.",
+      "An outstanding check debits Opening Balance Equity and credits the bank, dated the day the check was written; a deposit in transit debits the bank and credits Opening Balance Equity, dated the day it was deposited. The opening journal entry then nets the bank to your book balance target, which means its own bank line equals the statement-side balance — book balance plus outstanding checks minus deposits in transit. That line is marked cleared, so when you start the account’s first reconciliation it is ticked for you, while the carried-over checks and deposits stay unticked until they show up on a statement. Type the First rec beginning balance from the Bank math card (or the Bank accounts card on the Overview) as that reconciliation’s Beginning balance. See\n Banking .",
+      "Editing an existing outstanding check or deposit in transit holds an edit lock while the dialog is open. If a teammate already has that item open, you see who is editing instead of the form, and Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released.",
       "The Other opening data card at the bottom of the Overview tab covers the three sub-ledgers that are not bank, customer, or vendor detail. Inventory and fixed assets are CSV imports — the same importers the QuickBooks wizard uses — dated the as-of date. An Inventory target on the draft is a sub-ledger target, so it is met by the stock you load and never posted from the grid.",
-      "The fixed-asset import does not re-net the opening journal entry when it finishes. If your draft already has targets for the asset or accumulated depreciation accounts, those accounts are counted twice — once by the draft, once by the register — and the Unexplained balance is off by the same amount, with nothing on the page to flag it. The opening entry catches up the next time it is re-netted: the next target you add, change, or remove on the Trial balance tab; a trial balance import that adds, changes, or removes a target; a new as-of date; or the next outstanding cheque or deposit in transit you add, edit, or remove. The simplest way to avoid the gap is to load the fixed-asset register first and enter the trial balance afterwards.",
+      "The fixed-asset import does not re-net the opening journal entry when it finishes. If your draft already has targets for the asset or accumulated depreciation accounts, those accounts are counted twice — once by the draft, once by the register — and the Unexplained balance is off by the same amount, with nothing on the page to flag it. The opening entry catches up the next time it is re-netted: the next target you add, change, or remove on the Trial balance tab; a trial balance import that adds, changes, or removes a target; a new as-of date; or the next outstanding check or deposit in transit you add, edit, or remove. The simplest way to avoid the gap is to load the fixed-asset register first and enter the trial balance afterwards.",
       "Nothing locks on its own. When the Overview reads green — Unexplained balance at zero and nothing Still to explain — you can close the opening period so that day-to-day bookkeeping cannot drift into it.",
       "To finalize the opening balances:",
       "Finalizing sets the organization’s lock date to the as-of date — the same period lock described under Accounting — and records the change in the audit log. Every field in the workspace becomes read-only and a banner explains that the books are locked through that date. To change something later, select Un-finalize on the Overview tab: it re-opens the workspace and lifts the lock, but only if the lock date is still the one this workspace set. If you have since closed a later period, that lock is left alone. See\n Accounting → Period locking .",
-      "Until you finalize, the workspace is a living draft. Correct a target and the opening entry is re-posted in place; remove one and the books are re-netted without it; edit an outstanding cheque and its posting is re-posted; remove a deposit and it is voided. Your accountant sends a revised year-end three months in? Re-import the trial balance and the ledger follows. Each change is written to the audit log, and the opening journal entry itself shows in the Journal like any other entry, with its lines labelled “Opening balance target” per account and “Opening Balance Equity (plug to balance)”.",
+      "Until you finalize, the workspace is a living draft. Correct a target and the opening entry is re-posted in place; remove one and the books are re-netted without it; edit an outstanding check and its posting is re-posted; remove a deposit and it is voided. Your accountant sends a revised year-end three months in? Re-import the trial balance and the ledger follows. Each change is written to the audit log, and the opening journal entry itself shows in the Journal like any other entry, with its lines labelled “Opening balance target” per account and “Opening Balance Equity (plug to balance)”.",
       "Two things stop the opening entry from being re-posted: a lock date on or after the as-of date (set by a period lock, or by a finished QuickBooks migration), and a bank line that a completed reconciliation has already cleared. Your save still goes through, but a red banner appears at the top of every tab — “The ledger could not be updated to match the draft” — with the reason and a Retry button. Lift the lock or undo the reconciliation, then select Retry.",
       "Before you finalize, confirm the ledger against the closing reports from your old system. Run each report as of the as-of date:",
       "All of these are described under\n Reports .",
@@ -7313,7 +7313,7 @@ export const docPages: DocPage[] =
       "Draft trial balance — Targets (debits), Targets (credits), and the Imbalance between them. Edit the draft opens the Trial balance tab.",
       "Unexplained balance — the amount sitting in Opening Balance Equity that nothing explains yet. It reads “Everything ties: the books fully explain the draft trial balance.” at zero, and otherwise “Sitting in Opening Balance Equity until the remaining detail is entered or the draft is corrected.”",
       "Customers owe you (AR) and You owe vendors (AP) — the Draft target for the control account, the total Entered per contact, and what is Still to explain. Enter balances opens the matching tab.",
-      "Bank accounts — one row per bank or credit-card account with a target or outstanding items: Book balance (target), Outstanding cheques, Deposits in transit, and First rec beginning balance. That last column is the figure to type into the account’s first reconciliation.",
+      "Bank accounts — one row per bank or credit-card account with a target or outstanding items: Book balance (target), Outstanding checks, Deposits in transit, and First rec beginning balance. That last column is the figure to type into the account’s first reconciliation.",
       "Other opening data — Inventory on hand, Fixed assets, and Payroll year-to-date, each with a way to load or check that data.",
       "On the Trial balance tab, select Import in the top-right corner.",
       "Select Download template to get a file with three columns — account_code, debit, credit — and fill in one row per account using your own account codes. Put each balance on one side only; leave the other column blank. A QuickBooks trial balance export lists every account, and rows with nothing in either column are simply skipped.",
@@ -7324,14 +7324,14 @@ export const docPages: DocPage[] =
       "To drop a target, select the trash icon on its row and confirm “Remove this target? The books will be re-netted without it.”",
       "Add your customers and vendors first — the grid lists contacts that already exist and tells you so if there are none. See Customers and Vendors .",
       "Open the Customers (AR) or Vendors (AP) tab. Use Search customers… or Search vendors… to find a row on a long list.",
-      "Optionally type the number the document had in your old system in Opening document no. — for example INV-10020 or BILL-88213 — so the reference on the customer’s statement matches their records. Leave it on Auto and LineLedger generates one with an OB prefix. The number must be unique within the organization and at most 40 characters; the app tells you if it is already taken.",
+      "Optionally type the number the document had in your old system in Opening document no. — for example INV-10020 or BILL-88213 — so the reference on the customer’s statement matches their records. Leave it on Auto and Juniper Tally generates one with an OB prefix. The number must be unique within the organization and at most 40 characters; the app tells you if it is already taken.",
       "Type the Opening balance in the contact’s currency (a badge marks a foreign-currency contact) and move to the next cell. The document posts as soon as you leave the cell.",
       "Select Import on the tab, then Download template. The columns are customer_display_name (or vendor_display_name) and balance, plus an optional document_no; the display name must match a contact exactly.",
       "Enter one row per contact, using a minus sign for a credit, choose the file, and select Preview. Rows are marked create, update, or unchanged.",
       "Select Import. Re-importing corrected figures updates the same opening documents rather than adding new ones.",
-      "On the Outstanding cheques tab, select Add cheque.",
-      "In the Add outstanding cheque dialog, choose the Bank account, enter the Cheque #, its Original date (the day it was written, not the as-of date), the Payee, and the Amount, plus a Memo (optional).",
-      "Select Save. The cheque appears in the list with its Cheque #, Date, Payee, Bank, and Amount, and the Bank math card underneath updates.",
+      "On the Outstanding checks tab, select Add check.",
+      "In the Add outstanding check dialog, choose the Bank account, enter the Check #, its Original date (the day it was written, not the as-of date), the Payee, and the Amount, plus a Memo (optional).",
+      "Select Save. The check appears in the list with its Check #, Date, Payee, Bank, and Amount, and the Bank math card underneath updates.",
       "On the Deposits in transit tab, select Add deposit.",
       "In the Add deposit in transit dialog, choose the Bank account, enter the Original date and Amount, and add a Description (optional) and Memo (optional).",
       "Select Save. Deposits are numbered automatically with an OBD prefix.",
@@ -7348,7 +7348,7 @@ export const docPages: DocPage[] =
     "blocks": [
       {
         "type": "paragraph",
-        "text": "“Opening balance” means three different things in LineLedger, and it pays to land on the right one. The first is the Opening balance (optional) field on the New account dialog — a one-off starting figure for a single bank, loan, or equipment account, described under\n Accounting . The second is the QuickBooks migration wizard’s Opening balances mode, which loads your old trial balance for you as part of a guided import — see\n Migrating from QuickBooks . The third is this page: the Opening balances workspace, for an organization that was created without an import and now needs to bring its history in after setup. It holds your old system’s closing figures as targets, lets you fill in the customer, vendor, and bank detail behind them, and keeps one opening journal entry in step with every save. The examples below use our sample business, Demo Company Inc."
+        "text": "“Opening balance” means three different things in Juniper Tally, and it pays to land on the right one. The first is the Opening balance (optional) field on the New account dialog — a one-off starting figure for a single bank, loan, or equipment account, described under\n Accounting . The second is the QuickBooks migration wizard’s Opening balances mode, which loads your old trial balance for you as part of a guided import — see\n Migrating from QuickBooks . The third is this page: the Opening balances workspace, for an organization that was created without an import and now needs to bring its history in after setup. It holds your old system’s closing figures as targets, lets you fill in the customer, vendor, and bank detail behind them, and keeps one opening journal entry in step with every save. The examples below use our sample business, Demo Company Inc."
       },
       {
         "type": "heading",
@@ -7356,7 +7356,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Open Accounting → Opening balances from the sidebar. The entry appears only for the organization’s Owner — the workspace posts directly to the ledger and sets the lock date, so it is deliberately not offered to Admins, Accountants, or anyone on a custom role, and the pages refuse anyone else who types the address. Inside, a row of tabs runs across the top: Overview, Trial balance, Customers (AR), Vendors (AP), Outstanding cheques, and Deposits in transit. The heading reminds you of the as-of date and that “Everything here stays editable — the ledger follows every save.”"
+        "text": "Open Accounting → Opening balances from the sidebar. The entry appears only for the organization’s Owner — the workspace posts directly to the ledger and sets the lock date, so it is deliberately not offered to Admins, Accountants, or anyone on a custom role, and the pages refuse anyone else who types the address. Inside, a row of tabs runs across the top: Overview, Trial balance, Customers (AR), Vendors (AP), Outstanding checks, and Deposits in transit. The heading reminds you of the as-of date and that “Everything here stays editable — the ledger follows every save.”"
       },
       {
         "type": "figure",
@@ -7368,7 +7368,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "When to use the workspace",
-        "text": "Use it when you are switching to LineLedger part-way through your history and want the books to open exactly where the old ones closed: an existing business moving from another program, a spreadsheet, or an accountant’s year-end package. If you are starting a brand-new business with nothing to carry over, you do not need it. If your old system is QuickBooks, the migration wizard’s Opening balances mode is the other route, and it does not feed this workspace: it posts its own opening journal entry on the conversion date, so the Trial balance tab here starts empty. Finishing that migration also locks the books through the conversion date, and until the lock is lifted the workspace cannot post anything dated on or before it — not the opening entry, and not an outstanding cheque written before that date. See\n Accounting → Period locking \n for how to lift a lock."
+        "text": "Use it when you are switching to Juniper Tally part-way through your history and want the books to open exactly where the old ones closed: an existing business moving from another program, a spreadsheet, or an accountant’s year-end package. If you are starting a brand-new business with nothing to carry over, you do not need it. If your old system is QuickBooks, the migration wizard’s Opening balances mode is the other route, and it does not feed this workspace: it posts its own opening journal entry on the conversion date, so the Trial balance tab here starts empty. Finishing that migration also locks the books through the conversion date, and until the lock is lifted the workspace cannot post anything dated on or before it — not the opening entry, and not an outstanding check written before that date. See\n Accounting → Period locking \n for how to lift a lock."
       },
       {
         "type": "heading",
@@ -7395,7 +7395,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "warning",
         "heading": "Heads up",
-        "text": "Pick the date before you enter detail. Moving it later re-dates the opening journal entry, but the opening invoices, bills, cheques, and deposits you have already saved stay on the dates they were given — so an opening invoice dated the old as-of date would then sit inside your new opening period. The date field is locked once you Finalize & lock."
+        "text": "Pick the date before you enter detail. Moving it later re-dates the opening journal entry, but the opening invoices, bills, checks, and deposits you have already saved stay on the dates they were given — so an opening invoice dated the old as-of date would then sit inside your new opening period. The date field is locked once you Finalize & lock."
       },
       {
         "type": "heading",
@@ -7412,7 +7412,7 @@ export const docPages: DocPage[] =
           "Draft trial balance — Targets (debits), Targets (credits), and the Imbalance between them. Edit the draft opens the Trial balance tab.",
           "Unexplained balance — the amount sitting in Opening Balance Equity that nothing explains yet. It reads “Everything ties: the books fully explain the draft trial balance.” at zero, and otherwise “Sitting in Opening Balance Equity until the remaining detail is entered or the draft is corrected.”",
           "Customers owe you (AR) and You owe vendors (AP) — the Draft target for the control account, the total Entered per contact, and what is Still to explain. Enter balances opens the matching tab.",
-          "Bank accounts — one row per bank or credit-card account with a target or outstanding items: Book balance (target), Outstanding cheques, Deposits in transit, and First rec beginning balance. That last column is the figure to type into the account’s first reconciliation.",
+          "Bank accounts — one row per bank or credit-card account with a target or outstanding items: Book balance (target), Outstanding checks, Deposits in transit, and First rec beginning balance. That last column is the figure to type into the account’s first reconciliation.",
           "Other opening data — Inventory on hand, Fixed assets, and Payroll year-to-date, each with a way to load or check that data."
         ]
       },
@@ -7469,7 +7469,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "What the draft does to your books",
-        "text": "The workspace keeps exactly one journal entry, dated the as-of date, with the memo “Opening balances — draft trial balance”. For each target account other than AR, AP, Inventory, and a foreign-currency account, it works out what is already posted to that account on or before the as-of date — a per-account opening balance you entered when creating the account, an outstanding cheque, a fixed-asset import — and posts only the difference, so the account lands exactly on its target. Debits and credits that do not offset each other are plugged to Opening Balance Equity (called Opening Balance Net Assets in a non-profit chart). The entry is re-posted in place every time a target changes, and voided if you clear every target; each re-post is recorded in the audit log. AR, AP, and Inventory are never plugged: a lump-sum line on a control account has no customer or vendor behind it and would show up as “Unattributed” on your aging reports."
+        "text": "The workspace keeps exactly one journal entry, dated the as-of date, with the memo “Opening balances — draft trial balance”. For each target account other than AR, AP, Inventory, and a foreign-currency account, it works out what is already posted to that account on or before the as-of date — a per-account opening balance you entered when creating the account, an outstanding check, a fixed-asset import — and posts only the difference, so the account lands exactly on its target. Debits and credits that do not offset each other are plugged to Opening Balance Equity (called Opening Balance Net Assets in a non-profit chart). The entry is re-posted in place every time a target changes, and voided if you clear every target; each re-post is recorded in the audit log. AR, AP, and Inventory are never plugged: a lump-sum line on a control account has no customer or vendor behind it and would show up as “Unattributed” on your aging reports."
       },
       {
         "type": "callout",
@@ -7495,7 +7495,7 @@ export const docPages: DocPage[] =
         "items": [
           "Add your customers and vendors first — the grid lists contacts that already exist and tells you so if there are none. See Customers and Vendors .",
           "Open the Customers (AR) or Vendors (AP) tab. Use Search customers… or Search vendors… to find a row on a long list.",
-          "Optionally type the number the document had in your old system in Opening document no. — for example INV-10020 or BILL-88213 — so the reference on the customer’s statement matches their records. Leave it on Auto and LineLedger generates one with an OB prefix. The number must be unique within the organization and at most 40 characters; the app tells you if it is already taken.",
+          "Optionally type the number the document had in your old system in Opening document no. — for example INV-10020 or BILL-88213 — so the reference on the customer’s statement matches their records. Leave it on Auto and Juniper Tally generates one with an OB prefix. The number must be unique within the organization and at most 40 characters; the app tells you if it is already taken.",
           "Type the Opening balance in the contact’s currency (a badge marks a foreign-currency contact) and move to the next cell. The document posts as soon as you leave the cell."
         ]
       },
@@ -7536,23 +7536,23 @@ export const docPages: DocPage[] =
       },
       {
         "type": "heading",
-        "text": "Record outstanding cheques and deposits in transit"
+        "text": "Record outstanding checks and deposits in transit"
       },
       {
         "type": "paragraph",
-        "text": "Your old system’s bank balance is a book balance: it already deducts cheques you wrote that had not cleared, and already includes deposits the bank had not yet shown. The Outstanding cheques and Deposits in transit tabs carry those items across as real, posted cheques and deposits at their original dates — “so a future reconciliation can tick it when it cashes,” as the cheques tab puts it. Without them, your first reconciliation could never balance."
+        "text": "Your old system’s bank balance is a book balance: it already deducts checks you wrote that had not cleared, and already includes deposits the bank had not yet shown. The Outstanding checks and Deposits in transit tabs carry those items across as real, posted checks and deposits at their original dates — “so a future reconciliation can tick it when it cashes,” as the checks tab puts it. Without them, your first reconciliation could never balance."
       },
       {
         "type": "paragraph",
-        "text": "To add an outstanding cheque:"
+        "text": "To add an outstanding check:"
       },
       {
         "type": "list",
         "ordered": true,
         "items": [
-          "On the Outstanding cheques tab, select Add cheque.",
-          "In the Add outstanding cheque dialog, choose the Bank account, enter the Cheque #, its Original date (the day it was written, not the as-of date), the Payee, and the Amount, plus a Memo (optional).",
-          "Select Save. The cheque appears in the list with its Cheque #, Date, Payee, Bank, and Amount, and the Bank math card underneath updates."
+          "On the Outstanding checks tab, select Add check.",
+          "In the Add outstanding check dialog, choose the Bank account, enter the Check #, its Original date (the day it was written, not the as-of date), the Payee, and the Amount, plus a Memo (optional).",
+          "Select Save. The check appears in the list with its Check #, Date, Payee, Bank, and Amount, and the Bank math card underneath updates."
         ]
       },
       {
@@ -7571,24 +7571,24 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/opening-balances/cheques.png",
-        "alt": "The Outstanding cheques tab listing carried-over cheques with Cheque #, Date, Payee, Bank, and Amount columns, the Import and Add cheque buttons, and the Bank math card showing Book balance (target), Outstanding cheques, Deposits in transit, and First rec beginning balance per bank account",
-        "caption": "The Outstanding cheques tab. Each cheque posts at its original date; the Bank math card works out the beginning balance for each account’s first reconciliation."
+        "alt": "The Outstanding checks tab listing carried-over checks with Check #, Date, Payee, Bank, and Amount columns, the Import and Add check buttons, and the Bank math card showing Book balance (target), Outstanding checks, Deposits in transit, and First rec beginning balance per bank account",
+        "caption": "The Outstanding checks tab. Each check posts at its original date; the Bank math card works out the beginning balance for each account’s first reconciliation."
       },
       {
         "type": "paragraph",
-        "text": "Both tabs also take a CSV: select Import, then Download template. The cheques file has bank_account_code, cheque_no, cheque_date, payee_name, amount, and memo, and rows whose cheque number already exists on that bank are skipped, so it is safe to re-run. The deposits file has bank_account_code, deposit_date, description, amount, and memo — deposits get generated numbers, so import that file once. Use the pencil icon on a row to edit an item and the trash icon to remove it; removing voids its posting and re-nets the bank. Only home-currency bank accounts are offered; record a foreign bank’s opening items with a journal entry at the correct exchange rate."
+        "text": "Both tabs also take a CSV: select Import, then Download template. The checks file has bank_account_code, cheque_no, cheque_date, payee_name, amount, and memo, and rows whose check number already exists on that bank are skipped, so it is safe to re-run. The deposits file has bank_account_code, deposit_date, description, amount, and memo — deposits get generated numbers, so import that file once. Use the pencil icon on a row to edit an item and the trash icon to remove it; removing voids its posting and re-nets the bank. Only home-currency bank accounts are offered; record a foreign bank’s opening items with a journal entry at the correct exchange rate."
       },
       {
         "type": "callout",
         "kind": "note",
-        "heading": "What a carried-over cheque or deposit does to your books",
-        "text": "An outstanding cheque debits Opening Balance Equity and credits the bank, dated the day the cheque was written; a deposit in transit debits the bank and credits Opening Balance Equity, dated the day it was deposited. The opening journal entry then nets the bank to your book balance target, which means its own bank line equals the statement-side balance — book balance plus outstanding cheques minus deposits in transit. That line is marked cleared, so when you start the account’s first reconciliation it is ticked for you, while the carried-over cheques and deposits stay unticked until they show up on a statement. Type the First rec beginning balance from the Bank math card (or the Bank accounts card on the Overview) as that reconciliation’s Beginning balance. See\n Banking ."
+        "heading": "What a carried-over check or deposit does to your books",
+        "text": "An outstanding check debits Opening Balance Equity and credits the bank, dated the day the check was written; a deposit in transit debits the bank and credits Opening Balance Equity, dated the day it was deposited. The opening journal entry then nets the bank to your book balance target, which means its own bank line equals the statement-side balance — book balance plus outstanding checks minus deposits in transit. That line is marked cleared, so when you start the account’s first reconciliation it is ticked for you, while the carried-over checks and deposits stay unticked until they show up on a statement. Type the First rec beginning balance from the Bank math card (or the Bank accounts card on the Overview) as that reconciliation’s Beginning balance. See\n Banking ."
       },
       {
         "type": "callout",
         "kind": "note",
         "heading": "One person edits a record at a time",
-        "text": "Editing an existing outstanding cheque or deposit in transit holds an edit lock while the dialog is open. If a teammate already has that item open, you see who is editing instead of the form, and Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released."
+        "text": "Editing an existing outstanding check or deposit in transit holds an edit lock while the dialog is open. If a teammate already has that item open, you see who is editing instead of the form, and Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released."
       },
       {
         "type": "heading",
@@ -7610,7 +7610,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "warning",
         "heading": "Import fixed assets before the trial balance",
-        "text": "The fixed-asset import does not re-net the opening journal entry when it finishes. If your draft already has targets for the asset or accumulated depreciation accounts, those accounts are counted twice — once by the draft, once by the register — and the Unexplained balance is off by the same amount, with nothing on the page to flag it. The opening entry catches up the next time it is re-netted: the next target you add, change, or remove on the Trial balance tab; a trial balance import that adds, changes, or removes a target; a new as-of date; or the next outstanding cheque or deposit in transit you add, edit, or remove. The simplest way to avoid the gap is to load the fixed-asset register first and enter the trial balance afterwards."
+        "text": "The fixed-asset import does not re-net the opening journal entry when it finishes. If your draft already has targets for the asset or accumulated depreciation accounts, those accounts are counted twice — once by the draft, once by the register — and the Unexplained balance is off by the same amount, with nothing on the page to flag it. The opening entry catches up the next time it is re-netted: the next target you add, change, or remove on the Trial balance tab; a trial balance import that adds, changes, or removes a target; a new as-of date; or the next outstanding check or deposit in transit you add, edit, or remove. The simplest way to avoid the gap is to load the fixed-asset register first and enter the trial balance afterwards."
       },
       {
         "type": "heading",
@@ -7642,7 +7642,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Until you finalize, the workspace is a living draft. Correct a target and the opening entry is re-posted in place; remove one and the books are re-netted without it; edit an outstanding cheque and its posting is re-posted; remove a deposit and it is voided. Your accountant sends a revised year-end three months in? Re-import the trial balance and the ledger follows. Each change is written to the audit log, and the opening journal entry itself shows in the Journal like any other entry, with its lines labelled “Opening balance target” per account and “Opening Balance Equity (plug to balance)”."
+        "text": "Until you finalize, the workspace is a living draft. Correct a target and the opening entry is re-posted in place; remove one and the books are re-netted without it; edit an outstanding check and its posting is re-posted; remove a deposit and it is voided. Your accountant sends a revised year-end three months in? Re-import the trial balance and the ledger follows. Each change is written to the audit log, and the opening journal entry itself shows in the Journal like any other entry, with its lines labelled “Opening balance target” per account and “Opening Balance Equity (plug to balance)”."
       },
       {
         "type": "callout",
@@ -8275,7 +8275,7 @@ export const docPages: DocPage[] =
     "heading": "Reports",
     "subheading": "Run financial statements, aging, sales tax, and analysis — all read live from your posted books.",
     "paragraphs": [
-      "Every report in LineLedger reads directly from your posted journal entries. Nothing is hand-calculated and there is no overnight rebuild — whatever you see reflects every transaction posted up to the moment you opened the page. Pick a date and the report recalculates against the ledger on the spot. The examples below use our sample business, Demo Company Inc.",
+      "Every report in Juniper Tally reads directly from your posted journal entries. Nothing is hand-calculated and there is no overnight rebuild — whatever you see reflects every transaction posted up to the moment you opened the page. Pick a date and the report recalculates against the ledger on the spot. The examples below use our sample business, Demo Company Inc.",
       "The Reports hub is where you browse and open your reports. Open it from Reports → All Reports in the sidebar. Reports are grouped the way you think about your business — Company & Financial, Customers & Receivables, Vendors & Payables, Sales, Purchases, Sales Tax, Accountant & Taxes, Lists, and Combined / Multi-company — so you can scan to the area you need. Five more groups appear only when they apply to you: Non-profit for non-profits, clubs, and charities; Inventory once you turn inventory on; Employees & Payroll once payroll is turned on and your role includes the Payroll section; and Membership and Fundraising once you turn those features on. A few reports have no card on the hub because they always open for something specific: the Transactions report opens from an account link on a financial statement or a customer or vendor name on Sales by Customer and Purchases by Vendor, a contact statement opens for one customer or vendor, and a sales rep’s own report opens from Sales by Rep.",
       "To open a report:",
       "On the Reports hub, select the star on any report card to pin it. Pinned reports gather under a Favorites heading at the top of the hub, and appear as shortcuts in the Reports group in the sidebar — which otherwise stays compact with just All Reports and Budgets. Select the star again to unpin. Pin the three or four statements your team runs every week and you will rarely need to open the hub.",
@@ -8295,32 +8295,32 @@ export const docPages: DocPage[] =
       "On the Balance Sheet, Income Statement, and Cash Flow Statement, the Sections button opens a page where you define your own named sub-groups, each with its own subtotal. Assign accounts to a section within their natural area (a current-asset section can only hold current-asset accounts, an income section only income accounts). Sections only regroup accounts and add subtotals — they never post entries or change the report totals.",
       "The reports above look backward at what already happened. The Cash Flow Forecast looks forward: it projects where your bank balance is headed over the coming weeks or months, so you can spot a cash crunch before it arrives. Open it from Reports → Company & Financial → Cash Flow Forecast. Like every report it reads live from your books — your open invoices, open bills, and recent operating run-rate — so the same data always produces the same projection. The forecast works on two tracks, so you can tell a near-certainty from an estimate:",
       "To run the cash flow forecast:",
-      "The Cash on hand today card also ties your book balance to the bank once you reconcile: it shows the balance cleared at the bank, the payments written but not yet cleared, and any deposits still in transit. That is why an outstanding cheque does not appear again as a future outflow — it has already left your book balance.",
+      "The Cash on hand today card also ties your book balance to the bank once you reconcile: it shows the balance cleared at the bank, the payments written but not yet cleared, and any deposits still in transit. That is why an outstanding check does not appear again as a future outflow — it has already left your book balance.",
       "The committed line only counts invoices and bills already on your books — it cannot know about a sale you have not invoiced yet — and the run-rate is a simple 90-day average, so a one-off month can skew it. Anything due past the end of the horizon is left out. Treat the forecast as an early-warning signal, then act on the specific invoices and bills behind it: collect an overdue invoice sooner, or push a bill’s due date out, and the forecast updates the moment you do.",
       "Profit Insights explains what moved your bottom line between two periods, instead of just stating the number. Pick a period and it sets Revenue, Expenses, and Profit beside the prior period, then lists the customers, vendors, and expense categories that changed the most — so you can see in plain language why this month’s profit differs from last. It lives in the Company & Financial group. The daily insight cards on the dashboard are a separate feature — see\n Insights .",
       "Every bank and undeposited-funds account that makes up your cash balance as of a date — Code, Account, Subtype, and Balance, with a total at the bottom. It is the quickest answer to “how much cash do we actually have?” without reading the whole Balance Sheet, and like the statements it can be memorized, emailed, and printed.",
       "Once you have entered a budget, three reports compare it against your actual results: Budget vs. Actual (totals with the variance per account), Budget Overview (the monthly target amounts you entered), and Budget vs. Actual by Month (the month-by-month picture across the fiscal year). See\n Budgets for how to build a budget in the first place.",
       "Management Reports bundles several statements into one polished PDF — a cover page, a table of contents, and each report you choose — ready to hand to an owner, a board, or a lender. You build a package once and download it again every month: the period re-resolves each time, so a “Last Month” package always covers the most recent month. Find it under Company & Financial → Management Reports.",
       "To build a report package:",
-      "The Transactions report lists posted journal-entry lines across any combination of accounts, contacts, classes, locations, or funds for a date range. It is the workhorse behind the drill-through links on the statements — when you select an account on the Balance Sheet, Income Statement, or Cash Flow Statement, this is the report that opens, pre-filtered to that account and period. It has no card on the Reports hub; you reach it through those links, or through a customer or vendor name on Sales by Customer or Purchases by Vendor, and you can memorize it like any other report. Three controls shape the list: Group by (None, Account, Name, Month, or Source type) adds a subtotal per group; Type narrows it to one kind of source document — Journal entry, Invoice, Bill, Cheque, and so on; and Columns shows or hides Entry #, Name, and Memo. Each row has an Open button to jump to the transaction that posted it.",
+      "The Transactions report lists posted journal-entry lines across any combination of accounts, contacts, classes, locations, or funds for a date range. It is the workhorse behind the drill-through links on the statements — when you select an account on the Balance Sheet, Income Statement, or Cash Flow Statement, this is the report that opens, pre-filtered to that account and period. It has no card on the Reports hub; you reach it through those links, or through a customer or vendor name on Sales by Customer or Purchases by Vendor, and you can memorize it like any other report. Three controls shape the list: Group by (None, Account, Name, Month, or Source type) adds a subtotal per group; Type narrows it to one kind of source document — Journal entry, Invoice, Bill, Check, and so on; and Columns shows or hides Entry #, Name, and Memo. Each row has an Open button to jump to the transaction that posted it.",
       "Transactions exports to CSV, Excel, and PDF from the Download dropdown. Rows are streamed straight from the filtered query, so a multi-year export against every account will not run out of memory. Use CSV for the smallest file to open in a spreadsheet, Excel for a formatted workbook with column types preserved, and PDF when the report is being filed with an accountant or attached to an email.",
       "These reports tell you who owes you and who you owe, and how overdue each balance is. They live in the Customers & Receivables and Vendors & Payables groups.",
       "Open customer (AR) and vendor (AP) balances bucketed by how overdue they are — Current, 1–30, 31–60, 61–90, and 90+. Use AR Aging to chase receivables and AP Aging to plan upcoming payments. Set an As of date and sort by any column. Contacts with a zero balance are always left out. Owing only is on by default and also hides contacts with a credit balance — a customer whose unapplied payments or credits are more than they owe, or a vendor whose credits are more than your open bills — so only the balances actually owed remain. Switch it off to include those credit balances; the grand total then ties to the Accounts Receivable or Accounts Payable balance on the Balance Sheet. The View toggle switches between Summary — one row per customer or vendor, with a Columns picker — and Detail, which re-titles the report AR Aging Detail or AP Aging Detail and lists every open invoice or bill individually inside its bucket, each linked to the document. Each customer or vendor name is a link to their full statement, and both views export to Excel or PDF.",
       "A flat list of every unpaid customer invoice as of a chosen date, with its document and due dates, days overdue, total, amount paid, and balance owing — the detail behind AR Aging without the buckets. Open it from Reports → Customers & Receivables → Open Invoices, or from the Accounts Receivable card on the dashboard, which links straight here. Sort the list any way you like and export to Excel or PDF.",
       "The vendor-side mirror of Open Invoices: every unpaid vendor bill as of a chosen date, with document and due dates, days overdue, total, amount paid, and balance owing. Sort any way you like and export to Excel or PDF. Both Open Invoices and Open Bills include a Close ledger-settled action for the case where a balance was already cleared by a manual journal entry rather than a normal receipt or payment. It marks those documents settled to match the ledger, without posting anything new, so the open list stops showing balances the GL no longer carries.",
-      "Every posted transaction with a vendor over a period — bills, bill payments, vendor credits, cheques, expenses, and journal entries — one row per document. This is the report to open when a vendor’s AP statement looks empty: the statement reads only the Accounts Payable account, so a vendor you pay by cheque or expense coded straight to an expense account never appears there. Vendor Activity reads the whole ledger, so those payments show up too. Open it from Reports → Vendors & Payables → Vendor Activity, or by selecting a vendor’s name on the Vendors list (the vendor’s Open balance opens the AP statement instead).",
-      "It opens at the fiscal year to date with every vendor grouped by name; pick one in the Vendor box to narrow it, and an AP statement button appears for that vendor. Each row shows the Date, Type, No., and Memo from the source document, the Account (the entry’s main account — the bank on a cheque, Accounts Payable on a bill), the Split (the accounts on the other side, largest first), and the Amount, with an Open button to jump to the document. A voided document is listed once, badged Void and struck through, and the reversal its void posted is left out so the pair does not read as two payments. The list shows 50 rows per page; CSV, Excel, and PDF export the full range.",
+      "Every posted transaction with a vendor over a period — bills, bill payments, vendor credits, checks, expenses, and journal entries — one row per document. This is the report to open when a vendor’s AP statement looks empty: the statement reads only the Accounts Payable account, so a vendor you pay by check or expense coded straight to an expense account never appears there. Vendor Activity reads the whole ledger, so those payments show up too. Open it from Reports → Vendors & Payables → Vendor Activity, or by selecting a vendor’s name on the Vendors list (the vendor’s Open balance opens the AP statement instead).",
+      "It opens at the fiscal year to date with every vendor grouped by name; pick one in the Vendor box to narrow it, and an AP statement button appears for that vendor. Each row shows the Date, Type, No., and Memo from the source document, the Account (the entry’s main account — the bank on a check, Accounts Payable on a bill), the Split (the accounts on the other side, largest first), and the Amount, with an Open button to jump to the document. A voided document is listed once, badged Void and struck through, and the reversal its void posted is left out so the pair does not read as two payments. The list shows 50 rows per page; CSV, Excel, and PDF export the full range.",
       "Every transaction with a single customer (AR Statement) or vendor (AP Statement) over a date range, with an opening balance, the lined transactions, and a running balance to close. Open it from the AR/AP Aging links or from a contact record. Each Doc # is a link to the document, and Edit customer or Edit vendor opens the contact’s record for editing. On an AR statement a Statement… button opens the customer-facing statement page, listing every open invoice — preview it, choose its columns, then download or email the PDF — and a Rep column shows the sales rep on each invoice — on screen and in the CSV, Excel, and PDF you download, but never on the copy the customer receives. Download it as CSV for spreadsheets, Excel for a formatted workbook, or PDF to file.",
       "Posted Accounts Receivable lines that are not tied to a customer — usually the residue of an import or a manual journal entry. The report lets you select those lines and assign them to a customer in bulk, so receivables that were sitting against the control account without a name get attributed correctly and show up on the right statement.",
       "Per-agency tax collected on your sales versus the input tax credits you claimed on purchases, for a chosen period. Each row shows the agency, its payable account, tax collected on sales, tax paid (ITC), and the net owing — what you remit to the agency. A negative net owing means the agency owes you a refund. Select a Collected on sales or Paid (ITC) figure to open the line-by-line breakdown behind it. This report is the source of truth when filing a sales-tax return.",
       "The Sales Tax report feeds the Tax returns workflow — its collected, paid, and net-owing figures are exactly the numbers you file. When you file a period, a tax return captures it as a permanent record, and the lines and dates of bills and invoices touching that period become read-only to protect the filed numbers. See\n Tax returns for how to file a period, record remittances, and reopen a filing.",
-      "For US organizations, the 1099 Summary totals what you paid each vendor you flagged for 1099 tracking over a calendar year — counting posted bill payments, cheques, and pay-now expenses, but not refunds or card payments. Vendors under the year’s IRS reporting threshold are hidden by default, with a toggle to show everyone. The threshold follows the year the payments were made in: $600 for payments made before 2026, $2,000 for payments made in 2026, and from 2027 an amount the IRS adjusts for inflation. Amounts report as nonemployee compensation (1099-NEC Box 1). Export to CSV, Excel, or PDF. To use it, flag the vendor and record their Tax ID on the vendor record.",
-      "Card and payment-app payments are left out because the card company or app reports them to the IRS on Form 1099-K, so they don’t belong on a 1099-NEC. That covers a bill payment or expense paid from a credit card account, and one made with a payment method marked Card or payment app, such as a debit card or PayPal paid from your bank account. Credit card is marked for you; mark any other card or app method under Settings → Lists → Payment methods. Cheques, ACH and wire payments always count.",
+      "For US organizations, the 1099 Summary totals what you paid each vendor you flagged for 1099 tracking over a calendar year — counting posted bill payments, checks, and pay-now expenses, but not refunds or card payments. Vendors under the year’s IRS reporting threshold are hidden by default, with a toggle to show everyone. The threshold follows the year the payments were made in: $600 for payments made before 2026, $2,000 for payments made in 2026, and from 2027 an amount the IRS adjusts for inflation. Amounts report as nonemployee compensation (1099-NEC Box 1). Export to CSV, Excel, or PDF. To use it, flag the vendor and record their Tax ID on the vendor record.",
+      "Card and payment-app payments are left out because the card company or app reports them to the IRS on Form 1099-K, so they don’t belong on a 1099-NEC. That covers a bill payment or expense paid from a credit card account, and one made with a payment method marked Card or payment app, such as a debit card or PayPal paid from your bank account. Credit card is marked for you; mark any other card or app method under Settings → Lists → Payment methods. Checks, ACH and wire payments always count.",
       "These reports slice your activity by who, what, and which seller, so you can spot your best customers, your top-selling items, and where the money goes. They live in the Sales, Purchases, and Inventory groups.",
       "On Sales by Rep, each rep’s name is a link. Select it to open that rep’s own report for the same period. The View control offers two layouts: Accounts & documents (the default) groups the rep’s invoices and credit memos under each revenue account with a subtotal per account and a link on every Doc #; Accounts only collapses that to one row per revenue account, ordered by account code so it reads like a mini Income Statement. The Accounts only view also accepts the Compare control, adding Prior, Change, and % Change columns you can show or hide with Columns. Only invoices and credit memos carry a rep, so sales receipts are not included, and the drill-down’s total always ties back to the rep’s row on the summary. Select All reps to return.",
       "When your organization is set up as a non-profit, a Non-profit group appears with statements that follow the accounting standards for not-for-profit organizations (ASNPO) — presenting net assets by class rather than owner’s equity:",
       "Turn on membership or fundraising and matching groups appear too. Membership adds a Membership Roster of every member with their level and term, plus Dues Revenue by Level. Fundraising adds Donations by Donor, Donations by Fund (once you track funds), and a Grants Summary. Demo Community Society shows both. See\n Members and Fundraising for the workflows that feed these reports.",
-      "A timeline of every change made inside the organization — who did what, when, and what changed. Only owners see it. The Accounting tab records every posting action (invoices, bills, credit memos, receipts, payments, cheques, deposits, journal entries, and tax returns: created, posted, reposted, or voided) with the actor, IP, and a snapshot of what changed. The Security tab records sign-ins, password and two-factor changes, team-membership changes, and API-key lifecycle events (created, rotated, revoked). Actions taken through the API are attributed to the API key rather than a person, so you can tell automated activity from manual work. The accounting log is append-only and cryptographically chained — each entry is hashed together with the one before it — so tampering is detectable. Use the Verify chain action to confirm the log has not been altered.",
+      "A timeline of every change made inside the organization — who did what, when, and what changed. Only owners see it. The Accounting tab records every posting action (invoices, bills, credit memos, receipts, payments, checks, deposits, journal entries, and tax returns: created, posted, reposted, or voided) with the actor, IP, and a snapshot of what changed. The Security tab records sign-ins, password and two-factor changes, team-membership changes, and API-key lifecycle events (created, rotated, revoked). Actions taken through the API are attributed to the API key rather than a person, so you can tell automated activity from manual work. The accounting log is append-only and cryptographically chained — each entry is hashed together with the one before it — so tampering is detectable. Use the Verify chain action to confirm the log has not been altered.",
       "The Lists group holds plain reference exports rather than financial statements: an Account List (every account with its type, currency, and balance), a Customer Contact List, and a Vendor Contact List (names, contact details, terms, and open balances). All three hide inactive records until you switch on Include inactive, and the two contact lists have a Search box that matches name, company, or email. They are handy for a quick directory or a spreadsheet hand-off, and can be memorized, emailed, and printed like any other report.",
       "If you keep the books for more than one organization, combined report groups let you consolidate their financial statements into a single view. A group combines two to ten organizations that share the same currency: you create the group, add the members, and the app maps their accounts onto shared combined lines by account code — accounts that share a code go onto one line, and an account whose code no other member uses gets a line of its own. From a group you can then view a combined Income Statement, Balance Sheet, Cash Flow Statement, and Trial Balance — each reading live from the posted books of every member. The Report Groups card in the hub’s Combined / Multi-company group takes you to the same place.",
       "To create a combined report group:",
@@ -8350,7 +8350,7 @@ export const docPages: DocPage[] =
       "Find the account under Operating Activities, Investing Activities, or Financing Activities — in one of your sections or in the Unassigned list.",
       "In the first dropdown on its row, choose the new activity. The account moves there on the spot (and leaves any custom section it was in, since sections belong to an activity).",
       "Select Back to report. The statement now places the account under its new activity for every period.",
-      "Committed — your book cash today (cheques you have written but that have not cleared are already deducted), plus each open invoice when it is realistically expected, minus each open bill on its due date, plus any post-dated entry already in the ledger — a post-dated cheque or a future-dated bank charge — on the date it is booked. Overdue invoices and bills are assumed to settle in the first period; invoices not yet due are pushed out by how late your customers typically pay, learned from the past year of receipts. A receivable overdue by more than the cut-off you set (90 days unless you change it) is left out and listed separately as doubtful. This is the high-confidence line, and it is the one that drives the low-cash alert.",
+      "Committed — your book cash today (checks you have written but that have not cleared are already deducted), plus each open invoice when it is realistically expected, minus each open bill on its due date, plus any post-dated entry already in the ledger — a post-dated check or a future-dated bank charge — on the date it is booked. Overdue invoices and bills are assumed to settle in the first period; invoices not yet due are pushed out by how late your customers typically pay, learned from the past year of receipts. A receivable overdue by more than the cut-off you set (90 days unless you change it) is left out and listed separately as doubtful. This is the high-confidence line, and it is the one that drives the low-cash alert.",
       "With run-rate — the committed line plus an estimate of ordinary day-to-day operations, taken from your net operating cash over the last 90 days. Because it already reflects recurring activity, it reads higher when the business has been generating cash and lower when it has been burning it.",
       "Open Reports and select Cash Flow Forecast from the Company & Financial group.",
       "Choose Weekly to project the next 13 weeks, or Monthly for the next 6 months.",
@@ -8392,7 +8392,7 @@ export const docPages: DocPage[] =
     "blocks": [
       {
         "type": "paragraph",
-        "text": "Every report in LineLedger reads directly from your posted journal entries. Nothing is hand-calculated and there is no overnight rebuild — whatever you see reflects every transaction posted up to the moment you opened the page. Pick a date and the report recalculates against the ledger on the spot. The examples below use our sample business, Demo Company Inc."
+        "text": "Every report in Juniper Tally reads directly from your posted journal entries. Nothing is hand-calculated and there is no overnight rebuild — whatever you see reflects every transaction posted up to the moment you opened the page. Pick a date and the report recalculates against the ledger on the spot. The examples below use our sample business, Demo Company Inc."
       },
       {
         "type": "heading",
@@ -8611,7 +8611,7 @@ export const docPages: DocPage[] =
         "type": "list",
         "ordered": false,
         "items": [
-          "Committed — your book cash today (cheques you have written but that have not cleared are already deducted), plus each open invoice when it is realistically expected, minus each open bill on its due date, plus any post-dated entry already in the ledger — a post-dated cheque or a future-dated bank charge — on the date it is booked. Overdue invoices and bills are assumed to settle in the first period; invoices not yet due are pushed out by how late your customers typically pay, learned from the past year of receipts. A receivable overdue by more than the cut-off you set (90 days unless you change it) is left out and listed separately as doubtful. This is the high-confidence line, and it is the one that drives the low-cash alert.",
+          "Committed — your book cash today (checks you have written but that have not cleared are already deducted), plus each open invoice when it is realistically expected, minus each open bill on its due date, plus any post-dated entry already in the ledger — a post-dated check or a future-dated bank charge — on the date it is booked. Overdue invoices and bills are assumed to settle in the first period; invoices not yet due are pushed out by how late your customers typically pay, learned from the past year of receipts. A receivable overdue by more than the cut-off you set (90 days unless you change it) is left out and listed separately as doubtful. This is the high-confidence line, and it is the one that drives the low-cash alert.",
           "With run-rate — the committed line plus an estimate of ordinary day-to-day operations, taken from your net operating cash over the last 90 days. Because it already reflects recurring activity, it reads higher when the business has been generating cash and lower when it has been burning it."
         ]
       },
@@ -8632,7 +8632,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The Cash on hand today card also ties your book balance to the bank once you reconcile: it shows the balance cleared at the bank, the payments written but not yet cleared, and any deposits still in transit. That is why an outstanding cheque does not appear again as a future outflow — it has already left your book balance."
+        "text": "The Cash on hand today card also ties your book balance to the bank once you reconcile: it shows the balance cleared at the bank, the payments written but not yet cleared, and any deposits still in transit. That is why an outstanding check does not appear again as a future outflow — it has already left your book balance."
       },
       {
         "type": "figure",
@@ -8709,7 +8709,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The Transactions report lists posted journal-entry lines across any combination of accounts, contacts, classes, locations, or funds for a date range. It is the workhorse behind the drill-through links on the statements — when you select an account on the Balance Sheet, Income Statement, or Cash Flow Statement, this is the report that opens, pre-filtered to that account and period. It has no card on the Reports hub; you reach it through those links, or through a customer or vendor name on Sales by Customer or Purchases by Vendor, and you can memorize it like any other report. Three controls shape the list: Group by (None, Account, Name, Month, or Source type) adds a subtotal per group; Type narrows it to one kind of source document — Journal entry, Invoice, Bill, Cheque, and so on; and Columns shows or hides Entry #, Name, and Memo. Each row has an Open button to jump to the transaction that posted it."
+        "text": "The Transactions report lists posted journal-entry lines across any combination of accounts, contacts, classes, locations, or funds for a date range. It is the workhorse behind the drill-through links on the statements — when you select an account on the Balance Sheet, Income Statement, or Cash Flow Statement, this is the report that opens, pre-filtered to that account and period. It has no card on the Reports hub; you reach it through those links, or through a customer or vendor name on Sales by Customer or Purchases by Vendor, and you can memorize it like any other report. Three controls shape the list: Group by (None, Account, Name, Month, or Source type) adds a subtotal per group; Type narrows it to one kind of source document — Journal entry, Invoice, Bill, Check, and so on; and Columns shows or hides Entry #, Name, and Memo. Each row has an Open button to jump to the transaction that posted it."
       },
       {
         "type": "paragraph",
@@ -8771,17 +8771,17 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Every posted transaction with a vendor over a period — bills, bill payments, vendor credits, cheques, expenses, and journal entries — one row per document. This is the report to open when a vendor’s AP statement looks empty: the statement reads only the Accounts Payable account, so a vendor you pay by cheque or expense coded straight to an expense account never appears there. Vendor Activity reads the whole ledger, so those payments show up too. Open it from Reports → Vendors & Payables → Vendor Activity, or by selecting a vendor’s name on the Vendors list (the vendor’s Open balance opens the AP statement instead)."
+        "text": "Every posted transaction with a vendor over a period — bills, bill payments, vendor credits, checks, expenses, and journal entries — one row per document. This is the report to open when a vendor’s AP statement looks empty: the statement reads only the Accounts Payable account, so a vendor you pay by check or expense coded straight to an expense account never appears there. Vendor Activity reads the whole ledger, so those payments show up too. Open it from Reports → Vendors & Payables → Vendor Activity, or by selecting a vendor’s name on the Vendors list (the vendor’s Open balance opens the AP statement instead)."
       },
       {
         "type": "paragraph",
-        "text": "It opens at the fiscal year to date with every vendor grouped by name; pick one in the Vendor box to narrow it, and an AP statement button appears for that vendor. Each row shows the Date, Type, No., and Memo from the source document, the Account (the entry’s main account — the bank on a cheque, Accounts Payable on a bill), the Split (the accounts on the other side, largest first), and the Amount, with an Open button to jump to the document. A voided document is listed once, badged Void and struck through, and the reversal its void posted is left out so the pair does not read as two payments. The list shows 50 rows per page; CSV, Excel, and PDF export the full range."
+        "text": "It opens at the fiscal year to date with every vendor grouped by name; pick one in the Vendor box to narrow it, and an AP statement button appears for that vendor. Each row shows the Date, Type, No., and Memo from the source document, the Account (the entry’s main account — the bank on a check, Accounts Payable on a bill), the Split (the accounts on the other side, largest first), and the Amount, with an Open button to jump to the document. A voided document is listed once, badged Void and struck through, and the reversal its void posted is left out so the pair does not read as two payments. The list shows 50 rows per page; CSV, Excel, and PDF export the full range."
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/vendor-activity.png",
         "alt": "The Vendor Activity report with the Vendor picker, rows grouped by vendor showing Date, Type, No., Memo, Account, Split, and Amount, and an Open button on each row",
-        "caption": "Vendor Activity for Demo Company Inc. Bills, payments, and cheques appear together — including payments that never went through Accounts Payable."
+        "caption": "Vendor Activity for Demo Company Inc. Bills, payments, and checks appear together — including payments that never went through Accounts Payable."
       },
       {
         "type": "heading",
@@ -8829,11 +8829,11 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "For US organizations, the 1099 Summary totals what you paid each vendor you flagged for 1099 tracking over a calendar year — counting posted bill payments, cheques, and pay-now expenses, but not refunds or card payments. Vendors under the year’s IRS reporting threshold are hidden by default, with a toggle to show everyone. The threshold follows the year the payments were made in: $600 for payments made before 2026, $2,000 for payments made in 2026, and from 2027 an amount the IRS adjusts for inflation. Amounts report as nonemployee compensation (1099-NEC Box 1). Export to CSV, Excel, or PDF. To use it, flag the vendor and record their Tax ID on the vendor record."
+        "text": "For US organizations, the 1099 Summary totals what you paid each vendor you flagged for 1099 tracking over a calendar year — counting posted bill payments, checks, and pay-now expenses, but not refunds or card payments. Vendors under the year’s IRS reporting threshold are hidden by default, with a toggle to show everyone. The threshold follows the year the payments were made in: $600 for payments made before 2026, $2,000 for payments made in 2026, and from 2027 an amount the IRS adjusts for inflation. Amounts report as nonemployee compensation (1099-NEC Box 1). Export to CSV, Excel, or PDF. To use it, flag the vendor and record their Tax ID on the vendor record."
       },
       {
         "type": "paragraph",
-        "text": "Card and payment-app payments are left out because the card company or app reports them to the IRS on Form 1099-K, so they don’t belong on a 1099-NEC. That covers a bill payment or expense paid from a credit card account, and one made with a payment method marked Card or payment app, such as a debit card or PayPal paid from your bank account. Credit card is marked for you; mark any other card or app method under Settings → Lists → Payment methods. Cheques, ACH and wire payments always count."
+        "text": "Card and payment-app payments are left out because the card company or app reports them to the IRS on Form 1099-K, so they don’t belong on a 1099-NEC. That covers a bill payment or expense paid from a credit card account, and one made with a payment method marked Card or payment app, such as a debit card or PayPal paid from your bank account. Credit card is marked for you; mark any other card or app method under Settings → Lists → Payment methods. Checks, ACH and wire payments always count."
       },
       {
         "type": "heading",
@@ -8903,7 +8903,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "A timeline of every change made inside the organization — who did what, when, and what changed. Only owners see it. The Accounting tab records every posting action (invoices, bills, credit memos, receipts, payments, cheques, deposits, journal entries, and tax returns: created, posted, reposted, or voided) with the actor, IP, and a snapshot of what changed. The Security tab records sign-ins, password and two-factor changes, team-membership changes, and API-key lifecycle events (created, rotated, revoked). Actions taken through the API are attributed to the API key rather than a person, so you can tell automated activity from manual work. The accounting log is append-only and cryptographically chained — each entry is hashed together with the one before it — so tampering is detectable. Use the Verify chain action to confirm the log has not been altered."
+        "text": "A timeline of every change made inside the organization — who did what, when, and what changed. Only owners see it. The Accounting tab records every posting action (invoices, bills, credit memos, receipts, payments, checks, deposits, journal entries, and tax returns: created, posted, reposted, or voided) with the actor, IP, and a snapshot of what changed. The Security tab records sign-ins, password and two-factor changes, team-membership changes, and API-key lifecycle events (created, rotated, revoked). Actions taken through the API are attributed to the API key rather than a person, so you can tell automated activity from manual work. The accounting log is append-only and cryptographically chained — each entry is hashed together with the one before it — so tampering is detectable. Use the Verify chain action to confirm the log has not been altered."
       },
       {
         "type": "heading",
@@ -9339,7 +9339,7 @@ export const docPages: DocPage[] =
       "Pick the Customer (optional) if you want the sale tied to one — start typing to search, or leave it blank for a cash sale or a walk-in you do not track by name. If the name is not on file yet, choose Add “…” as new customer to create the record on the spot. Choosing a customer also sets the Payment method to the one they prefer and fills the Tax on any line that does not have one yet with their default tax code.",
       "The Sales receipt # and Date fill in automatically — the next number in the SR- sequence and today’s date. Change either if you need to: a click anywhere in the date field opens the calendar, and a number you type must be unique among the organization’s sales receipts, so the form refuses one that is already in use.",
       "In Deposit to, choose where the money landed: a bank account, or Undeposited Funds if you are grouping it for a later bank deposit. Only bank and Undeposited Funds accounts are offered.",
-      "Optionally record the Payment method (cash, card, cheque), a Reference such as a cheque number or card authorization code, and a Memo. The memo prints at the foot of the receipt and is what identifies the money on your bank register, so “Saturday market takings” beats leaving it blank.",
+      "Optionally record the Payment method (cash, card, check), a Reference such as a check number or card authorization code, and a Memo. The memo prints at the foot of the receipt and is what identifies the money on your bank register, so “Saturday market takings” beats leaving it blank.",
       "On each line, pick an Item or an Account, type a Description, and enter the Qty and Unit price. The Account starts out as the Default sales account from Settings → Invoices, and the Amount calculates as you type. Add a Disc % if you gave a discount on that line.",
       "Open the Tax dropdown and tick the tax code if the sale is taxable — up to two codes per line, for example GST and PST. Each tax then shows on its own row in the totals, with its rate.",
       "Select Add line for more than one item, then Save & post to finalize — or Save draft to finish later.",
@@ -9409,7 +9409,7 @@ export const docPages: DocPage[] =
           "Pick the Customer (optional) if you want the sale tied to one — start typing to search, or leave it blank for a cash sale or a walk-in you do not track by name. If the name is not on file yet, choose Add “…” as new customer to create the record on the spot. Choosing a customer also sets the Payment method to the one they prefer and fills the Tax on any line that does not have one yet with their default tax code.",
           "The Sales receipt # and Date fill in automatically — the next number in the SR- sequence and today’s date. Change either if you need to: a click anywhere in the date field opens the calendar, and a number you type must be unique among the organization’s sales receipts, so the form refuses one that is already in use.",
           "In Deposit to, choose where the money landed: a bank account, or Undeposited Funds if you are grouping it for a later bank deposit. Only bank and Undeposited Funds accounts are offered.",
-          "Optionally record the Payment method (cash, card, cheque), a Reference such as a cheque number or card authorization code, and a Memo. The memo prints at the foot of the receipt and is what identifies the money on your bank register, so “Saturday market takings” beats leaving it blank.",
+          "Optionally record the Payment method (cash, card, check), a Reference such as a check number or card authorization code, and a Memo. The memo prints at the foot of the receipt and is what identifies the money on your bank register, so “Saturday market takings” beats leaving it blank.",
           "On each line, pick an Item or an Account, type a Description, and enter the Qty and Unit price. The Account starts out as the Default sales account from Settings → Invoices, and the Amount calculates as you type. Add a Disc % if you gave a discount on that line.",
           "Open the Tax dropdown and tick the tax code if the sale is taxable — up to two codes per line, for example GST and PST. Each tax then shows on its own row in the totals, with its rate.",
           "Select Add line for more than one item, then Save & post to finalize — or Save draft to finish later."
@@ -9627,12 +9627,12 @@ export const docPages: DocPage[] =
       "To invite a teammate:",
       "To change a member’s role or remove them (Owner only):",
       "Lowering someone’s role or removing them takes effect immediately — their active sessions and API keys for the organization are revoked on the spot, so access never outlives the change. Pending invitations expire after 3 days; you can cancel one any time before it is accepted.",
-      "When several teammates work in the same organization, only one person can edit a record at a time — an invoice, bill, cheque, journal entry, customer, account, item, and so on. Whoever opens the record for editing first holds it until they save and leave, so nobody’s changes quietly overwrite someone else’s. There is nothing to switch on; it works for every member.",
+      "When several teammates work in the same organization, only one person can edit a record at a time — an invoice, bill, check, journal entry, customer, account, item, and so on. Whoever opens the record for editing first holds it until they save and leave, so nobody’s changes quietly overwrite someone else’s. There is nothing to switch on; it works for every member.",
       "What your teammates see while you are editing:",
       "To take over a record someone else is editing (Owners and Admins only):",
       "Saving and leaving the page releases the record straight away — pressing Escape to go back counts as leaving, too. If someone closes the tab, loses their connection or their computer goes to sleep, the lock expires on its own about 2 minutes after the page was closed. A page left open without any typing or clicking pauses editing after 15 minutes, so the record is free for others; select Continue editing to pick up where you left off, as long as nobody else opened or changed the record in the meantime.",
       "Between the address block and the Features list, the organization edit page carries a handful of preferences that shape day-to-day bookkeeping. Most save with the form’s Save button; Show tips and the two AI switches apply the moment you use them.",
-      "The AI assistant writes (MCP) block sits alongside these and is covered under AI assistant below. For what the daily insight shows and the per-person switch that hides it, see\n Insights ; for printing cheques, see\n Banking .",
+      "The AI assistant writes (MCP) block sits alongside these and is covered under AI assistant below. For what the daily insight shows and the per-person switch that hides it, see\n Insights ; for printing checks, see\n Banking .",
       "Not every organization needs every module. The Features section of the edit page switches modules on or off: Employees, Payroll, Inventory, Fixed assets, Estimates, Sales orders, Purchase orders, Recurring invoices, Recurring bills, Classes and Locations (the two reporting dimensions), Budgets, Membership, and — when the Fundraising section is available to your organization — Donations & grants. Turning a feature off simply hides its sidebar entries and forms; it never deletes data, so you can turn it back on later and find everything intact. Fund accounting is not here: it lives in the Non-profit & charity block described below.",
       "To turn a feature on or off:",
       "Owners and Admins can set a closing date that freezes every transaction on or before it, so a finished period cannot be changed by accident. The control lives in the Close the books section of the edit page: select Close the books (or Change lock date once one is set), pick a Lock date — a click anywhere in the field opens the calendar, and leaving it blank removes the lock — enter Your account password, and select Confirm. Every change is recorded in the audit log. See\n Accounting → Period locking \n for exactly what it protects.",
@@ -9645,11 +9645,11 @@ export const docPages: DocPage[] =
       "Beyond the few line columns on Settings → Invoices, the invoice and credit-memo forms carry a longer list of optional header fields and line columns — Terms, Sales rep, Customer PO #, Ship date, Ship via, FOB, Tracking #, Memo, the customer message, plus line columns like Discount, Markup, Tax, and Account. You turn these on or off from the Fields menu at the top-right of the invoice or credit-memo form, not from Settings. Your choice is saved for the whole organization, so the next form anyone opens uses the same layout. See\n Customers \n for what each field does on the invoice itself.",
       "To change which fields and columns appear on invoices and credit memos:",
       "Hiding a column never deletes existing data. If a past invoice used Customer PO and you later switch the field off, the value stays on that invoice and reappears the moment you turn the field back on.",
-      "The Inbox email settings page lets your team forward receipts and bills straight into LineLedger by email. Anything sent to the organization’s forwarding address is staged as a document in the Inbox review queue, where you turn it into a draft bill or expense. It is a quick way to capture a supplier invoice the moment it lands in someone’s mailbox, without logging in to upload it. See\n Inbox \n for the review queue itself.",
+      "The Inbox email settings page lets your team forward receipts and bills straight into Juniper Tally by email. Anything sent to the organization’s forwarding address is staged as a document in the Inbox review queue, where you turn it into a draft bill or expense. It is a quick way to capture a supplier invoice the moment it lands in someone’s mailbox, without logging in to upload it. See\n Inbox \n for the review queue itself.",
       "The page is not listed in the Settings menu. Go to /settings/inbox-email directly, or select Open inbox settings in the Auto-fill is off notice on an Inbox review screen — that link appears only while Read receipts automatically is off for your organization. Only Owners and Admins can open the page, and it applies to the organization you are working in.",
       "To turn on inbound email:",
       "Only emails from your organization’s active team members are accepted at the forwarding address — anything from an unknown sender is ignored, so the address is safe to share inside the team. If it is ever exposed, select “Generate new address” to rotate the token: the old address stops working immediately and a fresh one takes its place.",
-      "Just below, “Read receipts automatically” turns on optional AI reading of each forwarded or uploaded document: LineLedger extracts the vendor, total, and date so the draft bill is pre-filled and you only have to review it. This is off by default and opt-in — until you switch it on, documents go straight to manual review and nothing is ever sent to an AI service. Switch it on and select Save to enable it.",
+      "Just below, “Read receipts automatically” turns on optional AI reading of each forwarded or uploaded document: Juniper Tally extracts the vendor, total, and date so the draft bill is pre-filled and you only have to review it. This is off by default and opt-in — until you switch it on, documents go straight to manual review and nothing is ever sent to an AI service. Switch it on and select Save to enable it.",
       "The forwarding address only appears once your operator has configured an inbound mail domain on the server. Until then, switching on Accept documents by email shows a “not configured” notice instead of an address. Automatic reading also depends on the operator enabling the AI layer, so both you and the operator must opt in before any document is read. See\n Self-hosting .",
       "Settings → Currencies is where you enable the foreign currencies you trade in, manage exchange rates, and run period-end revaluations. The Home currency block at the top shows the currency your books are kept in — the Base currency chosen when the organization was created — with the note that it is fixed and cannot be changed. Every amount already in your ledger is recorded in that currency. The organization edit page still shows it in an editable Currency field, but editing it there converts nothing: your posted amounts would simply carry the wrong currency label, so leave it as it is. See\n Multi-currency \n for how foreign transactions are recorded.",
       "A company owner can create a signed backup ZIP under Settings → Backup & Export. Finish the security confirmation if prompted, wait for Ready, and download the ZIP before the seven-day expiry.",
@@ -9663,7 +9663,7 @@ export const docPages: DocPage[] =
       "You never have to come here to accept anything. Whenever a document that needs your agreement is new to you, or has been updated since you agreed, the next page you open is replaced by a Review our terms screen — Our terms have been updated if you had agreed to an earlier version — listing each document with a Read link. Tick “I have read and agree to the documents above.” and select Accept and continue to go on into the app, or select Log out. Until you accept, no other page opens, including this one; afterwards, Settings → Legal shows the new date.",
       "An eligible company owner or admin can issue and revoke keys through the staff API. See API & MCP for the staff endpoint and the confirmations it requires.",
       "Open Profile → Manage authorized apps to review OAuth grants and revoke apps you no longer use.",
-      "LineLedger ships a read-only Model Context Protocol (MCP) connector that lets an AI assistant answer plain-language questions about Demo Company Inc.’s books — “who owes me money?”, “how did last quarter look?”, “am I low on any stock?” It reads only from your posted general ledger and can never create, edit, or delete anything. Connect it with an API key or by signing in over OAuth; the\n API documentation \n covers the setup.",
+      "Juniper Tally ships a read-only Model Context Protocol (MCP) connector that lets an AI assistant answer plain-language questions about Demo Company Inc.’s books — “who owes me money?”, “how did last quarter look?”, “am I low on any stock?” It reads only from your posted general ledger and can never create, edit, or delete anything. Connect it with an API key or by signing in over OAuth; the\n API documentation \n covers the setup.",
       "A separate, write-enabled mode lets a connected assistant draft invoices, bills, expenses, and journal entries for an organization. It is deliberately gated twice. The site operator must first turn on writes on the server (MCP_WRITE_ENABLED); then an Owner or Admin opens the organization’s edit page (Settings → Organizations → Edit organization), finds the AI assistant writes (MCP) block, and turns on Allow AI assistant writes — it applies to this organization only and saves immediately. Until the operator has enabled writes, the switch is greyed out with a note that it cannot be turned on yet.",
       "Even with both switches on, the assistant can only propose a document. Nothing is saved until the proposal is confirmed in a second, explicit step — it never writes directly to your ledger. With either switch off, which is the default, the assistant stays strictly read-only. See\n API documentation → MCP \n for the propose-and-confirm flow, and\n Self-hosting \n for the operator switch.",
       "Open Settings → Profile.",
@@ -9690,8 +9690,8 @@ export const docPages: DocPage[] =
       "Auto-apply customer credits on invoice post — when a new invoice is posted, the oldest unapplied customer receipts are used to pay it down automatically.",
       "Warn if duplicate bill number is used — when entering a bill, warns if this supplier already has a bill with the same reference number. You can still save it.",
       "Getting-started tips — Show tips restarts the dashboard tour from the first tip, for new users who dismissed it too soon.",
-      "Daily insight — “Write my daily insight with AI” sends only summarized totals — never customer names, transaction details, or descriptions — to Anthropic to word the note on your dashboard. When off, insights still appear using LineLedger’s built-in wording. The block appears only when your operator has enabled the AI layer.",
-      "Cheque print alignment — Horizontal offset and Vertical offset, in points (1 pt = 1/72 in), nudge printed cheque text onto your pre-printed stock. Print a cheque, measure the drift, then adjust; leave both blank for the default.",
+      "Daily insight — “Write my daily insight with AI” sends only summarized totals — never customer names, transaction details, or descriptions — to Anthropic to word the note on your dashboard. When off, insights still appear using Juniper Tally’s built-in wording. The block appears only when your operator has enabled the AI layer.",
+      "Check print alignment — Horizontal offset and Vertical offset, in points (1 pt = 1/72 in), nudge printed check text onto your pre-printed stock. Print a check, measure the drift, then adjust; leave both blank for the default.",
       "Open Settings → Organizations and select Edit organization to open the edit page.",
       "Scroll to the Features section.",
       "Flip the switch for the module you want to show or hide.",
@@ -9890,7 +9890,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "When several teammates work in the same organization, only one person can edit a record at a time — an invoice, bill, cheque, journal entry, customer, account, item, and so on. Whoever opens the record for editing first holds it until they save and leave, so nobody’s changes quietly overwrite someone else’s. There is nothing to switch on; it works for every member."
+        "text": "When several teammates work in the same organization, only one person can edit a record at a time — an invoice, bill, check, journal entry, customer, account, item, and so on. Whoever opens the record for editing first holds it until they save and leave, so nobody’s changes quietly overwrite someone else’s. There is nothing to switch on; it works for every member."
       },
       {
         "type": "paragraph",
@@ -9940,18 +9940,18 @@ export const docPages: DocPage[] =
           "Auto-apply customer credits on invoice post — when a new invoice is posted, the oldest unapplied customer receipts are used to pay it down automatically.",
           "Warn if duplicate bill number is used — when entering a bill, warns if this supplier already has a bill with the same reference number. You can still save it.",
           "Getting-started tips — Show tips restarts the dashboard tour from the first tip, for new users who dismissed it too soon.",
-          "Daily insight — “Write my daily insight with AI” sends only summarized totals — never customer names, transaction details, or descriptions — to Anthropic to word the note on your dashboard. When off, insights still appear using LineLedger’s built-in wording. The block appears only when your operator has enabled the AI layer.",
-          "Cheque print alignment — Horizontal offset and Vertical offset, in points (1 pt = 1/72 in), nudge printed cheque text onto your pre-printed stock. Print a cheque, measure the drift, then adjust; leave both blank for the default."
+          "Daily insight — “Write my daily insight with AI” sends only summarized totals — never customer names, transaction details, or descriptions — to Anthropic to word the note on your dashboard. When off, insights still appear using Juniper Tally’s built-in wording. The block appears only when your operator has enabled the AI layer.",
+          "Check print alignment — Horizontal offset and Vertical offset, in points (1 pt = 1/72 in), nudge printed check text onto your pre-printed stock. Print a check, measure the drift, then adjust; leave both blank for the default."
         ]
       },
       {
         "type": "paragraph",
-        "text": "The AI assistant writes (MCP) block sits alongside these and is covered under AI assistant below. For what the daily insight shows and the per-person switch that hides it, see\n Insights ; for printing cheques, see\n Banking ."
+        "text": "The AI assistant writes (MCP) block sits alongside these and is covered under AI assistant below. For what the daily insight shows and the per-person switch that hides it, see\n Insights ; for printing checks, see\n Banking ."
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/settings/company-preferences.png",
-        "alt": "The organization edit page showing the Auto-apply customer credits and Warn if duplicate bill number switches, the Getting-started tips block with Show tips, the Daily insight AI switch, the AI assistant writes (MCP) switch, and the Cheque print alignment offsets",
+        "alt": "The organization edit page showing the Auto-apply customer credits and Warn if duplicate bill number switches, the Getting-started tips block with Show tips, the Daily insight AI switch, the AI assistant writes (MCP) switch, and the Check print alignment offsets",
         "caption": "The preference blocks on the organization edit page. Show tips and the AI switches apply immediately; the rest save with the form."
       },
       {
@@ -10090,7 +10090,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The Inbox email settings page lets your team forward receipts and bills straight into LineLedger by email. Anything sent to the organization’s forwarding address is staged as a document in the Inbox review queue, where you turn it into a draft bill or expense. It is a quick way to capture a supplier invoice the moment it lands in someone’s mailbox, without logging in to upload it. See\n Inbox \n for the review queue itself."
+        "text": "The Inbox email settings page lets your team forward receipts and bills straight into Juniper Tally by email. Anything sent to the organization’s forwarding address is staged as a document in the Inbox review queue, where you turn it into a draft bill or expense. It is a quick way to capture a supplier invoice the moment it lands in someone’s mailbox, without logging in to upload it. See\n Inbox \n for the review queue itself."
       },
       {
         "type": "paragraph",
@@ -10124,7 +10124,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Just below, “Read receipts automatically” turns on optional AI reading of each forwarded or uploaded document: LineLedger extracts the vendor, total, and date so the draft bill is pre-filled and you only have to review it. This is off by default and opt-in — until you switch it on, documents go straight to manual review and nothing is ever sent to an AI service. Switch it on and select Save to enable it."
+        "text": "Just below, “Read receipts automatically” turns on optional AI reading of each forwarded or uploaded document: Juniper Tally extracts the vendor, total, and date so the draft bill is pre-filled and you only have to review it. This is off by default and opt-in — until you switch it on, documents go straight to manual review and nothing is ever sent to an AI service. Switch it on and select Save to enable it."
       },
       {
         "type": "callout",
@@ -10258,7 +10258,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "LineLedger ships a read-only Model Context Protocol (MCP) connector that lets an AI assistant answer plain-language questions about Demo Company Inc.’s books — “who owes me money?”, “how did last quarter look?”, “am I low on any stock?” It reads only from your posted general ledger and can never create, edit, or delete anything. Connect it with an API key or by signing in over OAuth; the\n API documentation \n covers the setup."
+        "text": "Juniper Tally ships a read-only Model Context Protocol (MCP) connector that lets an AI assistant answer plain-language questions about Demo Company Inc.’s books — “who owes me money?”, “how did last quarter look?”, “am I low on any stock?” It reads only from your posted general ledger and can never create, edit, or delete anything. Connect it with an API key or by signing in over OAuth; the\n API documentation \n covers the setup."
       },
       {
         "type": "heading",
@@ -10282,13 +10282,13 @@ export const docPages: DocPage[] =
     "heading": "Site administration",
     "subheading": "Run the platform: manage every user and organization, answer support tickets, watch the security log, and flip the site-wide switches.",
     "paragraphs": [
-      "The Site Admin portal is the operator’s side of LineLedger. Where everything else in the app is scoped to one organization, the pages under /admin see the whole platform at once — every user, every organization (including deleted ones), every support ticket, and every security event. If you host LineLedger for other people, or you are the person who installed it for your own team, this page is for you. Everyone else can skip it: the portal is invisible unless you are a site admin.",
+      "The Site Admin portal is the operator’s side of Juniper Tally. Where everything else in the app is scoped to one organization, the pages under /admin see the whole platform at once — every user, every organization (including deleted ones), every support ticket, and every security event. If you host Juniper Tally for other people, or you are the person who installed it for your own team, this page is for you. Everyone else can skip it: the portal is invisible unless you are a site admin.",
       "One naming note before you start. The portal labels organizations as Companies — the Companies page, the Companies tile, the Company filter — because that is what the underlying records are called. They are the same thing the rest of the app calls an organization, and the buttons on the detail page (Restore organization, Permanently delete this organization?) say so.",
       "The Go operator command admin:provision creates the first staff site administrator. Later grants are made in Users by a site administrator. Staff use a password and emailed code. Site Admin can ask for a fresh confirmation. The native PocketBase superuser is a separate operator identity.",
       "Overview is the landing page. Four tiles count Users, Site admins, Companies, and Deleted companies across the platform. Below them, Site status shows the state of the switches from Feature toggles as badges: Live or Maintenance mode ON, Registrations open or Registrations closed, and either All sections enabled or one amber badge per section you have switched off (Payroll disabled, for example). Manage feature toggles jumps to the page where you change them.",
       "Feature toggles holds the site-wide kill switches. Every switch saves the moment you flip it (a Saved toast confirms) and takes effect immediately for everyone — there is no publish step. The page has two groups, Access and Main sections.",
       "Public registration starts closed. A site administrator can open or close it in Site Admin settings. Company invitations remain tied to their invited email address.",
-      "Off by default. When it is on, everyone except site admins who opens LineLedger in a browser sees a “We’ll be right back” page instead of the app, with a 503 status so monitors and search engines know the outage is deliberate. Site admins pass straight through, and the login, logout, password-reset, and two-factor pages stay reachable, so you can always sign in and switch it back off. This is LineLedger’s own switch rather than Laravel’s artisan down, which would lock you out of the portal too.",
+      "Off by default. When it is on, everyone except site admins who opens Juniper Tally in a browser sees a “We’ll be right back” page instead of the app, with a 503 status so monitors and search engines know the outage is deliberate. Site admins pass straight through, and the login, logout, password-reset, and two-factor pages stay reachable, so you can always sign in and switch it back off. This is Juniper Tally’s own switch rather than Laravel’s artisan down, which would lock you out of the portal too.",
       "To put the web app into maintenance mode:",
       "Maintenance mode covers the web app only. The REST API (/api/v1) and the MCP endpoints that AI assistants connect to never check it, so integrations using an API key and connected assistants keep reading and writing organizations’ books the whole time it is on. If your work needs the books to hold still, plan around those integrations separately.",
       "Each row is one of the app’s main sections — Customers, Vendors, Employees, Payroll, Inventory, Accounting, Banking, Inbox, Fundraising, Reports, Lists, and Documents — with a one-line description of what it covers and a switch. Turning a section off hides it from the sidebar and blocks its pages for every organization on the platform; anyone who follows an old link gets a 404. Settings is deliberately not on the list, because switching it off would lock every organization out of its own configuration.",
@@ -10309,24 +10309,24 @@ export const docPages: DocPage[] =
       "To mark an organization as deleted:",
       "Nothing is destroyed at this stage. The ledger, documents, files, memberships, and roles all stay put, the organization is counted under Deleted companies on Overview, and a red Deleted banner with the date appears at the top of its detail page.",
       "To restore a deleted organization:",
-      "If the page shows a No owner on record warning, the organization was deleted by an older version of LineLedger that removed memberships as part of the delete. Restoring it brings the data back but gives nobody access; an owner has to be re-attached by hand on the server.",
+      "If the page shows a No owner on record warning, the organization was deleted by an older version of Juniper Tally that removed memberships as part of the delete. Restoring it brings the data back but gives nobody access; an owner has to be re-attached by hand on the server.",
       "To permanently delete an organization:",
       "Purging destroys the general ledger, every document, every uploaded file, and every backup of that organization, and it cannot be undone — there is no recycle bin behind the recycle bin. Take a backup you keep somewhere else first if there is any chance you will need the data again. Three things deliberately survive with their link to the organization cleared: the security log (including the record of the purge itself, which is written before the delete and is the only trace of the organization afterwards), the backup-restore history, and the members’ support tickets.",
       "Security is the cross-tenant view of the security log — the append-only record of sign-ins, failed attempts, lockouts, password and two-factor changes, membership and role changes, API-key events, and the operator actions described on this page. Rows can never be edited or deleted, which is what makes the log usable as evidence.",
-      "The page opens with four tiles — Failed logins (24h), Lockouts (7d), API key events (7d), and Role changes (7d) — and a red Anomalies (last 24h) box when the scanner has found something: a failed-login spike from one IP address, an account lockout, a burst of API-key revocations, or a role change that raised someone’s privileges. Below that, Failed logins (14 days) draws a bar per day; hover a bar for the date and count. The same checks run on the server every hour (the scheduled security:monitor task) and email any finding to the address in the SECURITY_ALERT_EMAIL environment variable — not OPS_ALERT_EMAIL, which covers failed background jobs. If SECURITY_ALERT_EMAIL is not set, alerts go to EXCHANGE_RATE_HEALTH_ALERT_EMAIL, and if that is not set either, to the LineLedger project’s own inbox, so set it to your address. The box on this page runs those checks over the last 24 hours.",
+      "The page opens with four tiles — Failed logins (24h), Lockouts (7d), API key events (7d), and Role changes (7d) — and a red Anomalies (last 24h) box when the scanner has found something: a failed-login spike from one IP address, an account lockout, a burst of API-key revocations, or a role change that raised someone’s privileges. Below that, Failed logins (14 days) draws a bar per day; hover a bar for the date and count. The same checks run on the server every hour (the scheduled security:monitor task) and email any finding to the address in the SECURITY_ALERT_EMAIL environment variable — not OPS_ALERT_EMAIL, which covers failed background jobs. If SECURITY_ALERT_EMAIL is not set, alerts go to EXCHANGE_RATE_HEALTH_ALERT_EMAIL, and if that is not set either, to the Juniper Tally project’s own inbox, so set it to your address. The box on this page runs those checks over the last 24 hours.",
       "The log table lists When, Event, User / email, Company, and IP, newest first, 50 per page. Narrow it with the Event list (every event name the app records, such as login_failed or user_disabled), the Company list (which includes deleted organizations, so you can still investigate one after it is gone), or the IP or email box, which matches the address or the email that was typed at a failed sign-in. The operator actions read differently. For user_disabled, user_enabled, and user_updated_by_admin, the User / email column is the person the action was taken on. For company_deleted, company_restored, and company_purged, it is the admin who did it, and the Company column shows that admin’s own current organization, not the one acted on. The acting admin’s email (and, for the company events, the organization acted on) is stored with the row, but this page does not display it.",
       "Two quick checks worth doing after any incident: filter Event to login_failed and search the IP that appears in the anomaly box to see what it was aiming at; then filter to company_member_role_changed to confirm no one quietly promoted themselves. Owners can see their own organization’s events on the Audit Logs report inside the app, but only this page shows the whole server side by side.",
       "See Self-hosting & upgrades for first administrator provisioning, PocketBase backups and the operator boundary. See Settings for staff security and company membership.",
       "Open Site Admin → Feature toggles.",
       "Turn on Maintenance mode. The change is live as soon as the Saved toast appears; the Overview badge switches to Maintenance mode ON.",
-      "Do the work. Other people using LineLedger in a browser are bounced to the maintenance page on their next click, but nothing they had already saved is lost.",
+      "Do the work. Other people using Juniper Tally in a browser are bounced to the maintenance page on their next click, but nothing they had already saved is lost.",
       "Turn Maintenance mode off again. Users can carry on where they were.",
       "Open Site Admin → Support and select the ticket. Opening it marks the user’s messages as read and clears the dot.",
       "Read the thread. The user’s messages sit on the left; replies from any site admin sit on the right, labelled Support.",
       "Type your answer in Reply to (the user’s name) and select Send reply. The ticket moves to Answered and the user receives your reply by email, with a link back to the ticket.",
       "When the question is settled, select Mark resolved. The button disappears once the ticket is Resolved.",
       "Open Site Admin → Companies, find the organization, and select Manage.",
-      "In the Danger zone, select Mark as deleted and confirm. Members lose access immediately: the organization vanishes from their switcher, and any page they still have open in it is refused. Anyone who was working in it is switched to their personal organization if they have one; otherwise LineLedger simply forgets where they were, and the next time they sign in they land on Select an organization — or, if this was their only organization, on the setup wizard to create a new one.",
+      "In the Danger zone, select Mark as deleted and confirm. Members lose access immediately: the organization vanishes from their switcher, and any page they still have open in it is refused. Anyone who was working in it is switched to their personal organization if they have one; otherwise Juniper Tally simply forgets where they were, and the next time they sign in they land on Select an organization — or, if this was their only organization, on the setup wizard to create a new one.",
       "Open Site Admin → Companies, set the filter to Deleted, and select Manage on the organization.",
       "Select Restore organization and confirm. Every member gets their access back exactly as it was, with the same owner and roles.",
       "Mark it as deleted first. Delete permanently is only offered on a deleted organization; there is no way to purge a live one.",
@@ -10337,7 +10337,7 @@ export const docPages: DocPage[] =
     "blocks": [
       {
         "type": "paragraph",
-        "text": "The Site Admin portal is the operator’s side of LineLedger. Where everything else in the app is scoped to one organization, the pages under /admin see the whole platform at once — every user, every organization (including deleted ones), every support ticket, and every security event. If you host LineLedger for other people, or you are the person who installed it for your own team, this page is for you. Everyone else can skip it: the portal is invisible unless you are a site admin."
+        "text": "The Site Admin portal is the operator’s side of Juniper Tally. Where everything else in the app is scoped to one organization, the pages under /admin see the whole platform at once — every user, every organization (including deleted ones), every support ticket, and every security event. If you host Juniper Tally for other people, or you are the person who installed it for your own team, this page is for you. Everyone else can skip it: the portal is invisible unless you are a site admin."
       },
       {
         "type": "paragraph",
@@ -10393,7 +10393,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Off by default. When it is on, everyone except site admins who opens LineLedger in a browser sees a “We’ll be right back” page instead of the app, with a 503 status so monitors and search engines know the outage is deliberate. Site admins pass straight through, and the login, logout, password-reset, and two-factor pages stay reachable, so you can always sign in and switch it back off. This is LineLedger’s own switch rather than Laravel’s artisan down, which would lock you out of the portal too."
+        "text": "Off by default. When it is on, everyone except site admins who opens Juniper Tally in a browser sees a “We’ll be right back” page instead of the app, with a 503 status so monitors and search engines know the outage is deliberate. Site admins pass straight through, and the login, logout, password-reset, and two-factor pages stay reachable, so you can always sign in and switch it back off. This is Juniper Tally’s own switch rather than Laravel’s artisan down, which would lock you out of the portal too."
       },
       {
         "type": "paragraph",
@@ -10405,7 +10405,7 @@ export const docPages: DocPage[] =
         "items": [
           "Open Site Admin → Feature toggles.",
           "Turn on Maintenance mode. The change is live as soon as the Saved toast appears; the Overview badge switches to Maintenance mode ON.",
-          "Do the work. Other people using LineLedger in a browser are bounced to the maintenance page on their next click, but nothing they had already saved is lost.",
+          "Do the work. Other people using Juniper Tally in a browser are bounced to the maintenance page on their next click, but nothing they had already saved is lost.",
           "Turn Maintenance mode off again. Users can carry on where they were."
         ]
       },
@@ -10556,7 +10556,7 @@ export const docPages: DocPage[] =
         "ordered": true,
         "items": [
           "Open Site Admin → Companies, find the organization, and select Manage.",
-          "In the Danger zone, select Mark as deleted and confirm. Members lose access immediately: the organization vanishes from their switcher, and any page they still have open in it is refused. Anyone who was working in it is switched to their personal organization if they have one; otherwise LineLedger simply forgets where they were, and the next time they sign in they land on Select an organization — or, if this was their only organization, on the setup wizard to create a new one."
+          "In the Danger zone, select Mark as deleted and confirm. Members lose access immediately: the organization vanishes from their switcher, and any page they still have open in it is refused. Anyone who was working in it is switched to their personal organization if they have one; otherwise Juniper Tally simply forgets where they were, and the next time they sign in they land on Select an organization — or, if this was their only organization, on the setup wizard to create a new one."
         ]
       },
       {
@@ -10579,7 +10579,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "Note",
-        "text": "If the page shows a No owner on record warning, the organization was deleted by an older version of LineLedger that removed memberships as part of the delete. Restoring it brings the data back but gives nobody access; an owner has to be re-attached by hand on the server."
+        "text": "If the page shows a No owner on record warning, the organization was deleted by an older version of Juniper Tally that removed memberships as part of the delete. Restoring it brings the data back but gives nobody access; an owner has to be re-attached by hand on the server."
       },
       {
         "type": "paragraph",
@@ -10611,7 +10611,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The page opens with four tiles — Failed logins (24h), Lockouts (7d), API key events (7d), and Role changes (7d) — and a red Anomalies (last 24h) box when the scanner has found something: a failed-login spike from one IP address, an account lockout, a burst of API-key revocations, or a role change that raised someone’s privileges. Below that, Failed logins (14 days) draws a bar per day; hover a bar for the date and count. The same checks run on the server every hour (the scheduled security:monitor task) and email any finding to the address in the SECURITY_ALERT_EMAIL environment variable — not OPS_ALERT_EMAIL, which covers failed background jobs. If SECURITY_ALERT_EMAIL is not set, alerts go to EXCHANGE_RATE_HEALTH_ALERT_EMAIL, and if that is not set either, to the LineLedger project’s own inbox, so set it to your address. The box on this page runs those checks over the last 24 hours."
+        "text": "The page opens with four tiles — Failed logins (24h), Lockouts (7d), API key events (7d), and Role changes (7d) — and a red Anomalies (last 24h) box when the scanner has found something: a failed-login spike from one IP address, an account lockout, a burst of API-key revocations, or a role change that raised someone’s privileges. Below that, Failed logins (14 days) draws a bar per day; hover a bar for the date and count. The same checks run on the server every hour (the scheduled security:monitor task) and email any finding to the address in the SECURITY_ALERT_EMAIL environment variable — not OPS_ALERT_EMAIL, which covers failed background jobs. If SECURITY_ALERT_EMAIL is not set, alerts go to EXCHANGE_RATE_HEALTH_ALERT_EMAIL, and if that is not set either, to the Juniper Tally project’s own inbox, so set it to your address. The box on this page runs those checks over the last 24 hours."
       },
       {
         "type": "figure",
@@ -10673,7 +10673,7 @@ export const docPages: DocPage[] =
     "heading": "Vendors",
     "subheading": "Add suppliers, enter and pay bills, log pay-now expenses, and record vendor credits.",
     "paragraphs": [
-      "The Vendors area is where you track everyone you buy from and the money you owe them. It is the mirror image of the Customers area: instead of recording what people owe you, it records what you owe your suppliers. Each vendor record links to a full history of bills, vendor credits, payments, cheques, and expenses, so you can always answer \"what do we owe this vendor?\" from one place. The examples below use our sample business, Demo Company Inc.",
+      "The Vendors area is where you track everyone you buy from and the money you owe them. It is the mirror image of the Customers area: instead of recording what people owe you, it records what you owe your suppliers. Each vendor record links to a full history of bills, vendor credits, payments, checks, and expenses, so you can always answer \"what do we owe this vendor?\" from one place. The examples below use our sample business, Demo Company Inc.",
       "Open Purchases → Vendors from the sidebar to see the list. Each row shows the vendor’s Open balance — their Accounts Payable balance, the same figure the AP Aging report and their AP statement show. Select the vendor’s Name to open the Vendor Activity report, which lists every posted transaction with them, or select the Open balance to open their AP statement. Both drills live in Reports, so a teammate without Reports access sees plain text instead of links.",
       "The Open balance is the ledger’s Accounts Payable balance for that vendor, not simply the sum of their unpaid bills. On books imported from another system the two can differ when journal entries posted straight to A/P have not been matched to bills yet — the Close ledger-settled button on the Open Bills report tidies that up.",
       "Every form in this area — the vendor dialog, bills, bill payments, vendor credits, and expenses — is held by whoever opens it first. Anyone else who opens the same record sees who is editing instead of the form, and actions such as posting or voiding wait until they are done. Owners and Admins can take over. See\n Settings → Edit locks \n for the details.",
@@ -10693,13 +10693,13 @@ export const docPages: DocPage[] =
       "Posting a bill debits the expense or asset accounts on each line and any recoverable sales tax, and credits Accounts Payable for the total — so the amount you owe is recorded the moment the bill arrives. Non-recoverable tax stays on the expense line. The journal entry carries your line descriptions as the memo on each expense leg, so the ledger reads the way the bill does. If a line uses an inventory-tracked item, posting also increases that item’s quantity on hand at the cost you paid and adds the value to the inventory asset account, ready to be costed out when you sell.",
       "A posted bill shows its status — Posted, then Partial and Paid as payments land, or Void — with a link to the GL entry it created and a running Balance due. The Payments applied panel lists each payment against it. The Pay bill button records a payment; everything else is on the Actions menu:",
       "A posted bill should never simply be deleted — that would leave a gap in your records. To cancel a posted bill, void it: the app reverses the ledger entry (and any stock it received) and keeps the voided bill on file for your audit trail. A voided bill cannot be edited.",
-      "Class and Location are available on every bill, vendor credit, expense, and cheque line — turn them on under Settings → Organizations once and the selectors appear on each row, so you can slice spending by department, project, or storefront on your reports. A bill line coded to a fixed-asset account also gets a Create asset record button on the posted bill; see\n Fixed assets .",
+      "Class and Location are available on every bill, vendor credit, expense, and check line — turn them on under Settings → Organizations once and the selectors appear on each row, so you can slice spending by department, project, or storefront on your reports. A bill line coded to a fixed-asset account also gets a Create asset record button on the posted bill; see\n Fixed assets .",
       "When you fulfill a purchase order, the app generates a Draft bill that already lines up with the PO — each bill line is linked back to its purchase-order line, so quantities received stay tied to the original commitment. Open the draft, adjust the cost or Qty if the vendor shipped something different, then post it. Posting the bill is what actually increases stock and credits Accounts Payable. See the\n Purchase orders \n page for the full receiving flow.",
       "When you send money to a vendor, record a bill payment to clear the bill from what you owe and move the money out of your bank.",
       "To pay a bill:",
       "The same form settles employee reimbursements: switch Pay to from Vendor to Employee (reimbursement) and the list swaps to your employees and their open reimbursement claims. See\n Employees .",
       "If the vendor you pick has credit on account — a posted vendor credit or an earlier overpayment — a summary appears between the Memo field and the Open bills table: “This vendor has … in available credit”, with the Open bills total, the Available credit, and the Net balance you actually owe. A See AP Statement link shows exactly which credits and bills make up that net figure. Credits reduce the vendor’s overall balance rather than one bill, so a bill can still show its full amount in the table; apply the smaller net amount and the ledger works out. A vendor with no credit sees no summary at all.",
-      "A bill payment debits Accounts Payable and credits the bank or credit-card account you paid from, and moves each applied bill from Posted to Partial or Paid. Editing a posted payment reposts the same journal entry in place; voiding it reopens the bills it paid and posts a reversing entry. A payment made by a cheque method is printable: open it and choose Print cheque from the Actions menu to render a cheque-formatted PDF for pre-printed stock. If the print sits a little off your stock, nudge it under Settings → Organizations → Cheque print alignment (Horizontal offset and Vertical offset, in points).",
+      "A bill payment debits Accounts Payable and credits the bank or credit-card account you paid from, and moves each applied bill from Posted to Partial or Paid. Editing a posted payment reposts the same journal entry in place; voiding it reopens the bills it paid and posts a reversing entry. A payment made by a check method is printable: open it and choose Print check from the Actions menu to render a check-formatted PDF for pre-printed stock. If the print sits a little off your stock, nudge it under Settings → Organizations → Check print alignment (Horizontal offset and Vertical offset, in points).",
       "When it is time to run payables, you do not have to open each vendor one at a time. The batch screen lists every open bill across all your suppliers on a single page, so you can settle a whole stack in one pass.",
       "To pay multiple suppliers at once:",
       "The batch run groups the rows you filled in by supplier and posts one bill payment per supplier — each one debits Accounts Payable and credits the account you paid from. So a batch covering four bills from two vendors writes two payments, not four, keeping each vendor’s statement tidy.",
@@ -10714,14 +10714,14 @@ export const docPages: DocPage[] =
       "Posting a vendor credit debits Accounts Payable and credits the original expense account on each line, reversing any recoverable tax. The credit nets against the vendor’s balance through the AP control account rather than being applied to one specific bill — so it lowers what the AP Aging and Open Bills reports show that vendor is owed, and the Pay bills form shows it as available credit the next time you pay them.",
       "A purchase order records what you have committed to buy from a vendor before the bill arrives. It never posts on its own — you fulfill it by generating bills against it, and those bills are what post and receive stock. Purchase orders are an optional feature you can switch on per organization. See the\n Purchase orders \n page for the full workflow.",
       "For a supplier who bills the same amount every month — rent, a subscription, a retainer — set up a bill schedule under Purchases → Recurring. Each run generates a draft bill for you to review and post. See\n Recurring .",
-      "Vendor Activity is the one to reach for first: it lists every posted transaction with a vendor — bills, bill payments, vendor credits, cheques, expenses, and journal entries — including payments that never went through Accounts Payable, which the AP statement leaves out. Open it from the vendor’s Name on the Vendors list (all time, one vendor) or from Reports → Vendors & Payables (fiscal year to date, every vendor, with a Vendor picker). Each row shows the Type, No., Memo, the main Account, the Split, and the vendor’s share of the Amount; voided documents are struck through with a Void badge, and Open jumps to the document. Export it as CSV, XLSX, or PDF.",
+      "Vendor Activity is the one to reach for first: it lists every posted transaction with a vendor — bills, bill payments, vendor credits, checks, expenses, and journal entries — including payments that never went through Accounts Payable, which the AP statement leaves out. Open it from the vendor’s Name on the Vendors list (all time, one vendor) or from Reports → Vendors & Payables (fiscal year to date, every vendor, with a Vendor picker). Each row shows the Type, No., Memo, the main Account, the Split, and the vendor’s share of the Amount; voided documents are struck through with a Void badge, and Open jumps to the document. Export it as CSV, XLSX, or PDF.",
       "Open Purchases → Vendors from the sidebar.",
       "Select New vendor in the top-right corner.",
       "Enter a Display name — this is what you will pick from lists everywhere else in the app. If an active contact already uses that name, a warning appears under the field so you do not create a duplicate.",
       "Fill in any contact details you have: Company name, Account no., Email, and Phone. Under More details you can add the contact person’s name, job title, mobile number, and a billing address.",
       "Optionally set Default terms and a Default tax code so they prefill on every new bill for this vendor, and a Default expense account for the app to propose when a bank statement line is matched to them.",
       "Select Save.",
-      "Account no. — your account number with this supplier. It prefills the Memo when you choose the vendor on the Pay bills form, or pick them as the payee on an expense or cheque, and the Memo prints in the memo line of a printed cheque, so the supplier can match your payment to your account. Payments made with Pay multiple suppliers carry the batch’s own Memo instead.",
+      "Account no. — your account number with this supplier. It prefills the Memo when you choose the vendor on the Pay bills form, or pick them as the payee on an expense or check, and the Memo prints in the memo line of a printed check, so the supplier can match your payment to your account. Payments made with Pay multiple suppliers carry the batch’s own Memo instead.",
       "Default terms and Default tax code — prefill the due date and each line’s tax on new bills, so a recurring supplier takes two clicks instead of ten. Default expense account — the account the app proposes when an imported bank statement line is matched to this vendor.",
       "Currency — leave it on your home currency unless the supplier bills you in another one. It locks once the vendor has posted transactions. See\n Multi-currency .",
       "Attachments — the vendor dialog has its own Attachments panel for paperwork that belongs to the supplier rather than to one bill: contracts, insurance certificates, W-8 or W-9 forms.",
@@ -10740,10 +10740,10 @@ export const docPages: DocPage[] =
       "Open Purchases → Bill payments and select Pay bills — or open a posted bill and select Pay bill to start with that bill’s vendor already chosen and their open bills listed.",
       "Leave Pay to set to Vendor, then choose the Vendor. Their open bills appear in the Open bills table below.",
       "Check the Payment # (it fills in automatically and must be unique), set the Date, and in Pay from choose the bank or credit-card account the money came out of.",
-      "Choose a Method. For most methods the Reference is optional; when the Method is a cheque method, the field becomes Cheque # and is required.",
-      "When you choose the vendor on this form, the Memo prefills with their Account no. — change it if you like. Starting from a bill’s Pay bill button skips this, so type the Memo yourself if you want it on the cheque.",
+      "Choose a Method. For most methods the Reference is optional; when the Method is a check method, the field becomes Check # and is required.",
+      "When you choose the vendor on this form, the Memo prefills with their Account no. — change it if you like. Starting from a bill’s Pay bill button skips this, so type the Memo yourself if you want it on the check.",
       "In the Apply column, type how much of the payment goes to each bill. Every Apply cell starts at 0.00 — even the bill you started from — so nothing is paid until you enter an amount. You cannot apply more than a bill’s Open balance, and the Payment total at the bottom is what leaves the account.",
-      "Select Save & post. If you are paying by cheque, Save, post & print cheque does the same and opens the cheque PDF straight away.",
+      "Select Save & post. If you are paying by check, Save, post & print check does the same and opens the check PDF straight away.",
       "Open Purchases → Bill payments and select Pay multiple suppliers.",
       "Choose the Pay from account the money leaves, set the Payment date, and optionally a Payment method and a Memo that every payment in the batch will carry.",
       "Review the list of open bills. Each row shows the Supplier, the Bill #, its Due date, and its remaining Balance.",
@@ -10751,7 +10751,7 @@ export const docPages: DocPage[] =
       "Check the Total payment at the bottom, then select Record payments.",
       "Open Purchases → Expenses from the sidebar, then select New expense.",
       "In Paid from, choose the bank or credit-card account the money came out of, and pick a Payment method. If an owner paid personally, choose their Shareholder Loan instead — the expense is then owed to them rather than taken from the bank, in one entry with no clearing account. A liability appears here only once Use to pay expenses is switched on for it in the Chart of Accounts.",
-      "Set the Date and add a Reference no. (a confirmation or cheque number) if you have one.",
+      "Set the Date and add a Reference no. (a confirmation or check number) if you have one.",
       "In Paid to, start typing and pick who received the money — a vendor, customer, employee, or other name. For a one-off payee, choose Add “…” as Other name and it is created on the spot.",
       "The Memo prefills with the payee’s Account no. when they have one.",
       "On each line, pick an Account, type a Description and Amount, and choose a Tax code. Add a Class or Location if you track them.",
@@ -10762,7 +10762,7 @@ export const docPages: DocPage[] =
       "Select Post, or Save draft to finish later.",
       "AP Aging — open vendor balances bucketed by how overdue they are.",
       "Open Bills — every unpaid bill with its balance, plus a negative credit row per vendor so the net ties to AP Aging; Close ledger-settled closes bills a journal entry already paid.",
-      "Vendor Activity — every posted transaction with a vendor, including cheques and expenses coded straight to expense.",
+      "Vendor Activity — every posted transaction with a vendor, including checks and expenses coded straight to expense.",
       "AP Statement — the vendor’s Accounts Payable account over a date range: bills, payments, and credits that touched A/P. Opened from the Open balance on the Vendors list.",
       "Purchases by Vendor — spend per vendor over a period, net of vendor credits and including posted pay-now expenses.",
       "Purchases by Item and Open Purchase Orders — what you bought by item, and which purchase orders are not yet fully received.",
@@ -10772,7 +10772,7 @@ export const docPages: DocPage[] =
     "blocks": [
       {
         "type": "paragraph",
-        "text": "The Vendors area is where you track everyone you buy from and the money you owe them. It is the mirror image of the Customers area: instead of recording what people owe you, it records what you owe your suppliers. Each vendor record links to a full history of bills, vendor credits, payments, cheques, and expenses, so you can always answer \"what do we owe this vendor?\" from one place. The examples below use our sample business, Demo Company Inc."
+        "text": "The Vendors area is where you track everyone you buy from and the money you owe them. It is the mirror image of the Customers area: instead of recording what people owe you, it records what you owe your suppliers. Each vendor record links to a full history of bills, vendor credits, payments, checks, and expenses, so you can always answer \"what do we owe this vendor?\" from one place. The examples below use our sample business, Demo Company Inc."
       },
       {
         "type": "paragraph",
@@ -10828,7 +10828,7 @@ export const docPages: DocPage[] =
         "type": "list",
         "ordered": false,
         "items": [
-          "Account no. — your account number with this supplier. It prefills the Memo when you choose the vendor on the Pay bills form, or pick them as the payee on an expense or cheque, and the Memo prints in the memo line of a printed cheque, so the supplier can match your payment to your account. Payments made with Pay multiple suppliers carry the batch’s own Memo instead.",
+          "Account no. — your account number with this supplier. It prefills the Memo when you choose the vendor on the Pay bills form, or pick them as the payee on an expense or check, and the Memo prints in the memo line of a printed check, so the supplier can match your payment to your account. Payments made with Pay multiple suppliers carry the batch’s own Memo instead.",
           "Default terms and Default tax code — prefill the due date and each line’s tax on new bills, so a recurring supplier takes two clicks instead of ten. Default expense account — the account the app proposes when an imported bank statement line is matched to this vendor.",
           "Currency — leave it on your home currency unless the supplier bills you in another one. It locks once the vendor has posted transactions. See\n Multi-currency .",
           "Attachments — the vendor dialog has its own Attachments panel for paperwork that belongs to the supplier rather than to one bill: contracts, insurance certificates, W-8 or W-9 forms."
@@ -10966,7 +10966,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "Note",
-        "text": "Class and Location are available on every bill, vendor credit, expense, and cheque line — turn them on under Settings → Organizations once and the selectors appear on each row, so you can slice spending by department, project, or storefront on your reports. A bill line coded to a fixed-asset account also gets a Create asset record button on the posted bill; see\n Fixed assets ."
+        "text": "Class and Location are available on every bill, vendor credit, expense, and check line — turn them on under Settings → Organizations once and the selectors appear on each row, so you can slice spending by department, project, or storefront on your reports. A bill line coded to a fixed-asset account also gets a Create asset record button on the posted bill; see\n Fixed assets ."
       },
       {
         "type": "heading",
@@ -10995,17 +10995,17 @@ export const docPages: DocPage[] =
           "Open Purchases → Bill payments and select Pay bills — or open a posted bill and select Pay bill to start with that bill’s vendor already chosen and their open bills listed.",
           "Leave Pay to set to Vendor, then choose the Vendor. Their open bills appear in the Open bills table below.",
           "Check the Payment # (it fills in automatically and must be unique), set the Date, and in Pay from choose the bank or credit-card account the money came out of.",
-          "Choose a Method. For most methods the Reference is optional; when the Method is a cheque method, the field becomes Cheque # and is required.",
-          "When you choose the vendor on this form, the Memo prefills with their Account no. — change it if you like. Starting from a bill’s Pay bill button skips this, so type the Memo yourself if you want it on the cheque.",
+          "Choose a Method. For most methods the Reference is optional; when the Method is a check method, the field becomes Check # and is required.",
+          "When you choose the vendor on this form, the Memo prefills with their Account no. — change it if you like. Starting from a bill’s Pay bill button skips this, so type the Memo yourself if you want it on the check.",
           "In the Apply column, type how much of the payment goes to each bill. Every Apply cell starts at 0.00 — even the bill you started from — so nothing is paid until you enter an amount. You cannot apply more than a bill’s Open balance, and the Payment total at the bottom is what leaves the account.",
-          "Select Save & post. If you are paying by cheque, Save, post & print cheque does the same and opens the cheque PDF straight away."
+          "Select Save & post. If you are paying by check, Save, post & print check does the same and opens the check PDF straight away."
         ]
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/vendors/bill-payment-create.png",
-        "alt": "The Pay bills form with Pay to, Vendor, Payment #, Date, Pay from, a cheque Method with the required Cheque # field, the Open bills table with an Apply column, and the Save, post & print cheque button",
-        "caption": "The Pay bills form with a cheque Method chosen: Reference becomes a required Cheque #, and “Save, post & print cheque” appears beside “Save & post”."
+        "alt": "The Pay bills form with Pay to, Vendor, Payment #, Date, Pay from, a check Method with the required Check # field, the Open bills table with an Apply column, and the Save, post & print check button",
+        "caption": "The Pay bills form with a check Method chosen: Reference becomes a required Check #, and “Save, post & print check” appears beside “Save & post”."
       },
       {
         "type": "callout",
@@ -11029,7 +11029,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "Note",
-        "text": "A bill payment debits Accounts Payable and credits the bank or credit-card account you paid from, and moves each applied bill from Posted to Partial or Paid. Editing a posted payment reposts the same journal entry in place; voiding it reopens the bills it paid and posts a reversing entry. A payment made by a cheque method is printable: open it and choose Print cheque from the Actions menu to render a cheque-formatted PDF for pre-printed stock. If the print sits a little off your stock, nudge it under Settings → Organizations → Cheque print alignment (Horizontal offset and Vertical offset, in points)."
+        "text": "A bill payment debits Accounts Payable and credits the bank or credit-card account you paid from, and moves each applied bill from Posted to Partial or Paid. Editing a posted payment reposts the same journal entry in place; voiding it reopens the bills it paid and posts a reversing entry. A payment made by a check method is printable: open it and choose Print check from the Actions menu to render a check-formatted PDF for pre-printed stock. If the print sits a little off your stock, nudge it under Settings → Organizations → Check print alignment (Horizontal offset and Vertical offset, in points)."
       },
       {
         "type": "heading",
@@ -11084,7 +11084,7 @@ export const docPages: DocPage[] =
         "items": [
           "Open Purchases → Expenses from the sidebar, then select New expense.",
           "In Paid from, choose the bank or credit-card account the money came out of, and pick a Payment method. If an owner paid personally, choose their Shareholder Loan instead — the expense is then owed to them rather than taken from the bank, in one entry with no clearing account. A liability appears here only once Use to pay expenses is switched on for it in the Chart of Accounts.",
-          "Set the Date and add a Reference no. (a confirmation or cheque number) if you have one.",
+          "Set the Date and add a Reference no. (a confirmation or check number) if you have one.",
           "In Paid to, start typing and pick who received the money — a vendor, customer, employee, or other name. For a one-off payee, choose Add “…” as Other name and it is created on the spot.",
           "The Memo prefills with the payee’s Account no. when they have one.",
           "On each line, pick an Account, type a Description and Amount, and choose a Tax code. Add a Class or Location if you track them.",
@@ -11181,7 +11181,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Vendor Activity is the one to reach for first: it lists every posted transaction with a vendor — bills, bill payments, vendor credits, cheques, expenses, and journal entries — including payments that never went through Accounts Payable, which the AP statement leaves out. Open it from the vendor’s Name on the Vendors list (all time, one vendor) or from Reports → Vendors & Payables (fiscal year to date, every vendor, with a Vendor picker). Each row shows the Type, No., Memo, the main Account, the Split, and the vendor’s share of the Amount; voided documents are struck through with a Void badge, and Open jumps to the document. Export it as CSV, XLSX, or PDF."
+        "text": "Vendor Activity is the one to reach for first: it lists every posted transaction with a vendor — bills, bill payments, vendor credits, checks, expenses, and journal entries — including payments that never went through Accounts Payable, which the AP statement leaves out. Open it from the vendor’s Name on the Vendors list (all time, one vendor) or from Reports → Vendors & Payables (fiscal year to date, every vendor, with a Vendor picker). Each row shows the Type, No., Memo, the main Account, the Split, and the vendor’s share of the Amount; voided documents are struck through with a Void badge, and Open jumps to the document. Export it as CSV, XLSX, or PDF."
       },
       {
         "type": "figure",
@@ -11195,7 +11195,7 @@ export const docPages: DocPage[] =
         "items": [
           "AP Aging — open vendor balances bucketed by how overdue they are.",
           "Open Bills — every unpaid bill with its balance, plus a negative credit row per vendor so the net ties to AP Aging; Close ledger-settled closes bills a journal entry already paid.",
-          "Vendor Activity — every posted transaction with a vendor, including cheques and expenses coded straight to expense.",
+          "Vendor Activity — every posted transaction with a vendor, including checks and expenses coded straight to expense.",
           "AP Statement — the vendor’s Accounts Payable account over a date range: bills, payments, and credits that touched A/P. Opened from the Open balance on the Vendors list.",
           "Purchases by Vendor — spend per vendor over a period, net of vendor credits and including posted pay-now expenses.",
           "Purchases by Item and Open Purchase Orders — what you bought by item, and which purchase orders are not yet fully received.",
@@ -11203,6 +11203,84 @@ export const docPages: DocPage[] =
           "Sales Tax — input tax paid on bills and expenses, ready for filing."
         ]
       }
+    ]
+  },
+  {
+    "slug": "credits",
+    "title": "Credits",
+    "heading": "Credits",
+    "subheading": "Where Juniper Tally comes from, and who made it possible.",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Original idea and system design"
+      },
+      {
+        "type": "paragraph",
+        "text": "Juniper Tally is a personal, independently maintained fork of LineLedger, created by Local Foundry Inc. The original idea and the system design come from LineLedger: the double-entry ledger, the chart of accounts, the everyday sales, purchase, banking and payroll workflows, and the guides in this help center."
+      },
+      {
+        "type": "paragraph",
+        "text": "Many screenshots in these guides were captured from LineLedger, so some may still show its name."
+      },
+      {
+        "type": "heading",
+        "text": "What Juniper Tally changes"
+      },
+      {
+        "type": "list",
+        "ordered": false,
+        "items": [
+          "A Go and PocketBase backend that runs as one process with a SQLite database.",
+          "A Vue workspace for the web app.",
+          "A focus on US businesses, with US spelling and US-only features.",
+          "The Juniper Tally name and branding."
+        ]
+      },
+      {
+        "type": "heading",
+        "text": "Independence"
+      },
+      {
+        "type": "paragraph",
+        "text": "Local Foundry Inc. and the original project do not sponsor, endorse, approve, or support Juniper Tally. The LineLedger name and marks belong to their respective owners and are used here only to identify the upstream project."
+      },
+      {
+        "type": "heading",
+        "text": "Copyright and license"
+      },
+      {
+        "type": "list",
+        "ordered": false,
+        "items": [
+          "Original LineLedger portions are Copyright © 2026 Local Foundry Inc.",
+          "Juniper Tally modifications are Copyright © 2026 the Juniper Tally contributors.",
+          "Juniper Tally is distributed under the GNU Affero General Public License, version 3, without warranty. It does not provide professional accounting, payroll, tax, or legal advice.",
+          "The upstream project is at github.com/lineledger/lineledger."
+        ]
+      },
+      {
+        "type": "heading",
+        "text": "Open-source components"
+      },
+      {
+        "type": "paragraph",
+        "text": "Sign-in for MCP clients uses Ory Fosite, Copyright © Ory Corp, under the Apache License, Version 2.0."
+      }
+    ],
+    "paragraphs": [
+      "Juniper Tally is a personal, independently maintained fork of LineLedger, created by Local Foundry Inc. The original idea and the system design come from LineLedger: the double-entry ledger, the chart of accounts, the everyday sales, purchase, banking and payroll workflows, and the guides in this help center.",
+      "Many screenshots in these guides were captured from LineLedger, so some may still show its name.",
+      "Local Foundry Inc. and the original project do not sponsor, endorse, approve, or support Juniper Tally. The LineLedger name and marks belong to their respective owners and are used here only to identify the upstream project.",
+      "Sign-in for MCP clients uses Ory Fosite, Copyright © Ory Corp, under the Apache License, Version 2.0.",
+      "A Go and PocketBase backend that runs as one process with a SQLite database.",
+      "A Vue workspace for the web app.",
+      "A focus on US businesses, with US spelling and US-only features.",
+      "The Juniper Tally name and branding.",
+      "Original LineLedger portions are Copyright © 2026 Local Foundry Inc.",
+      "Juniper Tally modifications are Copyright © 2026 the Juniper Tally contributors.",
+      "Juniper Tally is distributed under the GNU Affero General Public License, version 3, without warranty. It does not provide professional accounting, payroll, tax, or legal advice.",
+      "The upstream project is at github.com/lineledger/lineledger."
     ]
   }
 ];
