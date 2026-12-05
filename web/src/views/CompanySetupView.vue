@@ -406,7 +406,7 @@ onMounted(async () => {
 <template>
   <OnboardingLayout>
     <div>
-      <h1 class="text-2xl font-semibold">Setup your organization</h1>
+      <h1 class="text-2xl font-semibold">Set up your organization</h1>
       <p class="mt-2 text-sm text-muted-foreground">A few quick questions tailor your chart of accounts, tax codes, and terminology. You can change everything later.</p>
 
       <Notice v-if="loadError" class="mt-4" kind="error" :message="loadError" />
@@ -590,7 +590,10 @@ onMounted(async () => {
             </label>
             <label class="flex items-start gap-2 text-sm">
               <input v-model="form.startMode" data-testid="start-mode-restore" type="radio" value="restore-backup" class="mt-1" />
-              <span class="font-medium">{{ t('companiesRestoreTitle') }}</span>
+              <span>
+                <span class="font-medium">{{ t('companiesRestoreTitle') }}</span>
+                <span class="block text-muted-foreground">{{ t('companySetupStartRestoreHint') }}</span>
+              </span>
             </label>
           </fieldset>
           <label v-if="form.startMode === 'fresh'" class="grid gap-1 text-sm font-medium">

@@ -9,6 +9,7 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import BackupChartRestore from '@/quickbooks/BackupChartRestore.vue'
+import BackupHistoryImport from '@/quickbooks/BackupHistoryImport.vue'
 import BackupPaymentRestore from '@/quickbooks/BackupPaymentRestore.vue'
 import BackupDirectoryPreview from '@/quickbooks/BackupDirectoryPreview.vue'
 import BackupDirectoryRestore from '@/quickbooks/BackupDirectoryRestore.vue'
@@ -147,7 +148,12 @@ const directoryRestoreCoverage = new Set(['customers_jobs', 'vendors', 'classes'
 const backupDecoded = computed(() => backupJob.value?.status === 'completed' && backupJob.value.result?.diagnostic === 'legacy_header_validated')
 const backupChartRestoreActive = computed(() => active.value === 'chart_of_accounts' && run.value?.status === 'in_progress' && !!backupJob.value?.result?.chart_restorable)
 const backupInventoryPreviewActive = computed(() => active.value === 'inventory_opening_balance' && !!backupJob.value?.result?.inventory)
-const backupCsvSecondary = computed(() => backupDecoded.value && (backupChartRestoreActive.value || backupInventoryPreviewActive.value))
+// The General ledger step imports the backup's staged transactions; a Journal
+// export stays available as the alternative.
+const backupHistoryActive = computed(() => active.value === 'general_ledger' && run.value?.status === 'in_progress' &&
+  backupDecoded.value && !!backupJob.value?.result?.history)
+const backupCsvSecondary = computed(() => backupDecoded.value &&
+  (backupChartRestoreActive.value || backupInventoryPreviewActive.value || backupHistoryActive.value))
 const backupExportOnlyStep = computed(() => backupDecoded.value && (active.value === 'items' || active.value === 'fixed_assets'))
 const showBackupIdentityWarning = computed(() => {
   const result = backupJob.value?.result
@@ -183,6 +189,15 @@ function directoryRestored(receipt: BackupDirectoryReceipt): void {
     created: receipt.created,
     matched: receipt.matched,
   })
+}
+
+function backupHistoryStarted(job: QuickBooksJob): void {
+  stopReplayPoll()
+  errorText.value = ''
+  replayJobId.value = job.id
+  replayJob.value = job
+  statusText.value = t('quickbooksReplayProgress', { done: 0, total: '…' })
+  scheduleReplayPoll(0)
 }
 
 async function chartRestored(summary: QuickBooksChartSummary): Promise<void> {
@@ -878,7 +893,7 @@ onBeforeUnmount(() => {
           {{ t(mode === 'opening_balance' ? 'quickbooksModeOpening' : 'quickbooksModeFull') }}
         </label>
       </div>
-      <p class="mt-2 text-xs text-muted-foreground">{{ setup.mode === 'full_history' ? 'Replay historical transactions from a QuickBooks Desktop Journal CSV.' : 'Import balances as of a conversion date, then lock the books.' }}</p>
+      <p class="mt-2 text-xs text-muted-foreground">{{ t(setup.mode !== 'full_history' ? 'quickbooksModeOpeningHint' : backupSource === 'backup' ? 'quickbooksModeFullBackupHint' : 'quickbooksModeFullHint') }}</p>
       <p v-if="!run.is_fresh" class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksModeLocked') }}</p>
     </fieldset>
 
@@ -1157,6 +1172,7 @@ onBeforeUnmount(() => {
 
             <fieldset v-else class="space-y-3">
               <legend class="text-sm font-medium">{{ t('quickbooksHistoryOptions') }}</legend>
+              <p v-if="backupSource === 'backup'" class="text-sm text-muted-foreground">{{ t('quickbooksHistoryBackupNote') }}</p>
               <div>
                 <label class="text-sm font-medium" for="history-start-date">{{ t('quickbooksHistoryStartDate') }}</label>
                 <input
@@ -1338,6 +1354,28 @@ onBeforeUnmount(() => {
             :key="backupJob.id" :api="api" :slug="slug" :run-id="run.id" :job-id="backupJob.id"
             :fence="run.fencing_token" :source-hash="backupJob.result.source_sha256" @committed="chartRestored"
           />
+          <template v-if="backupHistoryActive && backupJob?.result?.history">
+            <BackupHistoryImport
+              :key="backupJob.id" :api="api" :slug="slug" :run-id="run.id" :job-id="backupJob.id"
+              :fence="run.fencing_token" :source-hash="backupJob.result.source_sha256" :staged="backupJob.result.history"
+              :running="replayRunning" :completed="replayJob?.status === 'completed' ? replayJob.result : null"
+              @started="backupHistoryStarted"
+            />
+            <div v-if="replayRunning || replayJob?.status === 'failed'"
+              class="rounded-md border border-border bg-muted px-3 py-3 text-sm" data-testid="qbb-history-progress">
+              <p v-if="replayRunning" class="font-medium">
+                {{ t('quickbooksReplayProgress', { done: replayJob?.progress_done ?? 0, total: replayJob?.progress_total || '…' }) }}
+              </p>
+              <p v-else class="font-medium text-destructive">{{ replayJob?.last_error || t('quickbooksReplayFailed') }}</p>
+              <button v-if="replayRunning" type="button" class="ui-button ui-button-outline mt-2 h-9" @click="cancelReplay">
+                {{ t('quickbooksReplayCancel') }}
+              </button>
+            </div>
+          </template>
+          <p v-else-if="active === 'general_ledger' && backupDecoded && backupJob?.result?.history_diagnostic"
+            class="mt-3 text-sm text-muted-foreground">
+            {{ t('quickbooksBackupHistory_' + backupJob.result.history_diagnostic) }}
+          </p>
           <p v-if="backupDecoded && backupInventoryPreviewActive" class="mt-3 text-sm text-muted-foreground">
             {{ t('quickbooksBackupInventoryExport') }}
           </p>

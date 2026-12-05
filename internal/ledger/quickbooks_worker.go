@@ -62,6 +62,9 @@ type QuickBooksReplayJobPayload struct {
 	AutoCreateAccounts   bool     `json:"auto_create_accounts"`
 	LinkContactNames     bool     `json:"link_contact_names"`
 	ReconstructDocuments bool     `json:"reconstruct_documents"`
+	// BackupJobID replays the transaction history staged by this run's
+	// backup inspection instead of uploaded Journal files.
+	BackupJobID string `json:"backup_job_id,omitempty"`
 }
 
 type quickBooksReplayQueuePayload struct {
@@ -116,14 +119,28 @@ func (s *Service) EnqueueQuickBooksReplayJob(
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return QuickBooksJobView{}, access.ErrInvalidActor
 	}
-	if len(payload.UploadIDs) == 0 {
+	payload.BackupJobID = strings.TrimSpace(payload.BackupJobID)
+	if payload.BackupJobID != "" {
+		if len(payload.UploadIDs) != 0 || payload.AccountTypesUploadID != "" {
+			return QuickBooksJobView{}, fmt.Errorf("%w: replay either a backup or uploaded files, not both", ErrInvalidCommand)
+		}
+		// The backup import links restored records exactly and never
+		// creates accounts.
+		payload.SourceFormat = quickBooksBackupReplayFormat
+		payload.AutoCreateAccounts = false
+		payload.LinkContactNames = true
+		payload.ReconstructDocuments = true
+	} else if len(payload.UploadIDs) == 0 {
 		return QuickBooksJobView{}, fmt.Errorf("%w: at least one staged upload_id is required", ErrInvalidCommand)
 	}
 	format := strings.ToLower(strings.TrimSpace(payload.SourceFormat))
+	if payload.BackupJobID != "" {
+		format = quickBooksBackupReplayFormat
+	}
 	if format == "" {
 		format = "csv"
 	}
-	if format != "csv" && format != "iif" {
+	if format != "csv" && format != "iif" && format != quickBooksBackupReplayFormat {
 		return QuickBooksJobView{}, fmt.Errorf("%w: unsupported source_format %q", ErrInvalidCommand, payload.SourceFormat)
 	}
 	payload.SourceFormat = format
@@ -145,6 +162,11 @@ func (s *Service) EnqueueQuickBooksReplayJob(
 			return fmt.Errorf("%w: background general-ledger replay requires full_history mode", ErrInvalidCommand)
 		}
 
+		if payload.BackupJobID != "" {
+			if _, _, err := findQuickBooksBackupHistoryJob(txApp, run, payload.BackupJobID); err != nil {
+				return err
+			}
+		}
 		// Bind staged files to the active run and their assigned import steps.
 		for _, id := range payload.UploadIDs {
 			rec, err := txApp.FindFirstRecordByFilter(
@@ -302,6 +324,8 @@ func (s *Service) executeQuickBooksReplayJob(
 		stagePayload QuickBooksReplayJobPayload
 		uploadRecs   []*core.Record
 		typeHintRec  *core.Record
+		backupJob    *core.Record
+		backupStage  quickBooksBackupStage
 		alreadyDone  bool
 	)
 
@@ -342,6 +366,12 @@ func (s *Service) executeQuickBooksReplayJob(
 		rawPayload := job.GetString("payload")
 		if err := json.Unmarshal([]byte(rawPayload), &stagePayload); err != nil {
 			return fmt.Errorf("%w: corrupt job payload: %v", ErrInvalidCommand, err)
+		}
+		if stagePayload.BackupJobID != "" {
+			backupJob, backupStage, err = findQuickBooksBackupHistoryJob(txApp, run, stagePayload.BackupJobID)
+			if err != nil {
+				return err
+			}
 		}
 		uploadRecs = make([]*core.Record, 0, len(stagePayload.UploadIDs))
 		for _, uid := range stagePayload.UploadIDs {
@@ -445,7 +475,20 @@ func (s *Service) executeQuickBooksReplayJob(
 		}
 	}
 
-	sources := make([]QuickBooksReplaySource, 0, len(rawFiles))
+	sources := make([]QuickBooksReplaySource, 0, len(rawFiles)+1)
+	var backupPlan *quickBooksBackupReplay
+	if backupJob != nil {
+		history, err := loadQuickBooksBackupHistory(ctx, s.app, backupJob)
+		if err != nil {
+			return s.failQueuedQuickBooksReplay(lease, actor, jobID, err, nil)
+		}
+		plan, err := planQuickBooksBackupReplay(ctx, s.app, companyID, backupStage, history)
+		if err != nil {
+			return s.failQueuedQuickBooksReplay(lease, actor, jobID, err, nil)
+		}
+		backupPlan = &plan
+		sources = append(sources, quickBooksBackupReplaySource(plan))
+	}
 	for _, data := range rawFiles {
 		buf := data
 		if stagePayload.SourceFormat == "iif" {
@@ -485,6 +528,7 @@ func (s *Service) executeQuickBooksReplayJob(
 		AutoCreateAccounts:   stagePayload.AutoCreateAccounts,
 		LinkContactNames:     stagePayload.LinkContactNames,
 		ReconstructDocuments: stagePayload.ReconstructDocuments,
+		BackupDocuments:      backupPlan != nil,
 		TypeHints:            hints,
 		CheckFence:           checkFence,
 		OnProgress: func(committed int) {
@@ -507,6 +551,9 @@ func (s *Service) executeQuickBooksReplayJob(
 	}
 
 	replayRes, replayErr := s.CommitQuickBooksReplay(ctx, actor, companyID, sources, opts)
+	if replayErr == nil && backupPlan != nil {
+		backupPlan.describe(&replayRes)
+	}
 	if replayErr != nil {
 		if errors.Is(replayErr, jobs.ErrLeaseLost) {
 			return replayErr

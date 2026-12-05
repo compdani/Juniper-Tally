@@ -34,6 +34,10 @@ func RegisterQuickBooksJobs(r *router.Router[*core.RequestEvent], policy *access
 		if err := decodeStrictJSON(e, &payload); err != nil {
 			return err
 		}
+		if payload.BackupJobID != "" {
+			// A backup import starts only from an approved preview.
+			return e.BadRequestError("Preview and approve the backup's transactions in the General ledger step.", nil)
+		}
 		job, err := service.EnqueueQuickBooksReplayJob(e.Request.Context(), tenant.Principal, tenant.Company.Id, payload)
 		if err != nil {
 			return quickBooksJobError(e, err)

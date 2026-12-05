@@ -30,6 +30,12 @@ type JournalLine struct {
 	CreditCents int64  `json:"credit_cents"`
 	Name        string `json:"name,omitempty"`
 	Memo        string `json:"memo,omitempty"`
+	// AccountRecordID and ContactRecordID name the company's account and
+	// contact exactly when the source already links them, as a restored
+	// QuickBooks backup does. Parsed files leave them empty, and Account and
+	// Name are matched by label instead.
+	AccountRecordID string `json:"-"`
+	ContactRecordID string `json:"-"`
 }
 
 // JournalTransaction is one QuickBooks Journal transaction, yielded in source
@@ -49,6 +55,8 @@ type JournalTransaction struct {
 	Name  string        `json:"name,omitempty"`
 	Memo  string        `json:"memo,omitempty"`
 	Lines []JournalLine `json:"lines"`
+	// ContactRecordID is the exact company contact for Name, when known.
+	ContactRecordID string `json:"-"`
 }
 
 // JournalCSVReader streams a QuickBooks Desktop Journal CSV. The reader keeps

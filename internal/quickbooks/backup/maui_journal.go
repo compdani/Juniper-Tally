@@ -98,6 +98,7 @@ type MAUIApplication struct {
 
 type mauiJournalProbe struct {
 	preview    MAUIJournalPreview
+	fragments  map[uint32]*mauiSplitFragments
 	splits     map[uint32]mauiSplit
 	groups     map[uint32]mauiSplitGroup
 	links      map[uint32]mauiLink
@@ -107,6 +108,17 @@ type mauiJournalProbe struct {
 	docDecoded int
 	docLimited bool
 }
+
+// A split longer than one frame, for example one with a long memo, starts in
+// a frame marked 0x00 and continues in a frame marked 0x81 with the same ID.
+// The XOR offset runs on across the join, and the joined record ends with
+// the usual terminal marker.
+type mauiSplitFragments struct {
+	first []byte
+	tails [][]byte
+}
+
+const maxMAUISplitFragments = 4096
 
 type mauiSplitGroup struct {
 	count   int
@@ -165,6 +177,79 @@ func (p *mauiJournalProbe) observeDocument(row []byte) {
 }
 
 func (p *mauiJournalProbe) observeSplit(row []byte) {
+	if len(row) > 8 && (row[2] == 0 || row[2] == 0x81) {
+		if p.holdSplitFragment(row) {
+			return
+		}
+	}
+	p.recordSplit(row)
+}
+
+// holdSplitFragment keeps a first or continuation frame until finish joins
+// them. It reports false when the frame should be handled as before.
+func (p *mauiJournalProbe) holdSplitFragment(row []byte) bool {
+	if row[2] == 0 && (len(row) < 11 || !bytes.Equal(row[8:11], []byte{0x80, 0x80, 0x82})) {
+		return false
+	}
+	if p.fragments == nil {
+		p.fragments = make(map[uint32]*mauiSplitFragments)
+	}
+	id := binary.LittleEndian.Uint32(row[3:])
+	parts := p.fragments[id]
+	if parts == nil {
+		if len(p.fragments) >= maxMAUISplitFragments {
+			return false
+		}
+		parts = &mauiSplitFragments{}
+		p.fragments[id] = parts
+	}
+	switch {
+	case row[2] == 0x81 && len(parts.tails) < 8:
+		parts.tails = append(parts.tails, bytes.Clone(row[8:]))
+	case row[2] == 0 && parts.first == nil:
+		parts.first = bytes.Clone(row)
+	default:
+		return false
+	}
+	return true
+}
+
+// joinSplitFragments records each held first frame, joined to the one
+// continuation that completes it. A first frame without a unique completion
+// is recorded as it is and stays invalid, as before. Unused continuations,
+// such as short index frames, count as opaque records.
+func (p *mauiJournalProbe) joinSplitFragments() {
+	for _, id := range slices.Sorted(maps.Keys(p.fragments)) {
+		parts := p.fragments[id]
+		if parts.first == nil {
+			p.preview.Splits.OpaqueRecords += len(parts.tails)
+			continue
+		}
+		var joined []byte
+		for _, tail := range parts.tails {
+			candidate := append(slices.Clone(parts.first), tail...)
+			candidate[2] = 0x80
+			if _, valid := decodeMAUISplit(candidate); !valid {
+				continue
+			}
+			if joined != nil {
+				joined = nil
+				break
+			}
+			joined = candidate
+		}
+		if joined == nil {
+			p.preview.Splits.OpaqueRecords += len(parts.tails)
+			p.recordSplit(parts.first)
+			continue
+		}
+		p.preview.Splits.OpaqueRecords += len(parts.tails) - 1
+		p.recordSplit(joined)
+	}
+	p.fragments = nil
+}
+
+func (p *mauiJournalProbe) recordSplit(row []byte) {
 	report := &p.preview.Splits
 	// Short frames and continuations without the group field have no
 	// verified split identity in this profile.
@@ -199,7 +284,12 @@ func (p *mauiJournalProbe) observeSplit(row []byte) {
 func decodeMAUISplit(row []byte) (mauiSplit, bool) {
 	split := mauiSplit{MAUIJournalSplit: MAUIJournalSplit{ID: binary.LittleEndian.Uint32(row[3:])}}
 	var scratch [248]byte // Maximum one-byte frame length, less the eight-byte prefix.
-	payload := scratch[:len(row)-8]
+	var payload []byte
+	if len(row)-8 > len(scratch) {
+		payload = make([]byte, len(row)-8) // A joined split spans more than one frame.
+	} else {
+		payload = scratch[:len(row)-8]
+	}
 	for i, b := range row[8:] {
 		payload[i] = b ^ (0x80 | byte(i&0x7f))
 	}
@@ -361,6 +451,7 @@ func (p *mauiJournalProbe) finish(ctx context.Context, accounts []MAUIAccount, o
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	p.joinSplitFragments()
 	splits, applications := &p.preview.Splits, &p.preview.Applications
 	if splits.CandidateRecords+splits.OpaqueRecords+applications.CandidateRecords+applications.OpaqueRecords == 0 && p.docDecoded == 0 {
 		return nil, nil

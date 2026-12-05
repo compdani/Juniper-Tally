@@ -7,6 +7,8 @@ export const backupDirectoryMessages = {
   quickbooksBackupDirectoryAllRoles: 'All roles',
   quickbooksBackupDirectoryRoleCount: '{role} ({shown} shown of {decoded} decoded)',
   quickbooksBackupDirectorySelection: '{count} selected · limit {limit}',
+  quickbooksBackupDirectorySelectPage: 'Select eligible names on this page',
+  quickbooksBackupDirectoryDeselectPage: 'Clear selection on this page',
   quickbooksBackupDirectoryEmpty: 'There are no directory records to review for this role.',
   quickbooksBackupDirectoryParent: 'QuickBooks parent',
   quickbooksBackupDirectoryParentLabel: '{name} ({role} #{id})',

@@ -101,7 +101,7 @@ var organizationTypeCatalog = []OrganizationTypeOption{
 // company: payroll is Canada-only and purchase orders are not asked there.
 var setupModuleCatalog = []ModuleOption{
 	{"features_estimates", "Estimates", "Send customer estimates and convert them to invoices.", false},
-	{"features_sales_orders", "Sales orders", "Track customer sales orders and fulfil them with invoices.", false},
+	{"features_sales_orders", "Sales orders", "Track customer sales orders and fulfill them with invoices.", false},
 	{"features_recurring_invoices", "Recurring invoices", "Schedule recurring customer invoices.", false},
 	{"features_inventory", "Inventory", "Track stock on hand, costing, and cost of goods sold.", false},
 	{"features_employees", "Employees", "Track employees and reimbursements.", false},

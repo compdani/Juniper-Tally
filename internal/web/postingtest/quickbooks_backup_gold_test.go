@@ -1,0 +1,431 @@
+package postingtest
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"math"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"github.com/compdani/lineledger/internal/jobs"
+	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/web"
+	"github.com/xuri/excelize/v2"
+)
+
+// TestQuickBooksBackupGoldImport restores a private backup's whole chart and
+// directory, imports its transactions, and compares every account's balance
+// with the totals of QuickBooks' own Journal report for the same company. It
+// runs only when both paths are supplied, so no private data is needed in the
+// repository:
+//
+//	QBB_GOLD=/path/company.qbb QBB_GOLD_JOURNAL=/path/Journal.xlsx \
+//	  go test ./internal/web/postingtest -run TestQuickBooksBackupGoldImport -v
+func TestQuickBooksBackupGoldImport(t *testing.T) {
+	qbbPath, journalPath := os.Getenv("QBB_GOLD"), os.Getenv("QBB_GOLD_JOURNAL")
+	if qbbPath == "" {
+		t.Skip("set QBB_GOLD (and QBB_GOLD_JOURNAL to compare) to import a private backup")
+	}
+	data, err := os.ReadFile(qbbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var (
+		reportTotals map[string]int64
+		byTrans      map[string]map[string]int64
+	)
+	if journalPath != "" {
+		reportTotals, byTrans = readGoldJournalTotals(t, journalPath)
+	}
+	reportTxns := len(byTrans)
+
+	e := newParityEnv(t)
+	web.RegisterQuickBooksJobs(e.router, e.policy, e.service)
+	if e.mux, err = e.router.BuildMux(); err != nil {
+		t.Fatal(err)
+	}
+	// A company set up to import from QuickBooks, so it starts from the same
+	// chart a real import does rather than the parity company's.
+	recordCompanyStepUp(t, e.app, e.ownerTok)
+	var newCompany struct {
+		ID string `json:"id"`
+	}
+	e.json(http.MethodPost, "/api/lineledger/companies",
+		`{"name":"Backup Import Co","region":"WA","start_mode":"import","import_mode":"full_history"}`, e.ownerTok, http.StatusCreated, &newCompany)
+	if e.company, err = e.app.FindRecordById("companies", newCompany.ID); err != nil {
+		t.Fatal(err)
+	}
+	base := e.base(e.company.GetString("slug")) + "/import-from-quickbooks"
+	var run ledger.QuickBooksMigrationRun
+	e.json(http.MethodGet, base+"/run?mode=full_history", "", e.ownerTok, http.StatusOK, &run)
+	sourceHash := fmt.Sprintf("%x", sha256.Sum256(data))
+
+	backupPath := base + "/run/" + run.ID + "/backup"
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	_ = form.WriteField("fencing_token", strconv.Itoa(run.FencingToken))
+	part, err := form.CreateFormFile("file", "company.qbb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, backupPath, &body)
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+e.ownerTok)
+	var inspection ledger.QuickBooksJobView
+	decodeInto(t, serveJSON(e, req, http.StatusAccepted).Body.Bytes(), &inspection)
+	handlers := e.service.QuickBooksHandlers()
+	runAll := func(handler int) {
+		t.Helper()
+		for {
+			found, err := jobs.RunOne(context.Background(), e.app, handlers[handler])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !found {
+				return
+			}
+		}
+	}
+	runAll(1)
+	var inspected struct {
+		Inspection *ledger.QuickBooksJobView `json:"inspection"`
+	}
+	e.json(http.MethodGet, backupPath, "", e.ownerTok, http.StatusOK, &inspected)
+	var report struct {
+		History struct{ Transactions, Lines, Unreadable int } `json:"history"`
+	}
+	decodeInto(t, inspected.Inspection.Result, &report)
+	t.Logf("staged history: %+v; Journal report: %d transactions", report.History, reportTxns)
+
+	callJSON := func(path string, in any, out any) {
+		t.Helper()
+		raw, err := json.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.json(http.MethodPost, path, string(raw), e.ownerTok, http.StatusOK, out)
+	}
+
+	// The whole chart.
+	chartPath := backupPath + "/" + inspection.ID + "/chart"
+	var chart ledger.QuickBooksBackupChartReview
+	e.json(http.MethodGet, chartPath, "", e.ownerTok, http.StatusOK, &chart)
+	chartReq := ledger.QuickBooksBackupChartRequest{Fence: run.FencingToken, SourceHash: sourceHash}
+	excluded := map[string]int{}
+	for _, row := range chart.Rows {
+		if row.Exclusion != "" {
+			t.Logf("excluded account %d %q %q type code %d: %s", row.ID, row.Number, row.Path, row.TypeCode, row.Exclusion)
+			excluded[row.Exclusion]++
+			continue
+		}
+		chartReq.SelectedIDs = append(chartReq.SelectedIDs, row.ID)
+	}
+	var chartPlan ledger.QuickBooksBackupChartPlan
+	callJSON(chartPath+"/preview", chartReq, &chartPlan)
+	if chartPlan.Approval == "" {
+		for _, diag := range chartPlan.Result.Errors {
+			if i := diag.Row - 1; i >= 0 && i < len(chart.Rows) {
+				row := chart.Rows[i]
+				t.Logf("row %d is backup account %d %q %q %s", diag.Row, row.ID, row.Number, row.Path, row.NativeType)
+				var existing []struct {
+					Code    string `db:"code"`
+					Name    string `db:"name"`
+					Subtype string `db:"subtype"`
+					Parent  string `db:"parent"`
+				}
+				_ = e.app.DB().NewQuery(`SELECT code, name, subtype, COALESCE(parent, '') AS parent FROM accounts WHERE company = {:c} AND (lower(code) = lower({:code}) OR lower(name) = lower({:name}))`).
+					Bind(dbx.Params{"c": e.company.Id, "code": row.Number, "name": row.Name}).All(&existing)
+				t.Logf("existing accounts with that code or name: %+v", existing)
+			}
+		}
+		t.Fatalf("chart preview has no approval: %+v, errors %+v", chartPlan.Result.Summary, chartPlan.Result.Errors)
+	}
+	chartReq.Approval, chartReq.Destination = chartPlan.Approval, chartPlan.Destination
+	var chartSummary json.RawMessage
+	callJSON(chartPath+"/commit", chartReq, &chartSummary)
+	t.Logf("chart: %d rows, %d selected, excluded %v, summary %s", len(chart.Rows), len(chartReq.SelectedIDs), excluded, chartSummary)
+
+	// The whole directory, in batches the restore accepts.
+	directoryPath := backupPath + "/" + inspection.ID + "/directory"
+	var directory ledger.QuickBooksBackupDirectoryReview
+	e.json(http.MethodGet, directoryPath, "", e.ownerTok, http.StatusOK, &directory)
+	actions := map[string]int{}
+	var keys []ledger.QuickBooksBackupDirectoryKey
+	for _, row := range directory.Rows {
+		actions[row.Action]++
+		keys = append(keys, row.QuickBooksBackupDirectoryKey)
+	}
+	created, matched := 0, 0
+	for start := 0; start < len(keys); start += directory.SelectionLimit {
+		end := min(start+directory.SelectionLimit, len(keys))
+		dirReq := ledger.QuickBooksBackupDirectoryRequest{Fence: run.FencingToken, SourceHash: sourceHash, CreateAsActive: true, Selected: keys[start:end]}
+		var dirPlan ledger.QuickBooksBackupDirectoryPlan
+		callJSON(directoryPath+"/preview", dirReq, &dirPlan)
+		if dirPlan.Approval == "" {
+			t.Fatalf("directory preview %d-%d has no approval", start, end)
+		}
+		dirReq.Approval, dirReq.Destination = dirPlan.Approval, dirPlan.Destination
+		var dirResult ledger.QuickBooksBackupDirectoryPlan
+		callJSON(directoryPath+"/commit", dirReq, &dirResult)
+		created += dirResult.Created
+		matched += dirResult.Matched
+	}
+	t.Logf("directory: %d rows (truncated %v), actions %v, created %d, matched %d", len(directory.Rows), directory.Truncated, actions, created, matched)
+
+	// Preview, approve and import the transactions.
+	historyPath := backupPath + "/" + inspection.ID + "/history"
+	var plan ledger.QuickBooksBackupHistoryPlan
+	callJSON(historyPath+"/preview", ledger.QuickBooksBackupHistoryRequest{Fence: run.FencingToken, SourceHash: sourceHash}, &plan)
+	t.Logf("preview: %d transactions, %d errors, types %+v", plan.Result.Summary.Transactions, len(plan.Result.Errors), plan.Types)
+	if plan.Result.Backup != nil {
+		t.Logf("preview: unresolved %d, nonposting %d, unlinked names %d", plan.Result.Backup.UnresolvedTotal, plan.Result.Backup.Nonposting, plan.Result.Backup.UnlinkedNames)
+	}
+	for i, msg := range plan.Result.Errors {
+		if i == 20 {
+			break
+		}
+		t.Logf("preview error: %+v", msg)
+	}
+	if plan.Approval == "" {
+		t.Fatal("history preview has no approval")
+	}
+	raw, _ := json.Marshal(ledger.QuickBooksBackupHistoryRequest{Fence: run.FencingToken, SourceHash: sourceHash, Approval: plan.Approval, Destination: plan.Destination})
+	var queued ledger.QuickBooksJobView
+	e.json(http.MethodPost, historyPath+"/commit", string(raw), e.ownerTok, http.StatusAccepted, &queued)
+	runAll(0)
+	var done ledger.QuickBooksJobView
+	e.json(http.MethodGet, base+"/general-ledger/jobs/"+queued.ID, "", e.ownerTok, http.StatusOK, &done)
+	var result ledger.QuickBooksReplayResult
+	decodeInto(t, done.Result, &result)
+	t.Logf("import: status %s, committed %d, documents %d, skipped duplicate %d, skipped zero %d, errors %d",
+		done.Status, result.Summary.Committed, result.Summary.DocumentsCreated, result.Summary.SkippedDuplicate, result.Summary.SkippedZero, len(result.Errors))
+	for i, msg := range result.Errors {
+		if i == 20 {
+			break
+		}
+		t.Logf("import error: %+v", msg)
+	}
+	if result.Backup != nil {
+		for _, missing := range result.Backup.Unresolved {
+			t.Logf("unresolved: Trans #%s %s %s %s %q %d cents (%s) %v",
+				missing.Trans, missing.Date, missing.Type, missing.Num, missing.Name, missing.AmountCents, missing.Reason, missing.Accounts)
+		}
+	}
+	for _, collection := range []string{"journal_entries", "cheques", "deposits", "expenses", "transfers", "invoices", "bills", "payments_received", "bill_payments", "sales_receipts", "credit_notes", "vendor_credits"} {
+		var n int
+		if err := e.app.DB().NewQuery("SELECT COUNT(*) FROM " + collection + " WHERE company = {:c}").Bind(dbx.Params{"c": e.company.Id}).Row(&n); err == nil {
+			t.Logf("%s: %d", collection, n)
+		}
+	}
+
+	if journalPath == "" {
+		t.Log("no Journal report: the import was not compared")
+		return
+	}
+	// Trial balance: every backup account's balance against the report, less
+	// the transactions listed for manual entry.
+	expected := maps.Clone(reportTotals)
+	if result.Backup != nil {
+		if len(result.Backup.Unresolved) != result.Backup.UnresolvedTotal {
+			t.Fatalf("unresolved list is truncated: %d of %d", len(result.Backup.Unresolved), result.Backup.UnresolvedTotal)
+		}
+		for _, missing := range result.Backup.Unresolved {
+			lines, ok := byTrans[missing.Trans]
+			if !ok {
+				t.Fatalf("unresolved Trans #%s is not in the Journal report", missing.Trans)
+			}
+			for key, cents := range lines {
+				expected[key] -= cents
+			}
+		}
+	}
+	var links []struct {
+		SourceID uint32 `db:"source_id"`
+		RecordID string `db:"resource_id"`
+	}
+	if err := e.app.DB().NewQuery(`SELECT json_extract(payload, '$.quickbooks_backup.id') AS source_id, resource_id FROM ll_audit_rows
+		WHERE company = {:c} AND action = 'account.created' AND json_extract(payload, '$.quickbooks_backup.sha256') = {:h}`).
+		Bind(dbx.Params{"c": e.company.Id, "h": sourceHash}).All(&links); err != nil {
+		t.Fatal(err)
+	}
+	recordKey := map[string]string{}
+	for _, link := range links {
+		for _, row := range chart.Rows {
+			if row.ID == link.SourceID {
+				key := row.Number
+				if key == "" {
+					key = strings.ToLower(row.Name)
+				}
+				recordKey[link.RecordID] = key
+			}
+		}
+	}
+	linked := map[uint32]bool{}
+	for _, link := range links {
+		linked[link.SourceID] = true
+	}
+	// Accounts the restore reused instead of creating are matched by name.
+	reusedKey := map[string]string{}
+	for _, row := range chart.Rows {
+		if !linked[row.ID] {
+			key := row.Number
+			if key == "" {
+				key = strings.ToLower(row.Name)
+			}
+			reusedKey[strings.ToLower(row.Name)] = key
+		}
+	}
+	var balances []struct {
+		Account string `db:"account"`
+		Name    string `db:"name"`
+		Cents   int64  `db:"cents"`
+	}
+	if err := e.app.DB().NewQuery(`SELECT jl.account AS account, a.name AS name, SUM(jl.debit_cents - jl.credit_cents) AS cents
+		FROM journal_lines jl JOIN accounts a ON a.id = jl.account WHERE jl.company = {:c} GROUP BY jl.account`).
+		Bind(dbx.Params{"c": e.company.Id}).All(&balances); err != nil {
+		t.Fatal(err)
+	}
+	app := map[string]int64{}
+	var debits, credits int64
+	for _, b := range balances {
+		key, ok := recordKey[b.Account]
+		if !ok {
+			if key, ok = reusedKey[strings.ToLower(b.Name)]; !ok {
+				key = "app:" + strings.ToLower(b.Name)
+			}
+		}
+		app[key] += b.Cents
+		if b.Cents > 0 {
+			debits += b.Cents
+		} else {
+			credits -= b.Cents
+		}
+	}
+	keys2 := map[string]bool{}
+	for k := range app {
+		keys2[k] = true
+	}
+	for k := range expected {
+		keys2[k] = true
+	}
+	sorted := make([]string, 0, len(keys2))
+	for k := range keys2 {
+		sorted = append(sorted, k)
+	}
+	sort.Strings(sorted)
+	var matchedAccounts, wrong int
+	for _, k := range sorted {
+		if app[k] == expected[k] {
+			if app[k] != 0 {
+				matchedAccounts++
+			}
+			continue
+		}
+		wrong++
+		t.Logf("account %s: app %s, report less manual entries %s, difference %s", k, goldMoney(app[k]), goldMoney(expected[k]), goldMoney(app[k]-expected[k]))
+	}
+	t.Logf("trial balance: %d accounts match, %d differ; app debits %s credits %s", matchedAccounts, wrong, goldMoney(debits), goldMoney(credits))
+	for k, cents := range reportTotals {
+		if app[k] != cents {
+			t.Logf("before manual entry, account %s differs from the full report by %s", k, goldMoney(app[k]-cents))
+		}
+	}
+	if wrong != 0 {
+		t.Errorf("%d accounts differ from the Journal report", wrong)
+	}
+}
+
+// readGoldJournalTotals sums the Journal report per account, keyed like the
+// backup: the account number, or the lower-case name when it has none.
+func readGoldJournalTotals(t *testing.T, path string) (map[string]int64, map[string]map[string]int64) {
+	t.Helper()
+	book, err := excelize.OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer book.Close()
+	rows, err := book.GetRows(book.GetSheetName(0), excelize.Options{RawCellValue: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := -1
+	col := map[string]int{}
+	for i, row := range rows {
+		for _, cell := range row {
+			if strings.TrimSpace(cell) == "Trans #" {
+				header = i
+				for k, name := range row {
+					col[strings.TrimSpace(name)] = k
+				}
+			}
+		}
+		if header >= 0 {
+			break
+		}
+	}
+	if header < 0 {
+		t.Fatal("Journal report has no Trans # header")
+	}
+	cell := func(row []string, name string) string {
+		if i, ok := col[name]; ok && i < len(row) {
+			return strings.TrimSpace(row[i])
+		}
+		return ""
+	}
+	cents := func(raw string) int64 {
+		if raw == "" {
+			return 0
+		}
+		value, err := strconv.ParseFloat(strings.ReplaceAll(raw, ",", ""), 64)
+		if err != nil {
+			t.Fatalf("unrecognized amount %q", raw)
+		}
+		return int64(math.Round(value * 100))
+	}
+	totals := map[string]int64{}
+	byTrans := map[string]map[string]int64{}
+	var current map[string]int64
+	for _, row := range rows[header+1:] {
+		if number := cell(row, "Trans #"); number != "" {
+			current = map[string]int64{}
+			byTrans[number] = current
+		}
+		account := cell(row, "Account")
+		if current == nil || account == "" {
+			continue
+		}
+		key := strings.ToLower(account)
+		if number, _, ok := strings.Cut(account, " — "); ok {
+			key = strings.TrimSpace(number)
+		}
+		net := cents(cell(row, "Debit")) - cents(cell(row, "Credit"))
+		totals[key] += net
+		current[key] += net
+	}
+	return totals, byTrans
+}
+
+func goldMoney(cents int64) string {
+	sign := ""
+	if cents < 0 {
+		sign, cents = "-", -cents
+	}
+	return fmt.Sprintf("%s%d.%02d", sign, cents/100, cents%100)
+}

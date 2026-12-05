@@ -270,6 +270,8 @@ function makeFakeApi(options: FakeOptions = {}) {
     reviewBackupChart: vi.fn(async () => ({ destination: 'Acme', rows: [] })),
     previewBackupChart: vi.fn(async () => { throw new Error('Unexpected backup chart preview') }),
     commitBackupChart: vi.fn(async () => { throw new Error('Unexpected backup chart commit') }),
+    previewBackupHistory: vi.fn(async () => { throw new Error('Unexpected backup history preview') }),
+    commitBackupHistory: vi.fn(async () => { throw new Error('Unexpected backup history import') }),
     previewBackupConfiguration: vi.fn(async () => { throw new Error('Unexpected backup payment preview') }),
     commitBackupConfiguration: vi.fn(async () => { throw new Error('Unexpected backup payment commit') }),
 
@@ -1386,6 +1388,45 @@ describe('QuickBooksImportView', () => {
     await flushPromises()
     expect(fake.api.cancelReplayJob).toHaveBeenCalledWith('acme', 'job-9')
     expect(wrapper.text()).toContain('Replay canceled')
+  })
+
+  it('imports the backup transactions from an approved preview and polls the replay', async () => {
+    const completedResult = { ...REPLAY_PREVIEW, is_dry_run: false }
+    const fake = makeFakeApi({
+      run: { mode: 'full_history', current_step: 6, fencing_token: 4 },
+      replayJobs: [job('job-7', 'running', 2, 5), { ...job('job-7', 'completed', 5, 5), result: completedResult }],
+    })
+    vi.mocked(fake.api.getBackupInspection).mockResolvedValue({
+      ...job('backup-1', 'completed'),
+      result: {
+        format: 'legacy_binary_qbb', diagnostic: 'legacy_header_validated', source_sha256: 'synthetic',
+        decoder: 'legacy-qbb-v7', compressed_bytes: 500, history: { transactions: 5, lines: 10, unreadable: 0 },
+      },
+    })
+    vi.mocked(fake.api.previewBackupHistory).mockResolvedValue({
+      approval: 'server-approval', destination: 'Acme', types: [{ type: 'Check', transactions: 5 }],
+      result: { ...REPLAY_PREVIEW, backup: { unresolved: [], unresolved_total: 0, nonposting: 0, unlinked_names: 0 } },
+    })
+    vi.mocked(fake.api.commitBackupHistory).mockResolvedValue(job('job-7', 'queued', 0, 5))
+    const { wrapper } = await mountView(fake.api, '/acme/import-from-quickbooks?mode=full_history')
+
+    expect(wrapper.text()).toContain('5 transactions (10 lines) were read from this backup')
+    // The Journal upload is the alternative, behind its own toggle.
+    expect(wrapper.text()).toContain(en.quickbooksBackupExportInstead)
+    expect(wrapper.get('#upload-file').element.closest('[style*="display: none"]')).not.toBeNull()
+
+    await wrapper.get('[data-testid="qbb-history-preview"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.previewBackupHistory).toHaveBeenCalledWith('acme', 'run-1', 'backup-1', { fencing_token: 4, source_sha256: 'synthetic' })
+    await wrapper.get('[data-testid="qbb-history-confirm"]').setValue(true)
+    await wrapper.get('[data-testid="qbb-history-commit"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.commitBackupHistory).toHaveBeenCalledWith('acme', 'run-1', 'backup-1', {
+      fencing_token: 4, source_sha256: 'synthetic', approval: 'server-approval', destination: 'Acme',
+    })
+    expect(fake.api.getReplayJob).toHaveBeenCalledWith('acme', 'job-7')
+    expect(fake.api.startGeneralLedgerReplay).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('resumes polling a replay after a page reload', async () => {

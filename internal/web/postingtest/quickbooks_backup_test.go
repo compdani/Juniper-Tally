@@ -155,13 +155,13 @@ func TestQuickBooksBackupInspectionLifecycle(t *testing.T) {
 		decodeInto(t, job.Result, &report)
 		if report["format"] != format || report["diagnostic"] != diagnostic ||
 			report["source_sha256"] != fmt.Sprintf("%x", sha256.Sum256(data)) ||
-			report["decoder"] != "legacy-qbb-v6" || report["compressed_bytes"] != float64(len(data)) {
+			report["decoder"] != "legacy-qbb-v7" || report["compressed_bytes"] != float64(len(data)) {
 			t.Fatalf("unexpected report: %+v", report)
 		}
 		if expanded > 0 && report["expanded_bytes"] != float64(expanded) {
 			t.Fatalf("unexpected expanded size: %+v", report)
 		}
-		for _, private := range []string{"private-synthetic", "synthetic-content", "private-description", "opaque-family-marker", `"options"`, `"parent_id"`} {
+		for _, private := range []string{"private-synthetic", "synthetic-content", "private-description", "opaque-family-marker", `"options"`, `"parent_id"`, `"history_file"`, `"upload_id"`} {
 			if bytes.Contains(job.Result, []byte(private)) {
 				t.Fatalf("inspection leaked %q", private)
 			}
@@ -170,7 +170,7 @@ func TestQuickBooksBackupInspectionLifecycle(t *testing.T) {
 	}
 
 	data := syntheticQuickBooksBackup(
-		syntheticBackupAccount(40, 10, 4, "", "Unverified"),
+		syntheticBackupAccount(40, 10, 20, "", "Unverified"),
 		syntheticBackupAccount(30, 20, 15, "", "Heading"),
 		syntheticBackupAccount(20, 10, 12, "05001.1", "Sub 1"),
 		syntheticBackupAccount(10, 0, 12, "05001", "Parent"),
@@ -222,7 +222,7 @@ func TestQuickBooksBackupInspectionLifecycle(t *testing.T) {
 		{"Parent", "05001", "EXP", 12},
 		{"Parent:Sub 1", "05001.1", "EXP", 12},
 		{"Parent:Sub 1:Heading", "", "NONPOSTING", 15},
-		{"Parent:Unverified", "", "", 4},
+		{"Parent:Unverified", "", "", 20},
 		{"Parent:Sub 1:Numberless", "", "EXP", 12},
 	} {
 		row := rows[i].(map[string]any)
@@ -256,6 +256,18 @@ func TestQuickBooksBackupInspectionLifecycle(t *testing.T) {
 		t.Fatalf("backup inspection changed the chart: %d accounts before, %d after", accountsBefore, n)
 	}
 	assertRemoved(upload)
+	// The transaction history is staged beside the report: counted in the
+	// report, stored privately, and removed with the inspection.
+	if history, ok := report["history"].(map[string]any); !ok || history["transactions"] != float64(2) ||
+		history["unreadable"] != float64(0) || report["history_diagnostic"] != nil {
+		t.Fatalf("unexpected staged history: %+v", report["history"])
+	}
+	historyUpload := getUpload()
+	if historyUpload.Id == upload.Id || historyUpload.GetString("filename") != "transaction-history.json.gz" {
+		t.Fatalf("history was not staged: %+v", historyUpload)
+	}
+	e.do(http.MethodGet, companyBase+"/protected-files/"+ledger.CollectionQuickBooksUploads+"/"+historyUpload.Id, "", e.ownerTok, http.StatusNotFound)
+	e.do(http.MethodGet, base+"/uploads/"+historyUpload.Id, "", e.ownerTok, http.StatusNotFound)
 	chartPath := path + "/" + queued.ID + "/chart"
 	var review ledger.QuickBooksBackupChartReview
 	e.json(http.MethodGet, chartPath, "", e.ownerTok, http.StatusOK, &review)
@@ -450,6 +462,7 @@ func TestQuickBooksBackupInspectionLifecycle(t *testing.T) {
 		t.Fatalf("repeat preview did not skip mapped accounts: %+v", plan)
 	}
 	dismiss(queued)
+	assertRemoved(historyUpload)
 	callChart(chartPath, "commit", req, http.StatusNotFound, nil)
 	callConfig("commit", config, e.ownerTok, http.StatusNotFound, nil)
 	openBackup := syntheticQuickBooksBackup(
@@ -523,7 +536,9 @@ func TestQuickBooksBackupInspectionLifecycle(t *testing.T) {
 		ids = append(ids, id)
 	}
 	large := syntheticQuickBooksBackup(records...)
+	expiredHistory := getUpload()
 	queued = submit(large)
+	assertRemoved(expiredHistory)
 	runWorker(nil)
 	chartPath = path + "/" + queued.ID + "/chart"
 	e.json(http.MethodGet, chartPath, "", e.ownerTok, http.StatusOK, &review)
@@ -556,18 +571,34 @@ func TestQuickBooksBackupInspectionLifecycle(t *testing.T) {
 	dismiss(queued)
 
 	// A backup account under another code must not duplicate an existing
-	// account with the same name and parent.
-	samePath := syntheticQuickBooksBackup(syntheticBackupAccount(1, 0, 12, "ZZZ205", "Expense 205"))
+	// account with the same name and parent. The same kind of account is
+	// reused under its existing code, as with built-in accounts such as
+	// Accounts Receivable; another kind of account is an error. A child of
+	// the reused account is created under it.
+	samePath := syntheticQuickBooksBackup(
+		syntheticBackupAccount(1, 0, 12, "ZZZ205", "Expense 205"),
+		syntheticBackupAccount(2, 1, 12, "ZZZ205.1", "Child"),
+		syntheticBackupAccount(3, 0, 10, "ZZZ204", "Parent"),
+	)
 	queued = submit(samePath)
 	runWorker(nil)
 	chartPath = path + "/" + queued.ID + "/chart"
 	samePathReq := ledger.QuickBooksBackupChartRequest{
-		Fence: run.FencingToken, SourceHash: fmt.Sprintf("%x", sha256.Sum256(samePath)), SelectedIDs: []uint32{1},
+		Fence: run.FencingToken, SourceHash: fmt.Sprintf("%x", sha256.Sum256(samePath)), SelectedIDs: []uint32{1, 2},
 	}
 	var samePathPlan ledger.QuickBooksBackupChartPlan
 	callChart(chartPath, "preview", samePathReq, http.StatusOK, &samePathPlan)
+	if samePathPlan.Approval == "" || samePathPlan.Result.Summary.WouldCreate != 1 ||
+		samePathPlan.Result.Summary.SkippedExisting != 1 || len(samePathPlan.Result.Errors) != 0 ||
+		samePathPlan.Result.PreviewRows[0].Code != "QBB205" || samePathPlan.Result.PreviewRows[0].Action != ledger.QuickBooksChartActionSkipExists ||
+		samePathPlan.Result.PreviewRows[1].Parent == nil || *samePathPlan.Result.PreviewRows[1].Parent != "Expense 205" {
+		t.Fatalf("restore did not reuse the existing account: %+v", samePathPlan)
+	}
+	samePathReq.SelectedIDs = []uint32{3}
+	samePathPlan = ledger.QuickBooksBackupChartPlan{}
+	callChart(chartPath, "preview", samePathReq, http.StatusOK, &samePathPlan)
 	if samePathPlan.Approval != "" || samePathPlan.Result.Summary.WouldCreate != 0 || len(samePathPlan.Result.Errors) != 1 {
-		t.Fatalf("restore would duplicate an existing account path: %+v", samePathPlan)
+		t.Fatalf("restore reused an existing account of another type: %+v", samePathPlan)
 	}
 	dismiss(queued)
 
@@ -655,11 +686,14 @@ func TestQuickBooksBackupInspectionLifecycle(t *testing.T) {
 		t.Fatal("expired backup report was retained after replacement")
 	}
 	upload = getUpload()
+	runWorker(nil)
+	assertRemoved(upload)
+	prunedHistory := getUpload()
 	expire(queued)
 	if err := ledger.RegisterQuickBooksBackupPrune(e.app); err != nil {
 		t.Fatal(err)
 	}
-	assertRemoved(upload)
+	assertRemoved(prunedHistory)
 
 	queued = submit(data)
 	upload = getUpload()

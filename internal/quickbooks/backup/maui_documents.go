@@ -71,7 +71,9 @@ const (
 	mauiDocumentInvoice             mauiDocumentKind = 0x04
 	mauiDocumentSalesReceipt        mauiDocumentKind = 0x05
 	mauiDocumentPayment             mauiDocumentKind = 0x07
+	mauiDocumentGeneralJournal      mauiDocumentKind = 0x08
 	mauiDocumentBill                mauiDocumentKind = 0x09
+	mauiDocumentCreditCardCredit    mauiDocumentKind = 0x0b
 	mauiDocumentVendorCredit        mauiDocumentKind = 0x0c
 	mauiDocumentBillPaymentCheck    mauiDocumentKind = 0x0e
 	mauiDocumentSalesTaxPayment     mauiDocumentKind = 0x10
@@ -115,6 +117,10 @@ func (kind mauiDocumentKind) journalType() string {
 		return "Invoice"
 	case mauiDocumentPayment:
 		return "Payment"
+	case mauiDocumentGeneralJournal:
+		return "General Journal"
+	case mauiDocumentCreditCardCredit:
+		return "Credit Card Credit"
 	case mauiDocumentBill:
 		return "Bill"
 	case mauiDocumentBillPaymentCheck:

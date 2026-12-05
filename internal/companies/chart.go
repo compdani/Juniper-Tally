@@ -60,7 +60,7 @@ type SourceCompany struct {
 // Industries mirrors app/Enums/Industry.php in enum order.
 var Industries = []Industry{
 	{Value: "general", Label: "General business", Description: "A balanced starter chart that fits most small businesses.", Recommended: recommendedFeatures()},
-	{Value: "contractor", Label: "Contractor / Construction", Description: "Job costing with materials, subcontractors, labour, and holdbacks.", Recommended: recommendedFeatures("inventory", "fixed_assets", "estimates", "employees")},
+	{Value: "contractor", Label: "Contractor / Construction", Description: "Job costing with materials, subcontractors, labor, and retainage.", Recommended: recommendedFeatures("inventory", "fixed_assets", "estimates", "employees")},
 	{Value: "non_profit", Label: "Non-profit", Description: "Donations, grants, program and fundraising tracking with net assets.", Recommended: recommendedFeatures("employees", "fixed_assets", "membership", "fundraising")},
 	{Value: "manufacturing", Label: "Manufacturing", Description: "Raw materials, work in process, finished goods, and overhead.", Recommended: recommendedFeatures("inventory", "fixed_assets", "estimates", "employees")},
 	{Value: "retail", Label: "Retail", Description: "Merchandise sales, cost of goods, shrinkage, and card fees.", Recommended: recommendedFeatures("inventory", "fixed_assets")},

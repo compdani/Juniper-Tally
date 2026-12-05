@@ -279,6 +279,9 @@ export interface QuickBooksBackupInspection extends Omit<QuickBooksJob, 'result'
     inventory?: QuickBooksBackupInventory
     trial_balance?: QuickBooksBackupTrialBalance
     configuration_restored?: number
+    // Transactions staged for the General ledger step, kept for 24 hours.
+    history?: { transactions: number; lines: number; unreadable: number }
+    history_diagnostic?: 'history_limit'
     chart?: {
       total_rows: number
       preview_rows: Array<{
@@ -488,6 +491,42 @@ export interface QuickBooksReplayResult {
   errors: Diagnostic[]
   created_ids: number[]
   summary: QuickBooksReplaySummary
+  /** Set when the transactions come from a QuickBooks backup. */
+  backup?: QuickBooksBackupReplaySummary
+}
+
+/** A backup transaction left out of the import, to enter by hand. */
+export interface QuickBooksBackupUnresolvedTransaction {
+  trans?: string
+  date?: string
+  type?: string
+  num?: string
+  name?: string
+  lines: number
+  amount_cents: number
+  reason: 'unreadable' | 'account_not_restored'
+  accounts?: string[]
+}
+
+export interface QuickBooksBackupReplaySummary {
+  unresolved: QuickBooksBackupUnresolvedTransaction[]
+  unresolved_total: number
+  nonposting: number
+  unlinked_names: number
+}
+
+export interface QuickBooksBackupHistoryRequest {
+  fencing_token: number
+  source_sha256: string
+  approval?: string
+  destination?: string
+}
+
+export interface QuickBooksBackupHistoryPlan {
+  approval?: string
+  destination: string
+  types: Array<{ type: string; transactions: number }>
+  result: QuickBooksReplayResult
 }
 
 /**
@@ -572,6 +611,8 @@ export interface QuickBooksApi {
   reviewBackupChart(slug: string, runID: string, id: string): Promise<QuickBooksBackupChartReview>
   previewBackupChart(slug: string, runID: string, id: string, selection: QuickBooksBackupChartSelection): Promise<QuickBooksBackupChartPlan>
   commitBackupChart(slug: string, runID: string, id: string, approval: QuickBooksBackupChartApproval): Promise<QuickBooksChartSummary>
+  previewBackupHistory(slug: string, runID: string, id: string, request: QuickBooksBackupHistoryRequest): Promise<QuickBooksBackupHistoryPlan>
+  commitBackupHistory(slug: string, runID: string, id: string, request: QuickBooksBackupHistoryRequest): Promise<QuickBooksJob>
   previewBackupConfiguration(slug: string, runID: string, id: string, selection: QuickBooksBackupConfigurationSelection): Promise<QuickBooksBackupConfigurationPlan>
   commitBackupConfiguration(slug: string, runID: string, id: string, approval: QuickBooksBackupConfigurationApproval): Promise<QuickBooksBackupConfigurationPlan>
   templateUrl(slug: string, step: string): string
@@ -763,6 +804,14 @@ export function createQuickBooksApi(options: QuickBooksApiOptions = {}): QuickBo
 
     commitBackupChart(slug, runID, id, approval) {
       return json<QuickBooksChartSummary>(`${backupPath(slug, runID)}/${encodeURIComponent(id)}/chart/commit`, 'POST', approval)
+    },
+
+    previewBackupHistory(slug, runID, id, request) {
+      return json<QuickBooksBackupHistoryPlan>(`${backupPath(slug, runID)}/${encodeURIComponent(id)}/history/preview`, 'POST', request)
+    },
+
+    commitBackupHistory(slug, runID, id, request) {
+      return json<QuickBooksJob>(`${backupPath(slug, runID)}/${encodeURIComponent(id)}/history/commit`, 'POST', request)
     },
 
     previewBackupConfiguration(slug, runID, id, selection) {

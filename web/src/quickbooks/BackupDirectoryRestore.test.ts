@@ -190,4 +190,23 @@ describe('Backup directory restore', () => {
     expect(button('Preview selected directory records').attributes('disabled')).toBeUndefined()
     expect(wrapper.text()).not.toContain('Apply reviewed directory plan')
   })
+
+  it('selects the eligible names on a page up to the limit and clears them again', async () => {
+    const extra: BackupDirectoryRow = { role: 'vendor', id: 10, name: 'Fourth', action: 'eligible' }
+    const { wrapper, button, load } = setup({ review: async () => ({ ...review, rows: [...review.rows, extra] }) })
+    await load()
+    await button('Select eligible names on this page').trigger('click')
+    expect(wrapper.text()).toContain('3 selected · limit 3')
+    const checked = wrapper.findAll<HTMLInputElement>('tbody input[type="checkbox"]').filter((entry) => entry.element.checked)
+    expect(checked).toHaveLength(3)
+    await button('Clear selection on this page').trigger('click')
+    expect(wrapper.text()).toContain('0 selected · limit 3')
+  })
+
+  it('hides the Select column when no name can be restored', async () => {
+    const { wrapper, load } = setup({ review: async () => ({ ...review, rows: [vendor] }) })
+    await load()
+    expect(wrapper.find('thead').text()).not.toContain('Select')
+    expect(wrapper.text()).not.toContain('Select eligible names on this page')
+  })
 })

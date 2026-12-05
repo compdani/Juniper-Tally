@@ -167,7 +167,7 @@ onMounted(load)
             <tr>
               <th v-if="!plan" scope="col" class="whitespace-nowrap px-3 py-2">{{ t('quickbooksBackupChartSelect') }}</th>
               <th scope="col" class="whitespace-nowrap px-3 py-2">{{ t('quickbooksBackupChartNumber') }}</th>
-              <th scope="col" class="px-3 py-2">{{ t('quickbooksBackupChartFullName') }}</th>
+              <th scope="col" class="min-w-44 px-3 py-2">{{ t('quickbooksBackupChartFullName') }}</th>
               <th scope="col" class="whitespace-nowrap px-3 py-2">{{ t('quickbooksBackupChartNativeType') }}</th>
               <th scope="col" class="whitespace-nowrap px-3 py-2">{{ t('quickbooksBackupChartAction') }}</th>
             </tr>

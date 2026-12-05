@@ -29,7 +29,7 @@ type ChartPreviewRow struct {
 }
 
 var mauiNativeTypes = [...]string{
-	"BANK", "AR", "OCASSET", "FIXASSET", "", "AP", "CCARD", "OCLIAB",
+	"BANK", "AR", "OCASSET", "FIXASSET", "OASSET", "AP", "CCARD", "OCLIAB",
 	"LTLIAB", "EQUITY", "INC", "COGS", "EXP", "EXINC", "EXEXP", "NONPOSTING",
 }
 

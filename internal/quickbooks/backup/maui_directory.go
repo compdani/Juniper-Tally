@@ -8,7 +8,12 @@ import (
 	"strings"
 )
 
-const mauiDirectoryPreviewLimit = 200
+// Duplicate-name checks need the whole list, so keep every name a normal
+// company file has. The byte cap still bounds the staged report.
+const (
+	mauiDirectoryPreviewLimit = 2000
+	mauiDirectoryPreviewBytes = 256 << 10
+)
 
 // MAUIDirectoryPreview contains source display names and relationships verified
 // against the native lists. It omits employee records and contact detail fields.
@@ -162,7 +167,7 @@ func (p *mauiDirectoryProbe) preview() (*MAUIDirectoryPreview, map[uint32]MAUICo
 	bytesShown, shown := 0, 0
 	for _, contact := range preview.Contacts[:min(len(preview.Contacts), mauiDirectoryPreviewLimit)] {
 		bytesShown += len(contact.Name)
-		if bytesShown > 64<<10 {
+		if bytesShown > mauiDirectoryPreviewBytes {
 			break
 		}
 		shown++
@@ -198,7 +203,10 @@ func mauiContactName(id uint32, body []byte) (MAUIContactPreview, bool) {
 			return contact, false
 		}
 		fields = fields[6:]
-	} else if bytes.HasPrefix(fields, []byte{1, 0, 1, 0}) {
+	}
+	// Field 1 carries 1 on some records of every role (Hamaty Bird Law P.A. and
+	// Acrux Trust Inc in the DREIA backup). Its meaning is unverified.
+	if bytes.HasPrefix(fields, []byte{1, 0, 1, 0}) {
 		fields = fields[4:]
 	}
 	if !bytes.HasPrefix(fields, []byte{2, 0}) {

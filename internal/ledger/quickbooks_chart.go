@@ -261,7 +261,8 @@ func (s *Service) runQuickBooksChartInTx(
 	importedByPath := make(map[string]chartAccountEntry)
 	// Restore leaves existing accounts out of byPath, so it tracks their paths
 	// here to avoid creating a second account under the same name and parent.
-	restorePaths := make(map[string]bool)
+	restorePaths := make(map[string]chartAccountEntry)
+	restorePathsAmbiguous := make(map[string]bool)
 
 	for _, acc := range existingAccounts {
 		existingCodes[acc.Code] = true
@@ -286,7 +287,10 @@ func (s *Service) runQuickBooksChartInTx(
 		byCode[acc.Code] = entry
 		if restore != nil {
 			restore.byID[acc.RecordID] = entry
-			restorePaths[pathKey] = true
+			if _, seen := restorePaths[pathKey]; seen {
+				restorePathsAmbiguous[pathKey] = true
+			}
+			restorePaths[pathKey] = entry
 		} else {
 			byPath[pathKey] = entry
 		}
@@ -432,8 +436,21 @@ func (s *Service) runQuickBooksChartInTx(
 			if !selected {
 				continue
 			}
-			if restorePaths[pathKey] {
-				addError(rowNum, "An existing account already uses this backup account's name and parent.")
+			if existing, ok := restorePaths[pathKey]; ok {
+				// Built-in accounts such as Accounts Receivable or Retained
+				// Earnings already exist under this app's numbers. Reuse one
+				// when it is the same kind of account; the new code is dropped.
+				switch {
+				case restorePathsAmbiguous[pathKey]:
+					addError(rowNum, "Several existing accounts already use this backup account's name and parent.")
+				case existing.accountType != accountType:
+					addError(rowNum, "An existing account with this name and parent is a different type of account.")
+				default:
+					byPath[pathKey] = existing
+					res.Summary.SkippedExisting++
+					addPreview(QuickBooksChartPreviewRow{Row: rowNum, Code: existing.code, Name: name,
+						Action: QuickBooksChartActionSkipExists, AccountID: existing.publicID})
+				}
 				continue
 			}
 		}

@@ -64,6 +64,8 @@ type reconstructedBuckets struct {
 type quickBooksDocumentReconstructor struct {
 	contactCache map[string]string
 	usedNumbers  map[string]map[string]bool
+	// backupDocuments adds the document kinds only the backup import rebuilds.
+	backupDocuments bool
 }
 
 func newQuickBooksDocumentReconstructor() *quickBooksDocumentReconstructor {
@@ -154,6 +156,9 @@ func (r *quickBooksDocumentReconstructor) buildInTx(
 	nowUTC time.Time,
 ) (bool, error) {
 	cat := reconstructCategory(block.Type)
+	if cat == "" && r.backupDocuments {
+		cat = reconstructBackupCategory(block.Type)
+	}
 	if cat == "" {
 		return false, nil
 	}
@@ -189,6 +194,12 @@ func (r *quickBooksDocumentReconstructor) buildInTx(
 	case "cheque":
 		sourceKind = "cheque"
 		docRec, docPubID, err = r.buildCheque(txApp, tenant, entry, block, buckets, headerContactRecordID, nowUTC)
+	case "expense":
+		sourceKind = "expense"
+		docRec, docPubID, err = r.buildExpense(txApp, tenant, entry, block, items, headerContactRecordID, nowUTC)
+	case "transfer":
+		sourceKind = "transfer"
+		docRec, docPubID, err = r.buildTransfer(txApp, tenant, entry, block, items, nowUTC)
 	default:
 		return false, nil
 	}
@@ -665,9 +676,12 @@ func (r *quickBooksDocumentReconstructor) buildDeposit(
 		if err != nil {
 			return nil, 0, err
 		}
-		lineContactID, err := r.resolveContact(txApp, tenant, item.line.Name, "customer", true)
-		if err != nil {
-			return nil, 0, err
+		lineContactID := item.line.ContactRecordID
+		if lineContactID == "" {
+			lineContactID, err = r.resolveContact(txApp, tenant, item.line.Name, "customer", true)
+			if err != nil {
+				return nil, 0, err
+			}
 		}
 		desc := item.line.Memo
 		if desc == "" {
@@ -709,9 +723,13 @@ func (r *quickBooksDocumentReconstructor) buildCheque(
 		return nil, 0, nil
 	}
 
-	payeeContactID, err := r.resolveContact(txApp, tenant, block.Name, "customer", false)
-	if err != nil {
-		return nil, 0, err
+	payeeContactID := block.ContactRecordID
+	if payeeContactID == "" {
+		var err error
+		payeeContactID, err = r.resolveContact(txApp, tenant, block.Name, "customer", false)
+		if err != nil {
+			return nil, 0, err
+		}
 	}
 	if payeeContactID == "" {
 		payeeContactID = headerContactID

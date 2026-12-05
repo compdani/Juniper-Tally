@@ -58,12 +58,37 @@ type mauiInspectionProbe struct {
 // ReadMAUIInspection reads the verified chart and probes candidate table
 // framing during the same bounded pass. Only supported preview fields are retained.
 func ReadMAUIInspection(ctx context.Context, src io.Reader, maxBytes int64) ([]MAUIAccount, MAUIDiscovery, error) {
+	accounts, discovery, _, err := readMAUIInspection(ctx, src, maxBytes, false)
+	return accounts, discovery, err
+}
+
+// ReadMAUIInspectionWithHistory also returns every transaction, read in the
+// same pass. The history is nil when the backup has more transaction lines
+// than the decoder holds. The inspection itself is still returned.
+func ReadMAUIInspectionWithHistory(ctx context.Context, src io.Reader, maxBytes int64) ([]MAUIAccount, MAUIDiscovery, *MAUITransactionHistory, error) {
+	return readMAUIInspection(ctx, src, maxBytes, true)
+}
+
+func readMAUIInspection(ctx context.Context, src io.Reader, maxBytes int64, withHistory bool) ([]MAUIAccount, MAUIDiscovery, *MAUITransactionHistory, error) {
 	var probe mauiInspectionProbe
 	probe.journal.inventory = &probe.inventory
 	probe.journal.trial = &probe.trial
 	accounts, err := readMAUIAccounts(ctx, src, maxBytes, &probe)
 	if err != nil {
-		return nil, MAUIDiscovery{}, err
+		return nil, MAUIDiscovery{}, nil, err
+	}
+	var history *MAUITransactionHistory
+	if withHistory {
+		// The history reads the same splits before the inspection finishes
+		// them. It only joins fragments, which the inspection would do first.
+		read, err := mauiHistory(ctx, &probe, accounts)
+		switch {
+		case errors.Is(err, ErrMAUIHistoryLimit):
+		case err != nil:
+			return nil, MAUIDiscovery{}, nil, err
+		default:
+			history = &read
+		}
 	}
 	if !probe.termsLabel {
 		probe.TermsCandidates = 0
@@ -79,22 +104,22 @@ func ReadMAUIInspection(ctx context.Context, src io.Reader, maxBytes int64) ([]M
 	open := newMAUIOpenProbe(accounts, contacts)
 	probe.Journal, err = probe.journal.finish(ctx, accounts, open)
 	if err != nil {
-		return nil, MAUIDiscovery{}, err
+		return nil, MAUIDiscovery{}, nil, err
 	}
 	if probe.Journal != nil {
 		probe.OpenBalances, err = open.finish(ctx, probe.Journal, len(probe.journal.groups))
 		if err != nil {
-			return nil, MAUIDiscovery{}, err
+			return nil, MAUIDiscovery{}, nil, err
 		}
 	}
 	probe.Inventory, err = probe.inventory.finish(ctx, accounts, &probe.journal)
 	if err != nil {
-		return nil, MAUIDiscovery{}, err
+		return nil, MAUIDiscovery{}, nil, err
 	}
 	if probe.Journal != nil {
 		probe.TrialBalance, err = probe.trial.finish(ctx, accounts, &probe.journal, &probe.inventory)
 		if err != nil {
-			return nil, MAUIDiscovery{}, err
+			return nil, MAUIDiscovery{}, nil, err
 		}
 	}
 	for i, group := range [...]uint16{1, 3, 16} {
@@ -105,7 +130,7 @@ func ReadMAUIInspection(ctx context.Context, src io.Reader, maxBytes int64) ([]M
 			probe.UnattributedFamilies = append(probe.UnattributedFamilies, MAUIFamilyCount{Group: group, Records: count})
 		}
 	}
-	return accounts, probe.MAUIDiscovery, nil
+	return accounts, probe.MAUIDiscovery, history, nil
 }
 
 // ReadMAUIAccounts reads account records from the MAUI profile seen in the

@@ -345,7 +345,7 @@ func loadQuickBooksBackupStage(tx core.App, run *core.Record, jobID string) (*co
 	if err := job.UnmarshalJSONField("result", &stage); err != nil {
 		return nil, stage, err
 	}
-	if (stage.Decoder != quickBooksBackupDecoder && stage.Decoder != "legacy-qbb-v5" && stage.Decoder != "legacy-qbb-v4" && stage.Decoder != "legacy-qbb-v3") ||
+	if (stage.Decoder != quickBooksBackupDecoder && stage.Decoder != "legacy-qbb-v6" && stage.Decoder != "legacy-qbb-v5" && stage.Decoder != "legacy-qbb-v4" && stage.Decoder != "legacy-qbb-v3") ||
 		stage.SourceSHA256 != source.SHA256 || stage.Diagnostic != "legacy_header_validated" {
 		return nil, stage, fmt.Errorf("%w: no validated data from this backup", ErrInvalidCommand)
 	}

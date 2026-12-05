@@ -58,6 +58,15 @@ type QuickBooksReplayOptions struct {
 	// replayed journal entries and applies receipts/payments FIFO oldest-first.
 	ReconstructDocuments bool
 
+	// BackupDocuments also rebuilds credit card charges as expenses and funds
+	// transfers as transfers. Only the QuickBooks backup import sets it; the
+	// Journal CSV and IIF replay keeps the Laravel document set.
+	BackupDocuments bool
+
+	// PreviewSkipsPosted makes a dry run count transactions already posted
+	// from the same source as duplicates, as the commit would.
+	PreviewSkipsPosted bool
+
 	// TypeHints supplies optional account subtype hints from an Account Listing
 	// CSV or IIF !ACCNT declarations for auto-created accounts.
 	TypeHints quickbooks.TypeHints
@@ -117,6 +126,8 @@ type QuickBooksReplayResult struct {
 	Errors      []quickbooks.Diagnostic      `json:"errors"`
 	CreatedIDs  []int64                      `json:"created_ids"`
 	Summary     QuickBooksReplaySummary      `json:"summary"`
+	// Backup lists what a QuickBooks backup import left for manual entry.
+	Backup *QuickBooksBackupReplaySummary `json:"backup,omitempty"`
 }
 
 // OK reports whether the replay produced no diagnostics.
@@ -204,6 +215,7 @@ type replayAccount struct {
 }
 
 type replayAccountResolver struct {
+	byRecord        map[string]*replayAccount
 	byCode          map[string]*replayAccount
 	byPath          map[string]*replayAccount
 	byName          map[string]*replayAccount
@@ -285,6 +297,7 @@ func loadReplayAccountResolver(ctx context.Context, txApp core.App, companyID st
 
 	paths := accountDisplayPaths(snapshots)
 	r := &replayAccountResolver{
+		byRecord:        make(map[string]*replayAccount, len(activeRows)),
 		byCode:          make(map[string]*replayAccount, len(activeRows)),
 		byPath:          make(map[string]*replayAccount, len(activeRows)),
 		byName:          make(map[string]*replayAccount, len(activeRows)*2),
@@ -326,6 +339,9 @@ func (r *replayAccountResolver) index(acc *replayAccount, displayPath string) {
 	if acc == nil {
 		return
 	}
+	if r.byRecord != nil && acc.RecordID != "" {
+		r.byRecord[acc.RecordID] = acc
+	}
 	if acc.Name != "" {
 		r.byName[strings.ToLower(acc.Name)] = acc
 	}
@@ -343,6 +359,15 @@ func (r *replayAccountResolver) index(acc *replayAccount, displayPath string) {
 			r.byName[strings.ToLower(leaf)] = acc
 		}
 	}
+}
+
+// findLine resolves a source line. A line that names its account record is
+// matched exactly and never by label.
+func (r *replayAccountResolver) findLine(line quickbooks.JournalLine) *replayAccount {
+	if line.AccountRecordID != "" {
+		return r.byRecord[line.AccountRecordID]
+	}
+	return r.find(line.Account)
 }
 
 func (r *replayAccountResolver) find(label string) *replayAccount {
@@ -512,7 +537,7 @@ func (s *Service) runQuickBooksReplay(
 			return err
 		}
 
-		if commit {
+		if commit || opts.PreviewSkipsPosted {
 			existingHashes, err = loadExistingReplayHashes(ctx, txApp, companyRecordID)
 			if err != nil {
 				return err
@@ -558,6 +583,7 @@ func (s *Service) runQuickBooksReplay(
 		contacts[strings.ToLower(strings.TrimSpace(k))] = v
 	}
 	reconstructor := newQuickBooksDocumentReconstructor()
+	reconstructor.backupDocuments = opts.BackupDocuments
 
 	seenHashes := make(map[string]bool)
 	unresolvedOrder := make([]string, 0)
@@ -653,9 +679,9 @@ func (s *Service) runQuickBooksReplay(
 			pendingAccounts := make(map[string]pendingAccount)
 
 			for _, line := range block.Lines {
-				acc := resolver.find(line.Account)
+				acc := resolver.findLine(line)
 				if acc == nil {
-					if opts.AutoCreateAccounts {
+					if opts.AutoCreateAccounts && line.AccountRecordID == "" {
 						if !commit {
 							res.Summary.WouldCreateAccounts++
 							recordUnresolved(line.Account)
@@ -731,8 +757,8 @@ func (s *Service) runQuickBooksReplay(
 				res.Summary.RoundingAdjusted++
 			}
 
-			headerContactRecID := ""
-			if opts.LinkContactNames && block.Name != "" {
+			headerContactRecID := block.ContactRecordID
+			if headerContactRecID == "" && opts.LinkContactNames && block.Name != "" {
 				key := strings.ToLower(block.Name)
 				if recID, matchedDB := contactsByNameDB[key]; matchedDB {
 					headerContactRecID = recID
@@ -765,7 +791,9 @@ func (s *Service) runQuickBooksReplay(
 			postInputs := make([]replayPostLine, 0, len(resolved)+1)
 			for _, item := range resolved {
 				lineContactID := headerContactRecID
-				if opts.LinkContactNames && item.line.Name != "" {
+				if item.line.ContactRecordID != "" {
+					lineContactID = item.line.ContactRecordID
+				} else if opts.LinkContactNames && item.line.Name != "" {
 					if recID, ok := contactsByNameDB[strings.ToLower(item.line.Name)]; ok {
 						lineContactID = recID
 					}
@@ -1088,6 +1116,7 @@ func (s *Service) postQuickBooksReplayTransactionInTx(
 	// sees the original per-line names.
 	for i := 0; i < len(resolvedItems) && i < len(block.Lines); i++ {
 		resolvedItems[i].line.Name = block.Lines[i].Name
+		resolvedItems[i].line.ContactRecordID = block.Lines[i].ContactRecordID
 	}
 
 	if diff != 0 {

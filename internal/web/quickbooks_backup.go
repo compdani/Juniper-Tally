@@ -125,6 +125,33 @@ func registerQuickBooksBackup(r *router.Router[*core.RequestEvent], policy *acce
 		}
 		return e.JSON(http.StatusOK, result)
 	}).Bind(apis.BodyLimit(1 << 20))
+	r.POST(path+"/{id}/history/{mode}", func(e *core.RequestEvent) error {
+		tenant, err := authorize(e)
+		if err != nil {
+			return err
+		}
+		mode := e.Request.PathValue("mode")
+		if mode != "preview" && mode != "commit" {
+			return e.NotFoundError("The requested import action was not found.", nil)
+		}
+		var req ledger.QuickBooksBackupHistoryRequest
+		if err := decodeStrictJSON(e, &req); err != nil {
+			return err
+		}
+		runID, jobID := e.Request.PathValue("runId"), e.Request.PathValue("id")
+		if mode == "commit" {
+			job, err := service.ImportQuickBooksBackupHistory(e.Request.Context(), tenant.Principal, tenant.Company.Id, runID, jobID, req)
+			if err != nil {
+				return quickBooksJobError(e, err)
+			}
+			return e.JSON(http.StatusAccepted, job)
+		}
+		plan, err := service.PreviewQuickBooksBackupHistory(e.Request.Context(), tenant.Principal, tenant.Company.Id, runID, jobID, req)
+		if err != nil {
+			return quickBooksJobError(e, err)
+		}
+		return e.JSON(http.StatusOK, plan)
+	}).Bind(apis.BodyLimit(16 << 10))
 	r.POST(path+"/{id}/configuration/{mode}", func(e *core.RequestEvent) error {
 		tenant, err := authorize(e)
 		if err != nil {

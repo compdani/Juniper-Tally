@@ -46,7 +46,7 @@ function key({ role, id }: BackupDirectoryKey): string {
   return `${role}:${id}`
 }
 
-const pageSize = 25
+const pageSize = 100
 const page = ref(1)
 const sourceRows = computed(() => review.value?.rows ?? [])
 const sourceByKey = computed(() => new Map(sourceRows.value.map((row) => [key(row), row])))
@@ -59,6 +59,35 @@ const pages = computed(() => Math.max(1, Math.ceil(listedRows.value.length / pag
 const pagedRows = computed(() => listedRows.value.slice((page.value - 1) * pageSize, page.value * pageSize))
 
 watch([roleFilter, plan], () => { page.value = 1 })
+
+// Hide the column when nothing can be picked, so an empty Select column does
+// not look like missing checkboxes.
+const anyEligible = computed(() => sourceRows.value.some((row) => row.action === 'eligible'))
+const eligibleOnPage = computed(() => (plan.value ? [] : pagedRows.value.filter((row) => row.action === 'eligible')))
+const pageSelected = computed(() => {
+  const onPage = eligibleOnPage.value
+  if (!onPage.length) return false
+  // At the selection limit the rest of the page cannot be added, so offer to clear it.
+  const atLimit = selected.value.length >= (review.value?.selection_limit ?? 0)
+  return onPage.every((row) => selectedKeys.value.has(key(row))) || (atLimit && onPage.some((row) => selectedKeys.value.has(key(row))))
+})
+
+function changePageSelection() {
+  const current = review.value
+  if (!current || pendingCommit.value) return
+  if (pageSelected.value) {
+    const onPage = new Set(eligibleOnPage.value.map(key))
+    selected.value = selected.value.filter((entry) => !onPage.has(key(entry)))
+  } else {
+    const next = [...selected.value]
+    for (const row of eligibleOnPage.value) {
+      if (next.length >= current.selection_limit) break
+      if (!selectedKeys.value.has(key(row))) next.push({ role: row.role, id: row.id })
+    }
+    selected.value = next
+  }
+  clearPlan()
+}
 
 function label(kind: 'Diagnostic' | 'Action' | 'Reason', code: string): string {
   const message = `quickbooksBackupDirectory${kind}_${code}`
@@ -245,17 +274,17 @@ async function commit() {
         <table class="ui-table">
           <thead class="bg-muted text-left">
             <tr>
-              <th v-if="!plan" scope="col" class="whitespace-nowrap px-2 py-1">{{ t('quickbooksBackupChartSelect') }}</th>
+              <th v-if="!plan && anyEligible" scope="col" class="whitespace-nowrap px-2 py-1">{{ t('quickbooksBackupChartSelect') }}</th>
               <th scope="col" class="whitespace-nowrap px-2 py-1">{{ t('quickbooksBackupDirectoryRole') }}</th>
               <th scope="col" class="whitespace-nowrap px-2 py-1">{{ t('quickbooksBackupChartSourceId') }}</th>
-              <th scope="col" class="px-2 py-1">{{ t('quickbooksBackupListName') }}</th>
+              <th scope="col" class="min-w-44 px-2 py-1">{{ t('quickbooksBackupListName') }}</th>
               <th scope="col" class="px-2 py-1">{{ t('quickbooksBackupDirectoryParent') }}</th>
               <th scope="col" class="whitespace-nowrap px-2 py-1">{{ t('quickbooksBackupChartAction') }}</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="(row, index) in pagedRows" :key="`${key(row)}:${index}`" class="border-t border-border">
-              <td v-if="!plan" class="px-2 py-1">
+              <td v-if="!plan && anyEligible" class="px-2 py-1">
                 <input v-if="row.action === 'eligible'" type="checkbox"
                   :checked="selectedKeys.has(key(row))"
                   :disabled="!selectedKeys.has(key(row)) && selected.length >= review.selection_limit"
@@ -279,6 +308,11 @@ async function commit() {
 
       <template v-if="!plan && sourceRows.some((row) => row.action === 'eligible')">
         <p role="status">{{ t('quickbooksBackupDirectorySelection', { count: selected.length, limit: review.selection_limit }) }}</p>
+        <div v-if="eligibleOnPage.length">
+          <button type="button" class="ui-button ui-button-outline" :disabled="!!operation" @click="changePageSelection">
+            {{ t(pageSelected ? 'quickbooksBackupDirectoryDeselectPage' : 'quickbooksBackupDirectorySelectPage') }}
+          </button>
+        </div>
         <label class="flex items-start gap-2">
           <input v-model="createAsActive" type="checkbox" @change="clearPlan" />
           {{ t('quickbooksBackupDirectoryActive') }}

@@ -90,7 +90,9 @@ func TestMAUIDocumentJournalLabelsAndSettlement(t *testing.T) {
 		0x03: "Check",
 		0x04: "Invoice",
 		0x07: "Payment",
+		0x08: "General Journal", // Verified against the DREIA Journal report.
 		0x09: "Bill",
+		0x0b: "Credit Card Credit",
 		0x0e: "Bill Pmt -Check",
 		0x10: "Sales Tax Payment",
 		0x13: "Item Receipt",
