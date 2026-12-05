@@ -262,20 +262,30 @@ func newOpeningDocument(tx core.App, company string, kind openingDocumentKind, d
 }
 
 func createOpeningContactDocument(ctx context.Context, tx core.App, tenant *access.AuthorizedTenant, state *core.Record, kind openingDocumentKind, contact *core.Record, date DateOnly, amount int64, number string) error {
+	doc, err := postOpeningContactDocument(ctx, tx, tenant, kind, contact, date, amount, number, "Opening balance", "Opening balance")
+	if err != nil {
+		return err
+	}
+	return linkOpeningDocumentJournal(tx, tenant.Company.Id, state.Id, doc.GetString("journal_entry"))
+}
+
+// postOpeningContactDocument creates and posts one opening-balance document
+// against Opening Balance Equity. An empty number takes the next OB number.
+func postOpeningContactDocument(ctx context.Context, tx core.App, tenant *access.AuthorizedTenant, kind openingDocumentKind, contact *core.Record, date DateOnly, amount int64, number, memo, lineDescription string) (*core.Record, error) {
 	company := tenant.Company
 	if err := enforceCompanyLockDate(company, date); err != nil {
-		return err
+		return nil, err
 	}
 	obe, err := requireOpeningEquity(tx, company.Id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	doc, err := newOpeningDocument(tx, company.Id, kind, date)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := assignOpeningNumber(tx, company.Id, kind, doc, number, "OB"); err != nil {
-		return err
+		return nil, err
 	}
 	if kind == openingInvoice || kind == openingBill {
 		doc.Set("due_date", string(date))
@@ -287,7 +297,7 @@ func createOpeningContactDocument(ctx context.Context, tx core.App, tenant *acce
 		doc.Set("currency_code", currency)
 	}
 	doc.Set("contact", contact.Id)
-	doc.Set("memo", "Opening balance")
+	doc.Set("memo", memo)
 	doc.Set("subtotal_cents", amount)
 	doc.Set("total_cents", amount)
 	if kind == openingCredit {
@@ -296,10 +306,10 @@ func createOpeningContactDocument(ctx context.Context, tx core.App, tenant *acce
 		err = saveObservedDraft(tx, tenant, doc, kind.kind)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := createOpeningDocumentLine(tx, kind.lines, kind.lines+".public_id", kind.kind, company.Id, doc.Id, obe.Id, "Opening balance", amount); err != nil {
-		return err
+	if err := createOpeningDocumentLine(tx, kind.lines, kind.lines+".public_id", kind.kind, company.Id, doc.Id, obe.Id, lineDescription, amount); err != nil {
+		return nil, err
 	}
 	switch kind {
 	case openingInvoice:
@@ -312,9 +322,9 @@ func createOpeningContactDocument(ctx context.Context, tx core.App, tenant *acce
 		err = postVendorCreditInTx(tx, tenant, doc)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return linkOpeningDocumentJournal(tx, company.Id, state.Id, doc.GetString("journal_entry"))
+	return doc, nil
 }
 
 func requireOpeningEquity(tx core.App, company string) (*core.Record, error) {

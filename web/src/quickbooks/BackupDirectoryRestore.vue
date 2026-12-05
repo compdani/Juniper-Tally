@@ -23,6 +23,8 @@ const props = defineProps<{
   jobId: string
   fence: number
   sourceHash: string
+  // Limits the list to these roles, for the Customers and Vendors steps.
+  roles?: readonly BackupDirectoryRole[]
 }>()
 const emit = defineEmits<{ committed: [receipt: BackupDirectoryReceipt] }>()
 const { t, te } = useI18n()
@@ -48,7 +50,8 @@ function key({ role, id }: BackupDirectoryKey): string {
 
 const pageSize = 100
 const page = ref(1)
-const sourceRows = computed(() => review.value?.rows ?? [])
+const roleOptions = computed(() => props.roles ?? backupDirectoryRoles)
+const sourceRows = computed(() => (review.value?.rows ?? []).filter((row) => roleOptions.value.includes(row.role)))
 const sourceByKey = computed(() => new Map(sourceRows.value.map((row) => [key(row), row])))
 const visibleSource = computed(() => sourceRows.value.filter((row) => !roleFilter.value || row.role === roleFilter.value))
 const selectedKeys = computed(() => new Set(selected.value.map(key)))
@@ -283,7 +286,7 @@ async function commit() {
           {{ t('quickbooksBackupDirectoryRoleHeading') }}
           <select v-model="roleFilter" class="ui-field px-2 py-1">
             <option value="">{{ t('quickbooksBackupDirectoryAllRoles') }}</option>
-            <option v-for="role in backupDirectoryRoles" :key="role" :value="role">
+            <option v-for="role in roleOptions" :key="role" :value="role">
               {{ t('quickbooksBackupDirectoryRoleCount', {
                 role: roleLabel(role), shown: review.shown_totals[role] ?? 0, decoded: review.decoded_totals[role] ?? 0,
               }) }}

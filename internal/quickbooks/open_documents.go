@@ -48,6 +48,9 @@ type OpenInvoiceRow struct {
 	HasBalance            bool   `json:"has_balance"`
 	RawBalance            string `json:"raw_balance,omitempty"`
 	Memo                  string `json:"memo,omitempty"`
+	// ContactRecordID names the customer directly when a backup import
+	// already linked it. It is never read from a file.
+	ContactRecordID string `json:"-"`
 }
 
 // OpenInvoicesFile is the parse result for one open-invoices CSV.
@@ -453,6 +456,9 @@ type OpenBillRow struct {
 	HasBalance            bool   `json:"has_balance"`
 	RawBalance            string `json:"raw_balance,omitempty"`
 	Memo                  string `json:"memo,omitempty"`
+	// ContactRecordID names the vendor directly when a backup import already
+	// linked it. It is never read from a file.
+	ContactRecordID string `json:"-"`
 }
 
 // OpenBillsFile is the parse result for one open-bills CSV.

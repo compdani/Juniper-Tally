@@ -280,7 +280,7 @@ export interface QuickBooksBackupInspection extends Omit<QuickBooksJob, 'result'
     trial_balance?: QuickBooksBackupTrialBalance
     configuration_restored?: number
     // Transactions staged for the General ledger step, kept for 24 hours.
-    history?: { transactions: number; lines: number; unreadable: number }
+    history?: { transactions: number; lines: number; unreadable: number; receivables_cents?: number; payables_cents?: number }
     history_diagnostic?: 'history_limit'
     chart?: {
       total_rows: number
@@ -410,6 +410,8 @@ export interface QuickBooksChartPreviewRow {
   name: string
   parent: string | null
   action: string
+  /** The backup's own number when another account already holds it. */
+  source_code?: string
 }
 
 export interface QuickBooksChartSummary {
@@ -529,6 +531,50 @@ export interface QuickBooksBackupHistoryPlan {
   result: QuickBooksReplayResult
 }
 
+export type QuickBooksBackupOpenItemsSide = 'receivables' | 'payables'
+
+export interface QuickBooksBackupOpenItemsRequest {
+  fencing_token: number
+  source_sha256: string
+  approval?: string
+  destination?: string
+}
+
+export interface QuickBooksBackupOpenItem {
+  kind: 'invoice' | 'credit_memo' | 'bill' | 'vendor_credit'
+  name: string
+  number: string
+  reference?: string
+  date: string
+  due_date?: string
+  amount_cents: number
+  status: 'ready' | 'imported' | 'unresolved'
+  reason?: string
+  /** One item that carries a name's whole balance, dated the conversion date. */
+  balance_forward?: boolean
+}
+
+export interface QuickBooksBackupOpenItemsPlan {
+  side: QuickBooksBackupOpenItemsSide
+  destination: string
+  approval?: string
+  conversion_date: string
+  use_original_dates: boolean
+  ready: { documents: number; document_cents: number; credits: number; credit_cents: number }
+  imported: number
+  unresolved: number
+  items: QuickBooksBackupOpenItem[]
+  items_total: number
+  errors: Diagnostic[]
+  created: number
+  /** The backup's control-account balance; items_cents is what the items add up to, credits negative. */
+  control_cents: number
+  items_cents: number
+  /** Posted to the control accounts without a name, so no item carries it. */
+  unassigned_cents: number
+  balance_forward: number
+}
+
 /**
  * Shape returned by the list-steps (subledger) upload routes. Step-specific
  * summary counts stay open-ended, so the wizard renders them generically.
@@ -613,6 +659,8 @@ export interface QuickBooksApi {
   commitBackupChart(slug: string, runID: string, id: string, approval: QuickBooksBackupChartApproval): Promise<QuickBooksChartSummary>
   previewBackupHistory(slug: string, runID: string, id: string, request: QuickBooksBackupHistoryRequest): Promise<QuickBooksBackupHistoryPlan>
   commitBackupHistory(slug: string, runID: string, id: string, request: QuickBooksBackupHistoryRequest): Promise<QuickBooksJob>
+  restoreBackupOpenItems(slug: string, runID: string, id: string, side: QuickBooksBackupOpenItemsSide, mode: 'preview' | 'commit',
+    request: QuickBooksBackupOpenItemsRequest): Promise<QuickBooksBackupOpenItemsPlan>
   previewBackupConfiguration(slug: string, runID: string, id: string, selection: QuickBooksBackupConfigurationSelection): Promise<QuickBooksBackupConfigurationPlan>
   commitBackupConfiguration(slug: string, runID: string, id: string, approval: QuickBooksBackupConfigurationApproval): Promise<QuickBooksBackupConfigurationPlan>
   templateUrl(slug: string, step: string): string
@@ -812,6 +860,11 @@ export function createQuickBooksApi(options: QuickBooksApiOptions = {}): QuickBo
 
     commitBackupHistory(slug, runID, id, request) {
       return json<QuickBooksJob>(`${backupPath(slug, runID)}/${encodeURIComponent(id)}/history/commit`, 'POST', request)
+    },
+
+    restoreBackupOpenItems(slug, runID, id, side, mode, request) {
+      return json<QuickBooksBackupOpenItemsPlan>(
+        `${backupPath(slug, runID)}/${encodeURIComponent(id)}/open/${side}/${mode}`, 'POST', request)
     },
 
     previewBackupConfiguration(slug, runID, id, selection) {

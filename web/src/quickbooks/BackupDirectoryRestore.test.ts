@@ -28,14 +28,14 @@ const review: BackupDirectoryReview = {
 const destination = { destination: 'North Company', created: 0, matched: 0 }
 const approval = 'a'.repeat(64)
 
-function setup(overrides: Partial<BackupDirectoryApi> = {}) {
+function setup(overrides: Partial<BackupDirectoryApi> = {}, extra: { roles?: BackupDirectoryRow['role'][] } = {}) {
   const api = {
     review: vi.fn(overrides.review ?? (async () => review)),
     preview: vi.fn(overrides.preview ?? (async () => destination)),
     commit: vi.fn(overrides.commit ?? (async () => ({ ...destination, created: 1, matched: 1 }))),
   } satisfies BackupDirectoryApi
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
-  const wrapper = mount(BackupDirectoryRestore, { props: { ...props, api }, global: { plugins: [i18n] } })
+  const wrapper = mount(BackupDirectoryRestore, { props: { ...props, ...extra, api }, global: { plugins: [i18n] } })
   function button(text: string) {
     const match = wrapper.findAll('button').find((entry) => entry.text() === text)
     if (!match) throw new Error(`Missing button: ${text}`)
@@ -214,6 +214,17 @@ describe('Backup directory restore', () => {
     await button('Clear all selections').trigger('click')
     expect(wrapper.text()).toContain('0 selected · limit 150')
     expect(wrapper.text()).toContain('Select all eligible names')
+  })
+
+  it('lists only the roles of its step', async () => {
+    const { wrapper, load } = setup({}, { roles: ['customer', 'job'] })
+    await load()
+    const listed = wrapper.get('tbody').text()
+    expect(listed).toContain('Acme:Kitchen')
+    expect(listed).not.toContain('Truncated vendor')
+    expect(listed).not.toContain('Retail')
+    const options = wrapper.findAll('select option').map((option) => option.attributes('value'))
+    expect(options).toEqual(['', 'customer', 'job'])
   })
 
   it('hides the Select column when no name can be restored', async () => {

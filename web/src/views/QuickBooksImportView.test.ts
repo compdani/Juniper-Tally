@@ -9,6 +9,7 @@ import {
   type ControlAccountsState,
   type QuickBooksApi,
   type QuickBooksBackupInspection,
+  type QuickBooksBackupOpenItemsPlan,
   type QuickBooksChartResult,
   type QuickBooksJob,
   type QuickBooksReplayResult,
@@ -272,6 +273,7 @@ function makeFakeApi(options: FakeOptions = {}) {
     commitBackupChart: vi.fn(async () => { throw new Error('Unexpected backup chart commit') }),
     previewBackupHistory: vi.fn(async () => { throw new Error('Unexpected backup history preview') }),
     commitBackupHistory: vi.fn(async () => { throw new Error('Unexpected backup history import') }),
+    restoreBackupOpenItems: vi.fn(async (): Promise<QuickBooksBackupOpenItemsPlan> => { throw new Error('Unexpected backup open item import') }),
     previewBackupConfiguration: vi.fn(async () => { throw new Error('Unexpected backup payment preview') }),
     commitBackupConfiguration: vi.fn(async () => { throw new Error('Unexpected backup payment commit') }),
 
@@ -591,8 +593,11 @@ describe('QuickBooksImportView', () => {
       const customers = makeFakeApi({ run: { current_step: 4, fencing_token: 4 } })
       vi.mocked(customers.api.getBackupInspection).mockResolvedValue({ ...job('backup-1', 'completed'), result })
       const customerStep = await mountView(customers.api)
-      expect(customerStep.wrapper.findComponent({ name: 'BackupDirectoryRestore' }).exists()).toBe(false)
-      expect(customerStep.wrapper.getComponent({ name: 'BackupDirectoryPreview' }).text()).toContain('Test Customer:Remodel')
+      // The Customers step restores the customers and jobs itself.
+      const customerRestore = customerStep.wrapper.getComponent({ name: 'BackupDirectoryRestore' })
+      expect(customerRestore.props()).toMatchObject({ jobId: 'backup-1', fence: 4, sourceHash: 'synthetic', roles: ['customer', 'job'] })
+      expect(customerStep.wrapper.findComponent({ name: 'BackupDirectoryPreview' }).exists()).toBe(false)
+      expect(customerStep.wrapper.findComponent({ name: 'BackupOpenBalances' }).exists()).toBe(false)
       customerStep.wrapper.unmount()
     } finally {
       reviewDirectory.mockRestore()
@@ -742,8 +747,52 @@ describe('QuickBooksImportView', () => {
     setupView.wrapper.unmount()
   })
 
+  it('creates the open items from the backup in opening balances and points full history at the ledger import', async () => {
+    const side = {
+      ambiguous_account_groups: 0, ambiguous_party_groups: 0, inconsistent_balance_groups: 0, groups_with_unresolved_links: 0,
+      document_count: 2, open_cents: '57500', credit_count: 1, unapplied_cents: '-12000',
+    }
+    const result = {
+      format: 'legacy_binary_qbb' as const, diagnostic: 'legacy_header_validated' as const, source_sha256: 'synthetic',
+      decoder: 'legacy-qbb-v7', compressed_bytes: 500, history: { transactions: 5, lines: 10, unreadable: 0, receivables_cents: 45500, payables_cents: 10525 },
+      open_balances: {
+        provisional: true, rejected_chains: 0, unresolved_chains: 0, nonposting_chains: 0, opaque_split_records: 0,
+        rejected_link_records: 0, opaque_link_records: 0, unclassified_pairs: 0, receivables: side, payables: { ...side, open_cents: '10525', unapplied_cents: '0' },
+      },
+    }
+
+    const opening = makeFakeApi({ run: { mode: 'opening_balance', current_step: 7, fencing_token: 4 } })
+    vi.mocked(opening.api.getBackupInspection).mockResolvedValue({ ...job('backup-1', 'completed'), result })
+    const openingView = await mountView(opening.api)
+    expect(openingView.wrapper.getComponent({ name: 'BackupOpenItemsImport' }).props()).toMatchObject({
+      jobId: 'backup-1', fence: 4, sourceHash: 'synthetic', side: 'receivables',
+    })
+    expect(openingView.wrapper.findComponent({ name: 'BackupOpenBalances' }).exists()).toBe(false)
+    expect(openingView.wrapper.get('#upload-file').element.closest('[style*="display: none"]')).not.toBeNull()
+    openingView.wrapper.unmount()
+
+    const pending = makeFakeApi({ run: { mode: 'full_history', current_step: 7, fencing_token: 4 } })
+    vi.mocked(pending.api.getBackupInspection).mockResolvedValue({ ...job('backup-1', 'completed'), result })
+    const pendingView = await mountView(pending.api)
+    expect(pendingView.wrapper.findComponent({ name: 'BackupOpenItemsImport' }).exists()).toBe(false)
+    expect(pendingView.wrapper.get('[data-testid="qbb-open-history"]').text()).toContain('Import the transactions on the General ledger step first.')
+    pendingView.wrapper.unmount()
+
+    const imported = makeFakeApi({ run: {
+      mode: 'full_history', current_step: 8, fencing_token: 4,
+      step_results: { general_ledger: { committed_at: '2026-12-05T10:00:00Z', summary: { ar_balance_cents: 45500, ap_balance_cents: 9000 } } },
+    } })
+    vi.mocked(imported.api.getBackupInspection).mockResolvedValue({ ...job('backup-1', 'completed'), result })
+    const importedView = await mountView(imported.api)
+    const note = importedView.wrapper.get('[data-testid="qbb-open-history"]').text()
+    expect(note).toContain('Open bills come from the General ledger step')
+    expect(note).toContain('Accounts Payable after the import')
+    expect(note).toContain('These differ by 15.25.')
+    importedView.wrapper.unmount()
+  })
+
   it.each([
-    [1, 'both'], [4, 'receivables'], [5, 'payables'], [7, 'receivables'], [8, 'payables'],
+    [1, 'both'], [7, 'receivables'], [8, 'payables'],
   ])('shows the saved backup balance preview on wizard step %i', async (current_step, side) => {
     const fake = makeFakeApi({ run: { current_step } })
     const diagnostics = {
@@ -990,7 +1039,7 @@ describe('QuickBooksImportView', () => {
       result: {
         is_dry_run: true, errors: [], created_ids: [],
         preview_rows: [
-          { row: 1, code: '05001', name: 'Expenses', parent: null, action: 'create' },
+          { row: 1, code: '05001-2', name: 'Expenses', parent: null, action: 'create', source_code: '05001' },
           { row: 2, code: 'Supplies', name: 'Supplies', parent: 'Expenses', action: 'create' },
         ],
         summary: { rows: 2, created: 0, skipped_existing: 0, would_create: 2, errors: 0 },
@@ -1018,7 +1067,8 @@ describe('QuickBooksImportView', () => {
     expect(fake.api.previewBackupChart).toHaveBeenCalledWith('acme', 'run-1', 'backup-1', selection)
     const commit = wrapper.get('[data-testid="qbb-chart-commit"]')
     expect(commit.attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('Create active · 05001')
+    expect(wrapper.text()).toContain('Create active · 05001-2')
+    expect(wrapper.text()).toContain('Number 05001 is used by another account here, so this one gets a new number.')
     expect(fake.api.commitBackupChart).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="qbb-chart-confirm"]').setValue(true)
     await commit.trigger('click')
@@ -1475,6 +1525,44 @@ describe('QuickBooksImportView', () => {
     await flushPromises()
 
     expect(fake.api.finalizeRun).toHaveBeenCalledWith('acme', true)
+  })
+
+  it('folds the export-only options for a backup and follows the backup on Review', async () => {
+    const backup = (step: number, results = {}) => {
+      const fake = makeFakeApi({ run: { mode: 'full_history', current_step: step, step_results: results } })
+      vi.mocked(fake.api.getBackupInspection).mockResolvedValue({
+        ...job('backup-1', 'completed'),
+        result: {
+          format: 'legacy_binary_qbb', diagnostic: 'legacy_header_validated', source_sha256: 'synthetic',
+          decoder: 'legacy-qbb-v7', compressed_bytes: 500, history: { transactions: 5, lines: 10, unreadable: 0 },
+        },
+      })
+      return fake
+    }
+    const setupView = await mountView(backup(1).api, '/acme/import-from-quickbooks?mode=full_history')
+    expect(setupView.wrapper.text()).toContain(en.quickbooksHistoryStartDateBackupHint)
+    const options = setupView.wrapper.get('[data-testid="history-export-options"]')
+    expect(options.element.tagName).toBe('DETAILS')
+    expect((options.element as HTMLDetailsElement).open).toBe(false)
+    expect(options.text()).toContain(en.quickbooksHistoryExportOptions)
+    expect(options.find('#source-format').exists()).toBe(true)
+
+    const done = { committed_at: '2026-12-05T10:00:00Z' }
+    const review = await mountView(backup(9, { setup: done, customers: done, vendors: done, general_ledger: done }).api,
+      '/acme/import-from-quickbooks?mode=full_history')
+    const rows = review.wrapper.findAll('li').map((row) => row.text())
+    expect(rows).toContain('SetupDone')
+    expect(rows).toContain('CustomersDone')
+    expect(rows).toContain(`Open invoices${en.quickbooksReviewInLedger}`)
+    expect(rows).toContain(`Open bills${en.quickbooksReviewInLedger}`)
+    expect(review.wrapper.get('[data-testid="rollback"]').text()).toBe(en.quickbooksRollbackBackup)
+  })
+
+  it('keeps the export options open without a backup', async () => {
+    const { wrapper } = await mountView(makeFakeApi({ run: { mode: 'full_history', current_step: 1 } }).api,
+      '/acme/import-from-quickbooks?mode=full_history')
+    expect(wrapper.get('[data-testid="history-export-options"]').element.tagName).toBe('DIV')
+    expect(wrapper.text()).not.toContain(en.quickbooksHistoryStartDateBackupHint)
   })
 
   it('rolls back full history journals after confirmation', async () => {

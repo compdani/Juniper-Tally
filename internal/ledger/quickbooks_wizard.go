@@ -332,6 +332,7 @@ func (s *Service) UpdateQuickBooksMigrationSetup(
 			run.Set("source_format", sf)
 		}
 
+		markQuickBooksStepDone(run, "setup", nil)
 		run.Set("revision", run.GetInt("revision")+1)
 		if err := txApp.Save(run); err != nil {
 			return fmt.Errorf("update migration setup: %w", err)
@@ -859,6 +860,27 @@ func requireInProgressMigrationRun(txApp core.App, companyID string) (*core.Reco
 		return nil, fmt.Errorf("%w: migration run is not in progress", ErrJournalConflict)
 	}
 	return run, nil
+}
+
+// markQuickBooksStepDone records a step of the run's mode as committed,
+// replacing an earlier skip. The caller saves the run.
+func markQuickBooksStepDone(run *core.Record, step string, extra map[string]any) {
+	if !slices.Contains(StepsForMode(QuickBooksMigrationMode(run.GetString("mode"))), step) {
+		return
+	}
+	results := decodeStepResults(run)
+	entry := map[string]any{}
+	if existing, ok := results[step].(map[string]any); ok && existing["skipped"] == nil {
+		for key, value := range existing {
+			entry[key] = value
+		}
+	}
+	for key, value := range extra {
+		entry[key] = value
+	}
+	entry["committed_at"] = time.Now().UTC().Format(time.RFC3339)
+	results[step] = entry
+	run.Set("step_results", results)
 }
 
 func decodeStepResults(run *core.Record) map[string]any {

@@ -190,6 +190,9 @@ onMounted(load)
                 <span v-else-if="diagnostic" class="text-destructive">{{ diagnostic }}</span>
                 <span v-else-if="action">
                   {{ t(action.action === 'create' ? 'quickbooksBackupChartCreateCode' : 'quickbooksBackupChartSkipCode', { code: action.code }) }}
+                  <span v-if="action.source_code" class="block text-xs text-muted-foreground">
+                    {{ t(action.action === 'create' ? 'quickbooksBackupChartRenumbered' : 'quickbooksBackupChartReusedByName', { code: action.source_code }) }}
+                  </span>
                 </span>
               </td>
             </tr>

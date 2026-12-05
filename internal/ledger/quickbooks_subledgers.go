@@ -645,6 +645,23 @@ func findContactByDisplayName(txApp core.App, companyID, name string) (*core.Rec
 	return rec, nil
 }
 
+// findContactByRecordID loads a contact a backup import already linked. It
+// must still be live in the company and hold the role the document needs.
+func findContactByRecordID(txApp core.App, companyID, recordID string, customer bool) (*core.Record, error) {
+	filter := "id = {:id} && company = {:company} && deleted_at = '' && is_vendor = true"
+	if customer {
+		filter = "id = {:id} && company = {:company} && deleted_at = '' && is_customer = true"
+	}
+	rec, err := txApp.FindFirstRecordByFilter(CollectionContacts, filter, dbx.Params{"id": recordID, "company": companyID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lookup contact %q: %w", recordID, err)
+	}
+	return rec, nil
+}
+
 func findContactByRole(txApp core.App, companyID, name string, customer bool) (*core.Record, error) {
 	filter := "company = {:company} && display_name = {:name} && deleted_at = '' && is_vendor = true"
 	if customer {
@@ -1114,16 +1131,31 @@ func (s *Service) quickBooksOpenInvoicesInTx(
 			res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: "amount exceeds supported cent range."})
 			continue
 		}
-		contact := customers[name]
+		cacheKey := name
+		if row.ContactRecordID != "" {
+			cacheKey = "\x00" + row.ContactRecordID
+		}
+		contact := customers[cacheKey]
 		if contact == nil {
 			var err error
-			contact, err = findContactByRole(txApp, tenant.Company.Id, name, true)
+			if row.ContactRecordID != "" {
+				contact, err = findContactByRecordID(txApp, tenant.Company.Id, row.ContactRecordID, true)
+			} else {
+				contact, err = findContactByRole(txApp, tenant.Company.Id, name, true)
+			}
 			if err != nil {
 				return QuickBooksOpenInvoicesResult{}, err
 			}
 			if contact != nil {
-				customers[name] = contact
+				customers[cacheKey] = contact
 			}
+		}
+		if contact == nil && row.ContactRecordID != "" {
+			res.Errors = append(res.Errors, quickbooks.Diagnostic{
+				Row:     rowNum,
+				Message: fmt.Sprintf("'%s' is not an active customer in this company.", name),
+			})
+			continue
 		}
 		if contact == nil {
 			if !file.AutoCreateMissingCustomers {
@@ -1391,15 +1423,21 @@ func (s *Service) quickBooksOpenBillsInTx(
 			res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: "amount exceeds supported cent range."})
 			continue
 		}
-		contact, err := findContactByRole(txApp, tenant.Company.Id, name, false)
+		var contact *core.Record
+		if row.ContactRecordID != "" {
+			contact, err = findContactByRecordID(txApp, tenant.Company.Id, row.ContactRecordID, false)
+		} else {
+			contact, err = findContactByRole(txApp, tenant.Company.Id, name, false)
+		}
 		if err != nil {
 			return QuickBooksOpenBillsResult{}, err
 		}
 		if contact == nil {
-			res.Errors = append(res.Errors, quickbooks.Diagnostic{
-				Row:     rowNum,
-				Message: fmt.Sprintf("Vendor '%s' not found. Import vendors before open bills.", name),
-			})
+			message := fmt.Sprintf("Vendor '%s' not found. Import vendors before open bills.", name)
+			if row.ContactRecordID != "" {
+				message = fmt.Sprintf("'%s' is not an active vendor in this company.", name)
+			}
+			res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: message})
 			continue
 		}
 		billDate, err := resolveOriginalDate(useOriginalDates, row.BillDate, conversionDate)

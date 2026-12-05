@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
@@ -34,6 +36,10 @@ type quickBooksBackupHistorySummary struct {
 	Transactions int `json:"transactions"`
 	Lines        int `json:"lines"`
 	Unreadable   int `json:"unreadable"`
+	// The balances of the A/R and A/P accounts after every transaction,
+	// when the backup has such accounts.
+	ReceivablesCents *int64 `json:"receivables_cents,omitempty"`
+	PayablesCents    *int64 `json:"payables_cents,omitempty"`
 }
 
 // quickBooksBackupHistoryRef binds the job to its staged file.
@@ -49,19 +55,129 @@ type quickBooksBackupHistory struct {
 	Decoder      string                             `json:"decoder"`
 	Transactions []backup.MAUITransaction           `json:"transactions"`
 	Unreadable   []backup.MAUIUnreadableTransaction `json:"unreadable,omitempty"`
+	// Open is the backup's full open item model. It is absent when the
+	// model could not be built.
+	Open *quickBooksBackupOpenItems `json:"open,omitempty"`
+}
+
+// quickBooksBackupOpenItems lists every open document and unapplied credit
+// per side, as the backup snapshot models them.
+type quickBooksBackupOpenItems struct {
+	Receivables quickBooksBackupOpenSide `json:"receivables"`
+	Payables    quickBooksBackupOpenSide `json:"payables"`
+}
+
+type quickBooksBackupOpenSide struct {
+	Documents []backup.MAUIOpenRow `json:"documents,omitempty"`
+	Unapplied []backup.MAUIOpenRow `json:"unapplied,omitempty"`
+	// Control is the balance of every posting to the side's control
+	// accounts, owed to the company for A/R and owed by it for A/P. Parties
+	// splits it by name; Unassigned is what was posted without a name. The
+	// open item model can miss postings, so these are the totals to match.
+	Control    int64                          `json:"control_cents"`
+	Parties    []quickBooksBackupPartyBalance `json:"parties,omitempty"`
+	Unassigned int64                          `json:"unassigned_cents"`
+}
+
+type quickBooksBackupPartyBalance struct {
+	Party uint16 `json:"party"`
+	Name  string `json:"name,omitempty"`
+	Cents int64  `json:"cents"`
+}
+
+// quickBooksBackupControlSides maps each A/R account to side 0 and each A/P
+// account to side 1.
+func quickBooksBackupControlSides(accounts []backup.MAUIAccount) map[uint16]int {
+	sides := make(map[uint16]int)
+	for _, account := range accounts {
+		if account.ID == 0 || account.ID > 0xffff {
+			continue
+		}
+		switch account.NativeType() {
+		case "AR":
+			sides[uint16(account.ID)] = 0
+		case "AP":
+			sides[uint16(account.ID)] = 1
+		}
+	}
+	return sides
+}
+
+// quickBooksBackupControlCents is a posting's effect on its side's balance:
+// A/R debits and A/P credits increase it.
+func quickBooksBackupControlCents(side int, cents int64) int64 {
+	if side == 1 {
+		return -cents
+	}
+	return cents
+}
+
+func stageableQuickBooksBackupOpenItems(balances *backup.MAUIOpenBalances, history *backup.MAUITransactionHistory) *quickBooksBackupOpenItems {
+	if balances == nil || balances.Limited || history == nil {
+		return nil
+	}
+	open := &quickBooksBackupOpenItems{}
+	targets := [2]*quickBooksBackupOpenSide{&open.Receivables, &open.Payables}
+	for i, side := range []*backup.MAUIOpenSide{balances.Receivables, balances.Payables} {
+		if side != nil {
+			targets[i].Documents, targets[i].Unapplied = side.AllDocuments, side.AllUnapplied
+		}
+	}
+	sides := quickBooksBackupControlSides(history.Accounts)
+	parties := [2]map[uint16]int64{{}, {}}
+	for _, txn := range history.Transactions {
+		for _, line := range txn.Lines {
+			side, ok := sides[line.AccountID]
+			if !ok {
+				continue
+			}
+			cents := quickBooksBackupControlCents(side, line.Cents)
+			targets[side].Control += cents
+			if line.ContactID == 0 {
+				targets[side].Unassigned += cents
+			} else {
+				parties[side][line.ContactID] += cents
+			}
+		}
+	}
+	for side, balances := range parties {
+		for _, party := range slices.Sorted(maps.Keys(balances)) {
+			targets[side].Parties = append(targets[side].Parties, quickBooksBackupPartyBalance{
+				Party: party, Name: history.Contacts[uint32(party)].Name, Cents: balances[party],
+			})
+		}
+	}
+	return open
 }
 
 var errQuickBooksBackupHistoryUnavailable = fmt.Errorf("%w: the backup's transaction history is no longer staged; upload the backup again", ErrInvalidCommand)
 
 func summarizeQuickBooksBackupHistory(history *backup.MAUITransactionHistory) quickBooksBackupHistorySummary {
 	summary := quickBooksBackupHistorySummary{Transactions: len(history.Transactions), Unreadable: len(history.Unreadable)}
+	sides := quickBooksBackupControlSides(history.Accounts)
+	var control [2]int64
+	var present [2]bool
+	for _, side := range sides {
+		present[side] = true
+	}
 	for _, txn := range history.Transactions {
 		summary.Lines += len(txn.Lines)
+		for _, line := range txn.Lines {
+			if side, ok := sides[line.AccountID]; ok {
+				control[side] += quickBooksBackupControlCents(side, line.Cents)
+			}
+		}
+	}
+	if present[0] {
+		summary.ReceivablesCents = &control[0]
+	}
+	if present[1] {
+		summary.PayablesCents = &control[1]
 	}
 	return summary
 }
 
-func encodeQuickBooksBackupHistory(history *backup.MAUITransactionHistory, sourceSHA256 string) ([]byte, error) {
+func encodeQuickBooksBackupHistory(history *backup.MAUITransactionHistory, open *quickBooksBackupOpenItems, sourceSHA256 string) ([]byte, error) {
 	var buf bytes.Buffer
 	zw, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 	if err != nil {
@@ -69,7 +185,7 @@ func encodeQuickBooksBackupHistory(history *backup.MAUITransactionHistory, sourc
 	}
 	if err := json.NewEncoder(zw).Encode(quickBooksBackupHistory{
 		Version: quickBooksBackupHistoryVersion, SourceSHA256: sourceSHA256, Decoder: quickBooksBackupDecoder,
-		Transactions: history.Transactions, Unreadable: history.Unreadable,
+		Transactions: history.Transactions, Unreadable: history.Unreadable, Open: open,
 	}); err != nil {
 		return nil, err
 	}

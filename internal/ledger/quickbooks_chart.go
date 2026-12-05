@@ -55,6 +55,9 @@ type QuickBooksChartPreviewRow struct {
 	Action    string  `json:"action"`
 	AccountID int64   `json:"account_id,omitempty"`
 	ParentID  int64   `json:"parent_account_id,omitempty"`
+	// SourceCode is the backup's own number when another account already
+	// holds it: the row reuses an account of the same name or takes Code.
+	SourceCode string `json:"source_code,omitempty"`
 }
 
 // QuickBooksChartSummary reports exact file-wide counts across all input rows,
@@ -392,6 +395,9 @@ func (s *Service) runQuickBooksChartInTx(
 			continue
 		}
 
+		// sourceCode is the backup's number when another account holds it and
+		// the account is restored under a free number instead.
+		sourceCode := ""
 		if restore != nil {
 			selected := restore.selected[rowNum]
 			existing, found := byCode[code]
@@ -404,9 +410,15 @@ func (s *Service) runQuickBooksChartInTx(
 					continue
 				}
 			}
-			if prior, applied := restore.applied[rowNum]; applied {
+			holder, held := byCode[code]
+			prior, applied := restore.applied[rowNum]
+			if applied {
 				existing, found = restore.byID[prior]
-				if !found || (code != "" && existing.code != code) {
+				// An account restored under a new number because another
+				// account held the backup's number keeps that new number.
+				renumbered := found && code != "" && held && holder.recordID != prior &&
+					strings.HasPrefix(strings.ToLower(existing.code), strings.ToLower(code)+"-")
+				if !found || (code != "" && existing.code != code && !renumbered) {
 					if selected {
 						addError(rowNum, "The account previously restored from this backup has moved or been removed.")
 					}
@@ -420,18 +432,51 @@ func (s *Service) runQuickBooksChartInTx(
 				}
 				if !found || !parentMatches || !strings.EqualFold(existing.label, path) ||
 					!strings.EqualFold(existing.name, name) || existing.subtype != subtypeRaw {
+					if applied || code == "" {
+						if selected {
+							addError(rowNum, "An existing account conflicts with this backup account's code, type or hierarchy.")
+						}
+						continue
+					}
+					// Another account holds the backup's number, as when the
+					// starting chart numbers its built-in accounts differently.
+					// Reuse an account with the same name, parent and type;
+					// otherwise restore this one under a free number.
+					if same, ok := restorePaths[pathKey]; ok {
+						switch {
+						case restorePathsAmbiguous[pathKey]:
+							if selected {
+								addError(rowNum, "Several existing accounts already use this backup account's name and parent.")
+							}
+						case same.accountType != accountType:
+							if selected {
+								addError(rowNum, "An existing account with this name and parent is a different type of account.")
+							}
+						default:
+							byPath[pathKey] = same
+							if selected {
+								res.Summary.SkippedExisting++
+								addPreview(QuickBooksChartPreviewRow{Row: rowNum, Code: same.code, Name: name,
+									Action: QuickBooksChartActionSkipExists, AccountID: same.publicID, SourceCode: code})
+							}
+						}
+						continue
+					}
+					if !selected {
+						continue
+					}
+					sourceCode = code
+					code = unusedQuickBooksCode(code, taken)
+					taken[strings.ToLower(code)] = true
+				} else {
+					byPath[pathKey] = existing
 					if selected {
-						addError(rowNum, "An existing account conflicts with this backup account's code, type or hierarchy.")
+						res.Summary.SkippedExisting++
+						addPreview(QuickBooksChartPreviewRow{Row: rowNum, Code: existing.code, Name: name,
+							Action: QuickBooksChartActionSkipExists, AccountID: existing.publicID})
 					}
 					continue
 				}
-				byPath[pathKey] = existing
-				if selected {
-					res.Summary.SkippedExisting++
-					addPreview(QuickBooksChartPreviewRow{Row: rowNum, Code: existing.code, Name: name,
-						Action: QuickBooksChartActionSkipExists, AccountID: existing.publicID})
-				}
-				continue
 			}
 			if !selected {
 				continue
@@ -585,7 +630,7 @@ func (s *Service) runQuickBooksChartInTx(
 		}
 
 		res.Summary.WouldCreate++
-		preview := QuickBooksChartPreviewRow{Row: rowNum, Code: code, Name: name, Parent: parentDisplay, Action: QuickBooksChartActionCreate}
+		preview := QuickBooksChartPreviewRow{Row: rowNum, Code: code, Name: name, Parent: parentDisplay, Action: QuickBooksChartActionCreate, SourceCode: sourceCode}
 		if restore != nil {
 			preview.AccountID = entry.publicID
 			preview.ParentID = parentPublicID

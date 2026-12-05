@@ -602,6 +602,39 @@ func TestQuickBooksBackupInspectionLifecycle(t *testing.T) {
 	}
 	dismiss(queued)
 
+	// The starting chart can hold a backup account's number under another
+	// name. An account with the backup's name and type is reused; otherwise
+	// the account is restored under a free number, and its child under it.
+	// The history import maps both by the restore, not by number.
+	clash := syntheticQuickBooksBackup(
+		syntheticBackupAccount(1, 0, 12, "05001", "Expense 205"),
+		syntheticBackupAccount(2, 0, 12, "05001.1", "Owner Draw"),
+		syntheticBackupAccount(3, 2, 12, "OD1", "Sub"),
+	)
+	queued = submit(clash)
+	runWorker(nil)
+	chartPath = path + "/" + queued.ID + "/chart"
+	clashReq := ledger.QuickBooksBackupChartRequest{
+		Fence: run.FencingToken, SourceHash: fmt.Sprintf("%x", sha256.Sum256(clash)), SelectedIDs: []uint32{1, 2, 3},
+	}
+	var clashPlan ledger.QuickBooksBackupChartPlan
+	callChart(chartPath, "preview", clashReq, http.StatusOK, &clashPlan)
+	if rows := clashPlan.Result.PreviewRows; clashPlan.Approval == "" || len(clashPlan.Result.Errors) != 0 || len(rows) != 3 ||
+		rows[0].Action != ledger.QuickBooksChartActionSkipExists || rows[0].Code != "QBB205" || rows[0].SourceCode != "05001" ||
+		rows[1].Action != ledger.QuickBooksChartActionCreate || rows[1].Code != "05001.1-2" || rows[1].SourceCode != "05001.1" ||
+		rows[2].Code != "OD1" || rows[2].Parent == nil || *rows[2].Parent != "Owner Draw" {
+		t.Fatalf("restore did not resolve the number clashes: %+v", clashPlan)
+	}
+	clashReq.Approval, clashReq.Destination = clashPlan.Approval, clashPlan.Destination
+	callChart(chartPath, "commit", clashReq, http.StatusOK, nil)
+	clashReq.Approval, clashReq.Destination = "", ""
+	clashPlan = ledger.QuickBooksBackupChartPlan{}
+	callChart(chartPath, "preview", clashReq, http.StatusOK, &clashPlan)
+	if clashPlan.Result.Summary.SkippedExisting != 3 || clashPlan.Result.Summary.WouldCreate != 0 || len(clashPlan.Result.Errors) != 0 {
+		t.Fatalf("the restored clash accounts are not recognized again: %+v", clashPlan)
+	}
+	dismiss(queued)
+
 	empty := syntheticQuickBooksBackup()
 	queued = submit(empty)
 	upload = getUpload()

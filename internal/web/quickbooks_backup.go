@@ -152,6 +152,26 @@ func registerQuickBooksBackup(r *router.Router[*core.RequestEvent], policy *acce
 		}
 		return e.JSON(http.StatusOK, plan)
 	}).Bind(apis.BodyLimit(16 << 10))
+	r.POST(path+"/{id}/open/{side}/{mode}", func(e *core.RequestEvent) error {
+		tenant, err := authorize(e)
+		if err != nil {
+			return err
+		}
+		mode, side := e.Request.PathValue("mode"), e.Request.PathValue("side")
+		if (mode != "preview" && mode != "commit") || (side != ledger.QuickBooksBackupOpenReceivables && side != ledger.QuickBooksBackupOpenPayables) {
+			return e.NotFoundError("The requested import action was not found.", nil)
+		}
+		var req ledger.QuickBooksBackupOpenItemsRequest
+		if err := decodeStrictJSON(e, &req); err != nil {
+			return err
+		}
+		plan, err := service.RestoreQuickBooksBackupOpenItems(e.Request.Context(), tenant.Principal, tenant.Company.Id,
+			e.Request.PathValue("runId"), e.Request.PathValue("id"), side, req, mode == "commit")
+		if err != nil {
+			return quickBooksJobError(e, err)
+		}
+		return e.JSON(http.StatusOK, plan)
+	}).Bind(apis.BodyLimit(16 << 10))
 	r.POST(path+"/{id}/configuration/{mode}", func(e *core.RequestEvent) error {
 		tenant, err := authorize(e)
 		if err != nil {

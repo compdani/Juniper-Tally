@@ -40,6 +40,11 @@ type MAUIOpenSide struct {
 	GroupsWithUnresolvedLinks int           `json:"groups_with_unresolved_links"`
 	Documents                 []MAUIOpenRow `json:"documents,omitempty"`
 	Unapplied                 []MAUIOpenRow `json:"unapplied,omitempty"`
+	// Every open document and unapplied credit, in native group ID order.
+	// The report keeps only samples; these lists are staged with the
+	// transaction history so the open items can be imported.
+	AllDocuments []MAUIOpenRow `json:"-"`
+	AllUnapplied []MAUIOpenRow `json:"-"`
 }
 
 type MAUIOpenRow struct {
@@ -240,14 +245,18 @@ func (p *mauiOpenProbe) finish(ctx context.Context, journal *MAUIJournalPreview,
 		if balance > 0 {
 			side.DocumentCount++
 			side.OpenCents += balance
+			row := p.row(id, group, balance)
+			side.AllDocuments = append(side.AllDocuments, row)
 			if len(side.Documents) < mauiOpenDocumentSamples {
-				side.Documents = append(side.Documents, p.row(id, group, balance))
+				side.Documents = append(side.Documents, row)
 			}
 		} else if balance < 0 {
 			side.CreditCount++
 			side.UnappliedCents += balance
+			row := p.row(id, group, balance)
+			side.AllUnapplied = append(side.AllUnapplied, row)
 			if len(side.Unapplied) < mauiOpenCreditSamples {
-				side.Unapplied = append(side.Unapplied, p.row(id, group, balance))
+				side.Unapplied = append(side.Unapplied, row)
 			}
 		}
 	}

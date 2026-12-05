@@ -671,6 +671,23 @@ func (s *Service) applyBackupDirectory(ctx context.Context, tx core.App, tenant 
 		"created": result.Created, "matched": result.Matched,
 	}
 	run.Set("step_results", results)
+	// The Customers and Vendors steps count as done once names of their kind
+	// are restored or matched from the backup.
+	steps := map[string]bool{}
+	for _, match := range matches {
+		if !match.Selected {
+			continue
+		}
+		switch match.Role {
+		case "customer", "job":
+			steps["customers"] = true
+		case "vendor", "payee":
+			steps["vendors"] = true
+		}
+	}
+	for step := range steps {
+		markQuickBooksStepDone(run, step, map[string]any{"source": "qbb", "file_sha256": sourceHash})
+	}
 	run.Set("revision", run.GetInt("revision")+1)
 	return tx.Save(run)
 }

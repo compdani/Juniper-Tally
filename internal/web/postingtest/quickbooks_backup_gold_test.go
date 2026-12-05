@@ -34,6 +34,12 @@ import (
 //	  go test ./internal/web/postingtest -run TestQuickBooksBackupGoldImport -v
 func TestQuickBooksBackupGoldImport(t *testing.T) {
 	qbbPath, journalPath := os.Getenv("QBB_GOLD"), os.Getenv("QBB_GOLD_JOURNAL")
+	// QBB_GOLD_MODE=opening_balance creates the open items instead of
+	// importing the transactions.
+	mode := ledger.QuickBooksModeFullHistory
+	if os.Getenv("QBB_GOLD_MODE") == string(ledger.QuickBooksModeOpeningBalance) {
+		mode = ledger.QuickBooksModeOpeningBalance
+	}
 	if qbbPath == "" {
 		t.Skip("set QBB_GOLD (and QBB_GOLD_JOURNAL to compare) to import a private backup")
 	}
@@ -62,13 +68,13 @@ func TestQuickBooksBackupGoldImport(t *testing.T) {
 		ID string `json:"id"`
 	}
 	e.json(http.MethodPost, "/api/lineledger/companies",
-		`{"name":"Backup Import Co","region":"WA","start_mode":"import","import_mode":"full_history"}`, e.ownerTok, http.StatusCreated, &newCompany)
+		`{"name":"Backup Import Co","region":"WA","start_mode":"import","import_mode":"`+string(mode)+`"}`, e.ownerTok, http.StatusCreated, &newCompany)
 	if e.company, err = e.app.FindRecordById("companies", newCompany.ID); err != nil {
 		t.Fatal(err)
 	}
 	base := e.base(e.company.GetString("slug")) + "/import-from-quickbooks"
 	var run ledger.QuickBooksMigrationRun
-	e.json(http.MethodGet, base+"/run?mode=full_history", "", e.ownerTok, http.StatusOK, &run)
+	e.json(http.MethodGet, base+"/run?mode="+string(mode), "", e.ownerTok, http.StatusOK, &run)
 	sourceHash := fmt.Sprintf("%x", sha256.Sum256(data))
 
 	backupPath := base + "/run/" + run.ID + "/backup"
@@ -188,6 +194,11 @@ func TestQuickBooksBackupGoldImport(t *testing.T) {
 		matched += dirResult.Matched
 	}
 	t.Logf("directory: %d rows (truncated %v), actions %v, created %d, matched %d", len(directory.Rows), directory.Truncated, actions, created, matched)
+
+	if mode == ledger.QuickBooksModeOpeningBalance {
+		goldOpenItems(t, e, backupPath+"/"+inspection.ID, ledger.QuickBooksBackupOpenItemsRequest{Fence: run.FencingToken, SourceHash: sourceHash})
+		return
+	}
 
 	// Preview, approve and import the transactions.
 	historyPath := backupPath + "/" + inspection.ID + "/history"
@@ -428,4 +439,60 @@ func goldMoney(cents int64) string {
 		sign, cents = "-", -cents
 	}
 	return fmt.Sprintf("%s%d.%02d", sign, cents/100, cents%100)
+}
+
+// goldOpenItems creates both sides' open items and checks that A/R and A/P
+// then hold the backup's open totals, less the items left out.
+func goldOpenItems(t *testing.T, e *parityEnv, jobPath string, req ledger.QuickBooksBackupOpenItemsRequest) {
+	t.Helper()
+	balance := map[string]int64{}
+	for _, side := range []string{ledger.QuickBooksBackupOpenReceivables, ledger.QuickBooksBackupOpenPayables} {
+		raw, _ := json.Marshal(req)
+		var plan ledger.QuickBooksBackupOpenItemsPlan
+		e.json(http.MethodPost, jobPath+"/open/"+side+"/preview", string(raw), e.ownerTok, http.StatusOK, &plan)
+		t.Logf("%s preview: ready %+v, imported %d, left out %d, errors %d", side, plan.Ready, plan.Imported, plan.Unresolved, len(plan.Errors))
+		var expected int64
+		for _, item := range plan.Items {
+			cents := item.AmountCents
+			if item.Kind == "credit_memo" || item.Kind == "vendor_credit" {
+				cents = -cents
+			}
+			if item.Status == ledger.QuickBooksBackupOpenUnresolved {
+				t.Logf("left out: %s %s %q %s %d cents (%s)", item.Kind, item.Reference, item.Name, item.Date, item.AmountCents, item.Reason)
+				continue
+			}
+			expected += cents
+		}
+		for i, diag := range plan.Errors {
+			if i == 20 {
+				break
+			}
+			t.Logf("%s error: %s", side, diag.Message)
+		}
+		if plan.Approval == "" {
+			t.Logf("%s: nothing to create", side)
+			balance[side] = expected
+			continue
+		}
+		commit := req
+		commit.Approval, commit.Destination = plan.Approval, plan.Destination
+		raw, _ = json.Marshal(commit)
+		var done ledger.QuickBooksBackupOpenItemsPlan
+		e.json(http.MethodPost, jobPath+"/open/"+side+"/commit", string(raw), e.ownerTok, http.StatusOK, &done)
+		t.Logf("%s commit: created %d", side, done.Created)
+		balance[side] = expected
+	}
+	var ar, ap int64
+	if err := e.app.DB().NewQuery(`SELECT
+			COALESCE(SUM(CASE WHEN a.subtype = 'accounts_receivable' THEN jl.debit_cents - jl.credit_cents END), 0),
+			COALESCE(SUM(CASE WHEN a.subtype = 'accounts_payable' THEN jl.credit_cents - jl.debit_cents END), 0)
+		FROM journal_lines jl JOIN accounts a ON a.id = jl.account WHERE jl.company = {:c}`).
+		Bind(dbx.Params{"c": e.company.Id}).Row(&ar, &ap); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("A/R %s (backup items %s), A/P %s (backup items %s)", goldMoney(ar), goldMoney(balance[ledger.QuickBooksBackupOpenReceivables]),
+		goldMoney(ap), goldMoney(balance[ledger.QuickBooksBackupOpenPayables]))
+	if ar != balance[ledger.QuickBooksBackupOpenReceivables] || ap != balance[ledger.QuickBooksBackupOpenPayables] {
+		t.Error("A/R or A/P differs from the backup's open items")
+	}
 }

@@ -505,7 +505,7 @@ func stageableQuickBooksBackupHistory(report *quickBooksBackupStage, history *ba
 	if len(history.Transactions)+len(history.Unreadable) == 0 {
 		return nil, nil
 	}
-	data, err := encodeQuickBooksBackupHistory(history, report.SourceSHA256)
+	data, err := encodeQuickBooksBackupHistory(history, stageableQuickBooksBackupOpenItems(report.OpenBalances, history), report.SourceSHA256)
 	if err != nil {
 		return nil, err
 	}

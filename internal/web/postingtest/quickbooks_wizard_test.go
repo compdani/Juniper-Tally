@@ -122,7 +122,15 @@ func TestQuickBooksWizardAndIsolatedUploadsRoutes(t *testing.T) {
 	}
 
 	// Update setup and jump/skip.
-	doJSON(http.MethodPatch, baseA+"/run/setup", `{"history_start_date":"2024-01-01","auto_create_accounts":true}`, tokenA, http.StatusOK)
+	res = doJSON(http.MethodPatch, baseA+"/run/setup", `{"history_start_date":"2024-01-01","auto_create_accounts":true}`, tokenA, http.StatusOK)
+	var saved ledger.QuickBooksMigrationRun
+	if err := json.Unmarshal(res.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	// Saving Setup marks it done on the Review step.
+	if setup, _ := saved.StepResults["setup"].(map[string]any); setup == nil || setup["committed_at"] == nil {
+		t.Fatalf("setup not marked done: %+v", saved.StepResults)
+	}
 	doJSON(http.MethodPost, baseA+"/run/skip", `{"step":"customers"}`, tokenA, http.StatusOK)
 	doJSON(http.MethodPost, baseA+"/run/step", `{"step":6}`, tokenA, http.StatusOK)
 

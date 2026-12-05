@@ -17,6 +17,7 @@ import type { BackupDirectoryReceipt } from '@/quickbooks/backupDirectoryApi'
 import BackupInventoryPreview from '@/quickbooks/BackupInventoryPreview.vue'
 import BackupJournalPreview from '@/quickbooks/BackupJournalPreview.vue'
 import BackupOpenBalances from '@/quickbooks/BackupOpenBalances.vue'
+import BackupOpenItemsImport from '@/quickbooks/BackupOpenItemsImport.vue'
 import BackupTrialBalance from '@/quickbooks/BackupTrialBalance.vue'
 import {
   QuickBooksApiError,
@@ -53,6 +54,7 @@ import {
   type NormalizedPreview,
 } from '@/quickbooks/wizard'
 import { quickBooksNativeTypeLabel } from '@/quickbooks/nativeType'
+import { formatCents } from '@/accounting/api'
 
 const props = defineProps<{ api?: QuickBooksApi }>()
 
@@ -119,16 +121,16 @@ const backupPeopleStep = computed(() => {
   const step = active.value
   return step === 'customers' || step === 'vendors' ? step : undefined
 })
-const backupBalanceSide = computed(() => {
-  if (active.value === 'customers' || active.value === 'open_invoices') return 'receivables'
-  if (active.value === 'vendors' || active.value === 'open_bills') return 'payables'
+const backupBalanceSide = computed<'receivables' | 'payables' | undefined>(() => {
+  if (active.value === 'open_invoices') return 'receivables'
+  if (active.value === 'open_bills') return 'payables'
   return undefined
 })
 const backupPeopleAvailable = computed(() => {
   const totals = backupJob.value?.result?.directory?.totals
   if (!totals) return false
   if (backupPeopleStep.value === 'customers') return (totals.customer ?? 0) + (totals.job ?? 0) > 0
-  return backupPeopleStep.value === 'vendors' && (totals.vendor ?? 0) > 0
+  return backupPeopleStep.value === 'vendors' && (totals.vendor ?? 0) + (totals.payee ?? 0) > 0
 })
 const backupClassByStep: Record<string, string> = {
   chart_of_accounts: 'accounts',
@@ -145,6 +147,8 @@ const backupClassByStep: Record<string, string> = {
 }
 const backupStepCoverage = computed(() => backupCoverage.value.find((row) => row.class === backupClassByStep[active.value]))
 const directoryRestoreCoverage = new Set(['customers_jobs', 'vendors', 'classes', 'payees'])
+// Setup for a backup: the CSV-only full history options fold away.
+const setupFromBackup = computed(() => backupSource.value === 'backup' || !!backupJob.value)
 const backupDecoded = computed(() => backupJob.value?.status === 'completed' && backupJob.value.result?.diagnostic === 'legacy_header_validated')
 const backupChartRestoreActive = computed(() => active.value === 'chart_of_accounts' && run.value?.status === 'in_progress' && !!backupJob.value?.result?.chart_restorable)
 const backupInventoryPreviewActive = computed(() => active.value === 'inventory_opening_balance' && !!backupJob.value?.result?.inventory)
@@ -152,8 +156,27 @@ const backupInventoryPreviewActive = computed(() => active.value === 'inventory_
 // export stays available as the alternative.
 const backupHistoryActive = computed(() => active.value === 'general_ledger' && run.value?.status === 'in_progress' &&
   backupDecoded.value && !!backupJob.value?.result?.history)
+// The Customers and Vendors steps restore the backup's names; the open item
+// steps create the backup's open items (opening balances) or point at the
+// General ledger import (full history).
+const backupPeopleRestoreActive = computed(() => !!backupPeopleStep.value && backupPeopleAvailable.value && backupDecoded.value &&
+  run.value?.status === 'in_progress' && !!backupJob.value?.result?.directory)
+const backupPeopleRoles = computed(() => (backupPeopleStep.value === 'customers' ? ['customer', 'job'] as const : ['vendor', 'payee'] as const))
+const backupOpenItemsActive = computed(() => !!backupBalanceSide.value && backupDecoded.value && run.value?.status === 'in_progress' &&
+  run.value.mode === 'opening_balance' && !!backupJob.value?.result?.history && !!backupJob.value?.result?.open_balances)
+const backupOpenFromHistory = computed(() => !!backupBalanceSide.value && backupDecoded.value && run.value?.mode === 'full_history')
+const backupOpenComparison = computed(() => {
+  const side = backupBalanceSide.value
+  const history = backupJob.value?.result?.history
+  const backup = side === 'receivables' ? history?.receivables_cents : side === 'payables' ? history?.payables_cents : undefined
+  const gl = run.value?.step_results?.general_ledger as { committed_at?: string; summary?: { ar_balance_cents?: number; ap_balance_cents?: number } } | undefined
+  if (!side || backup === undefined || !gl?.committed_at || !gl.summary) return undefined
+  const imported = (side === 'receivables' ? gl.summary.ar_balance_cents : gl.summary.ap_balance_cents) ?? 0
+  return { imported, backup, difference: imported - backup }
+})
 const backupCsvSecondary = computed(() => backupDecoded.value &&
-  (backupChartRestoreActive.value || backupInventoryPreviewActive.value || backupHistoryActive.value))
+  (backupChartRestoreActive.value || backupInventoryPreviewActive.value || backupHistoryActive.value ||
+    backupPeopleRestoreActive.value || backupOpenItemsActive.value || backupOpenFromHistory.value))
 const backupExportOnlyStep = computed(() => backupDecoded.value && (active.value === 'items' || active.value === 'fixed_assets'))
 const showBackupIdentityWarning = computed(() => {
   const result = backupJob.value?.result
@@ -341,9 +364,19 @@ const candidates = computed(() =>
     .sort((a, b) => a.code.localeCompare(b.code) || a.name.localeCompare(b.name)),
 )
 
-const reviewRows = computed(() =>
-  steps.value.map((step) => ({ step, state: stepState(run.value, step) })),
-)
+// With a backup in full history, open invoices and bills arrive with the
+// General ledger import, so their rows follow that step.
+const reviewRows = computed(() => {
+  const ledgerState = stepState(run.value, 'general_ledger')
+  const fromLedger = run.value?.mode === 'full_history' && setupFromBackup.value
+  return steps.value.map((step) => {
+    if (fromLedger && (step === 'open_invoices' || step === 'open_bills')) {
+      return { step, state: ledgerState, label: t(ledgerState === 'committed' ? 'quickbooksReviewInLedger' : 'quickbooksReviewWithLedger') }
+    }
+    const state = stepState(run.value, step)
+    return { step, state, label: statusLabel(state) }
+  })
+})
 
 const historyLockDate = computed(
   () => run.value?.history_start_date || setup.historyStartDate || '',
@@ -990,7 +1023,7 @@ onBeforeUnmount(() => {
           class="mt-3" :journal="backupJob.result.journal" />
         <BackupInventoryPreview v-else-if="active === 'inventory_opening_balance' && backupJob?.result?.inventory"
           class="mt-3" :inventory="backupJob.result.inventory" />
-        <BackupOpenBalances v-else-if="backupBalanceSide && backupJob?.result?.open_balances"
+        <BackupOpenBalances v-else-if="backupBalanceSide && !backupOpenItemsActive && !backupOpenFromHistory && backupJob?.result?.open_balances"
           class="mt-3" :balances="backupJob.result.open_balances" :side="backupBalanceSide" />
         <BackupTrialBalance v-else-if="active === 'trial_balance' && backupJob?.result?.trial_balance"
           class="mt-3" :trial="backupJob.result.trial_balance" />
@@ -999,8 +1032,51 @@ onBeforeUnmount(() => {
           {{ t('quickbooksBackupStepUnavailable', { status: coverageStatusText(backupStepCoverage) }) }}
         </p>
 
-        <BackupDirectoryPreview v-if="backupPeopleAvailable && backupPeopleStep && backupJob?.result?.directory"
+        <template v-if="backupPeopleRestoreActive && run && backupJob?.result?.directory && backupPeopleStep">
+          <p class="mt-2 text-sm text-muted-foreground">{{ t(`quickbooksBackupPeopleRestoreHint_${backupPeopleStep}`) }}</p>
+          <BackupDirectoryRestore
+            :key="`${backupPeopleStep}:${backupJob.id}:${run.fencing_token}:${backupJob.result.source_sha256}`"
+            :slug="slug"
+            :run-id="run.id"
+            :job-id="backupJob.id"
+            :fence="run.fencing_token"
+            :source-hash="backupJob.result.source_sha256"
+            :roles="backupPeopleRoles"
+            @committed="directoryRestored"
+          />
+        </template>
+        <BackupDirectoryPreview v-else-if="backupPeopleAvailable && backupPeopleStep && backupJob?.result?.directory"
           :directory="backupJob.result.directory" :step="backupPeopleStep" />
+        <BackupOpenItemsImport v-if="backupOpenItemsActive && run && backupJob?.result && backupBalanceSide"
+          :key="`${backupBalanceSide}:${backupJob.id}:${run.fencing_token}`"
+          :api="api"
+          :slug="slug"
+          :run-id="run.id"
+          :job-id="backupJob.id"
+          :fence="run.fencing_token"
+          :source-hash="backupJob.result.source_sha256"
+          :side="backupBalanceSide"
+        />
+        <section v-else-if="backupOpenFromHistory && backupBalanceSide" class="my-4 space-y-2 rounded-md border border-border p-4 text-sm"
+          data-testid="qbb-open-history">
+          <h3 class="font-medium">{{ t(`quickbooksBackupOpenHistoryTitle_${backupBalanceSide}`) }}</h3>
+          <p>{{ t('quickbooksBackupOpenHistoryNote') }}</p>
+          <dl v-if="backupOpenComparison" class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <dt class="text-xs text-muted-foreground">{{ t(`quickbooksBackupOpenHistoryImported_${backupBalanceSide}`) }}</dt>
+              <dd class="font-medium tabular-nums">{{ formatCents(backupOpenComparison.imported) }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs text-muted-foreground">{{ t('quickbooksBackupOpenHistoryBackup') }}</dt>
+              <dd class="font-medium tabular-nums">{{ formatCents(backupOpenComparison.backup) }}</dd>
+            </div>
+          </dl>
+          <p v-if="backupOpenComparison" role="status">
+            {{ backupOpenComparison.difference === 0 ? t('quickbooksBackupOpenHistoryMatch')
+              : t('quickbooksBackupOpenHistoryDiffer', { amount: formatCents(Math.abs(backupOpenComparison.difference)) }) }}
+          </p>
+          <p v-else class="text-muted-foreground">{{ t('quickbooksBackupOpenHistoryPending') }}</p>
+        </section>
         <p v-else-if="backupPeopleStep && backupJob?.result?.diagnostic === 'legacy_header_validated'"
           class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksBackupNamesUnavailable') }}</p>
 
@@ -1172,7 +1248,7 @@ onBeforeUnmount(() => {
 
             <fieldset v-else class="space-y-3">
               <legend class="text-sm font-medium">{{ t('quickbooksHistoryOptions') }}</legend>
-              <p v-if="backupSource === 'backup'" class="text-sm text-muted-foreground">{{ t('quickbooksHistoryBackupNote') }}</p>
+              <p v-if="setupFromBackup" class="text-sm text-muted-foreground">{{ t('quickbooksHistoryBackupNote') }}</p>
               <div>
                 <label class="text-sm font-medium" for="history-start-date">{{ t('quickbooksHistoryStartDate') }}</label>
                 <input
@@ -1180,31 +1256,38 @@ onBeforeUnmount(() => {
                   v-model="setup.historyStartDate"
                   class="ui-field mt-1 px-3 py-2"
                   type="date"
+                  :aria-describedby="setupFromBackup ? 'history-start-date-hint' : undefined"
                 />
+                <p v-if="setupFromBackup" id="history-start-date-hint" class="mt-1 text-xs text-muted-foreground">
+                  {{ t('quickbooksHistoryStartDateBackupHint') }}
+                </p>
               </div>
-              <div>
-                <label class="text-sm font-medium" for="source-format">{{ t('quickbooksSourceFormat') }}</label>
-                <select
-                  id="source-format"
-                  v-model="setup.sourceFormat"
-                  class="ui-field mt-1 px-3 py-2"
-                >
-                  <option value="csv">{{ t('quickbooksSourceCsv') }}</option>
-                  <option value="iif">{{ t('quickbooksSourceIif') }}</option>
-                </select>
-              </div>
-              <label class="flex items-center gap-2 text-sm">
-                <input v-model="setup.autoCreateAccounts" type="checkbox" />
-                {{ t('quickbooksAutoCreateAccounts') }}
-              </label>
-              <label class="flex items-center gap-2 text-sm">
-                <input v-model="setup.linkContactNames" type="checkbox" />
-                {{ t('quickbooksLinkContactNames') }}
-              </label>
-              <label class="flex items-center gap-2 text-sm">
-                <input v-model="setup.reconstructDocuments" type="checkbox" />
-                {{ t('quickbooksReconstructDocuments') }}
-              </label>
+              <component :is="setupFromBackup ? 'details' : 'div'" class="space-y-3" data-testid="history-export-options">
+                <summary v-if="setupFromBackup" class="cursor-pointer text-sm font-medium">{{ t('quickbooksHistoryExportOptions') }}</summary>
+                <div :class="setupFromBackup ? 'mt-3' : ''">
+                  <label class="text-sm font-medium" for="source-format">{{ t('quickbooksSourceFormat') }}</label>
+                  <select
+                    id="source-format"
+                    v-model="setup.sourceFormat"
+                    class="ui-field mt-1 px-3 py-2"
+                  >
+                    <option value="csv">{{ t('quickbooksSourceCsv') }}</option>
+                    <option value="iif">{{ t('quickbooksSourceIif') }}</option>
+                  </select>
+                </div>
+                <label class="flex items-center gap-2 text-sm">
+                  <input v-model="setup.autoCreateAccounts" type="checkbox" />
+                  {{ t('quickbooksAutoCreateAccounts') }}
+                </label>
+                <label class="flex items-center gap-2 text-sm">
+                  <input v-model="setup.linkContactNames" type="checkbox" />
+                  {{ t('quickbooksLinkContactNames') }}
+                </label>
+                <label class="flex items-center gap-2 text-sm">
+                  <input v-model="setup.reconstructDocuments" type="checkbox" />
+                  {{ t('quickbooksReconstructDocuments') }}
+                </label>
+              </component>
             </fieldset>
 
             <button
@@ -1272,7 +1355,7 @@ onBeforeUnmount(() => {
                   'text-muted-foreground': item.state !== 'committed',
                 }"
               >
-                {{ statusLabel(item.state) }}
+                {{ item.label }}
               </span>
             </li>
           </ul>
@@ -1320,11 +1403,11 @@ onBeforeUnmount(() => {
                 :disabled="busy"
                 @click="rollbackConfirm = true"
               >
-                {{ t('quickbooksRollback') }}
+                {{ t(setupFromBackup ? 'quickbooksRollbackBackup' : 'quickbooksRollback') }}
               </button>
             </div>
             <div v-if="rollbackConfirm" class="rounded-md border border-destructive bg-danger-bg p-4">
-              <p class="text-sm font-medium">{{ t('quickbooksRollbackConfirm') }}</p>
+              <p class="text-sm font-medium">{{ t(setupFromBackup ? 'quickbooksRollbackBackupConfirm' : 'quickbooksRollbackConfirm') }}</p>
               <div class="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
