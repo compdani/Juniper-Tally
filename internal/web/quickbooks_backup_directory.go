@@ -43,5 +43,5 @@ func registerQuickBooksBackupDirectory(r *router.Router[*core.RequestEvent], pat
 			return quickBooksJobError(e, err)
 		}
 		return e.JSON(http.StatusOK, result)
-	}).Bind(apis.BodyLimit(32 << 10))
+	}).Bind(apis.BodyLimit(128 << 10)) // Room for a full selection of the largest keys.
 }

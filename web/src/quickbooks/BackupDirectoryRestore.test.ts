@@ -203,6 +203,19 @@ describe('Backup directory restore', () => {
     expect(wrapper.text()).toContain('0 selected · limit 3')
   })
 
+  it('selects every eligible name across pages up to the limit and clears them all', async () => {
+    const many: BackupDirectoryRow[] = Array.from({ length: 230 }, (_, i) => ({ role: 'vendor', id: 1000 + i, name: `Vendor ${i}`, action: 'eligible' }))
+    const { wrapper, button, load } = setup({ review: async () => ({ ...review, selection_limit: 150, rows: many }) })
+    await load()
+    expect(wrapper.text()).not.toContain('Clear all selections')
+    await button('Select all eligible names').trigger('click')
+    expect(wrapper.text()).toContain('150 selected · limit 150')
+    expect(wrapper.text()).not.toContain('Select all eligible names')
+    await button('Clear all selections').trigger('click')
+    expect(wrapper.text()).toContain('0 selected · limit 150')
+    expect(wrapper.text()).toContain('Select all eligible names')
+  })
+
   it('hides the Select column when no name can be restored', async () => {
     const { wrapper, load } = setup({ review: async () => ({ ...review, rows: [vendor] }) })
     await load()

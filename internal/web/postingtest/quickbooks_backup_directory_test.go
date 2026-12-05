@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -99,6 +100,32 @@ func TestQuickBooksBackupDirectoryRestore(t *testing.T) {
 			t.Fatalf("preview = %+v, want %s", plan, reason)
 		}
 	}
+	// A selection may cover the decoder's whole list, even with the largest
+	// keys, but no more. These keys are not in the backup, so a selection
+	// within the limit reaches the unknown-ID check.
+	if review.SelectionLimit != 2000 {
+		t.Fatalf("selection limit = %d", review.SelectionLimit)
+	}
+	oversized := selection
+	oversized.Selected = make([]ledger.QuickBooksBackupDirectoryKey, review.SelectionLimit+1)
+	for i := range oversized.Selected {
+		oversized.Selected[i] = ledger.QuickBooksBackupDirectoryKey{Role: "customer", ID: 4294967295 - uint32(i)}
+	}
+	for _, tc := range []struct {
+		keys int
+		want string
+	}{{review.SelectionLimit + 1, "select between 1 and 2000"}, {review.SelectionLimit, "duplicate or unknown directory IDs"}} {
+		req := oversized
+		req.Selected = oversized.Selected[:tc.keys]
+		body, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := e.do(http.MethodPost, path+"/preview", string(body), e.ownerTok, http.StatusBadRequest).Body.String(); !strings.Contains(got, tc.want) {
+			t.Fatalf("%d keys: %s", tc.keys, got)
+		}
+	}
+
 	selection.Selected = []ledger.QuickBooksBackupDirectoryKey{{Role: "class", ID: 18}}
 	expectReason(call("preview", selection, http.StatusOK), "class_hierarchy_unsupported")
 	selection.Selected = []ledger.QuickBooksBackupDirectoryKey{job}

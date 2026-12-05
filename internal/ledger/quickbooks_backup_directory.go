@@ -23,7 +23,9 @@ const (
 	auditActionBackupDirectoryLinked = "quickbooks_migration.backup_directory_linked"
 	backupDirectoryPreviewCommand    = "quickbooks.backup_directory_preview"
 	backupDirectoryCommitCommand     = "quickbooks.backup_directory_commit"
-	backupDirectorySelectionLimit    = 400
+	// The decoder shows up to 2,000 names and 2,000 classes, so one
+	// selection can cover a whole list.
+	backupDirectorySelectionLimit = 2000
 )
 
 type QuickBooksBackupDirectoryKey struct {

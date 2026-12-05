@@ -89,6 +89,31 @@ function changePageSelection() {
   clearPlan()
 }
 
+// Every eligible name in the current filter, in list order, up to the limit.
+const eligibleListed = computed(() => (plan.value ? [] : visibleSource.value.filter((row) => row.action === 'eligible')))
+
+function selectAllEligible() {
+  const current = review.value
+  if (!current || pendingCommit.value) return
+  const next = [...selected.value]
+  const chosen = new Set(next.map(key))
+  for (const row of eligibleListed.value) {
+    if (next.length >= current.selection_limit) break
+    if (!chosen.has(key(row))) {
+      next.push({ role: row.role, id: row.id })
+      chosen.add(key(row))
+    }
+  }
+  selected.value = next
+  clearPlan()
+}
+
+function clearAllSelections() {
+  if (pendingCommit.value) return
+  selected.value = []
+  clearPlan()
+}
+
 function label(kind: 'Diagnostic' | 'Action' | 'Reason', code: string): string {
   const message = `quickbooksBackupDirectory${kind}_${code}`
   return te(message, 'en') ? t(message) : t('quickbooksBackupDirectoryUnknownStatus', { code })
@@ -308,9 +333,16 @@ async function commit() {
 
       <template v-if="!plan && sourceRows.some((row) => row.action === 'eligible')">
         <p role="status">{{ t('quickbooksBackupDirectorySelection', { count: selected.length, limit: review.selection_limit }) }}</p>
-        <div v-if="eligibleOnPage.length">
-          <button type="button" class="ui-button ui-button-outline" :disabled="!!operation" @click="changePageSelection">
+        <div v-if="eligibleOnPage.length || selected.length" class="flex flex-wrap gap-2">
+          <button v-if="eligibleOnPage.length" type="button" class="ui-button ui-button-outline" :disabled="!!operation" @click="changePageSelection">
             {{ t(pageSelected ? 'quickbooksBackupDirectoryDeselectPage' : 'quickbooksBackupDirectorySelectPage') }}
+          </button>
+          <button v-if="pages > 1 && eligibleListed.some((row) => !selectedKeys.has(key(row))) && selected.length < review.selection_limit"
+            type="button" class="ui-button ui-button-outline" :disabled="!!operation" @click="selectAllEligible">
+            {{ t('quickbooksBackupDirectorySelectAll') }}
+          </button>
+          <button v-if="selected.length" type="button" class="ui-button ui-button-outline" :disabled="!!operation" @click="clearAllSelections">
+            {{ t('quickbooksBackupDirectoryDeselectAll') }}
           </button>
         </div>
         <label class="flex items-start gap-2">
