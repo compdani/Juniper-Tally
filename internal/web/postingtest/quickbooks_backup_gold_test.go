@@ -12,12 +12,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
+	"runtime"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"github.com/compdani/lineledger/internal/admin"
+	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/jobs"
 	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/web"
@@ -58,6 +64,9 @@ func TestQuickBooksBackupGoldImport(t *testing.T) {
 
 	e := newParityEnv(t)
 	web.RegisterQuickBooksJobs(e.router, e.policy, e.service)
+	if os.Getenv("QBB_GOLD_WIPE") != "" {
+		admin.RegisterRoutes(e.router, admin.New(e.app, e.policy, admin.Settings{}))
+	}
 	if e.mux, err = e.router.BuildMux(); err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +85,10 @@ func TestQuickBooksBackupGoldImport(t *testing.T) {
 	var run ledger.QuickBooksMigrationRun
 	e.json(http.MethodGet, base+"/run?mode="+string(mode), "", e.ownerTok, http.StatusOK, &run)
 	sourceHash := fmt.Sprintf("%x", sha256.Sum256(data))
+	// QBB_GOLD_CHART_ONLY=1 uses only the backup's accounts.
+	if os.Getenv("QBB_GOLD_CHART_ONLY") == "1" {
+		e.json(http.MethodPatch, base+"/run/setup", `{"backup_chart_only":true}`, e.ownerTok, http.StatusOK, &run)
+	}
 
 	backupPath := base + "/run/" + run.ID + "/backup"
 	var body bytes.Buffer
@@ -167,6 +180,9 @@ func TestQuickBooksBackupGoldImport(t *testing.T) {
 	var chartSummary json.RawMessage
 	callJSON(chartPath+"/commit", chartReq, &chartSummary)
 	t.Logf("chart: %d rows, %d selected, excluded %v, summary %s", len(chart.Rows), len(chartReq.SelectedIDs), excluded, chartSummary)
+	for _, starter := range chartPlan.Result.Starter {
+		t.Logf("starting account %s %q: %s %s %s %q", starter.Code, starter.Name, starter.Action, starter.Reason, starter.NewCode, starter.NewName)
+	}
 
 	// The whole directory, in batches the restore accepts.
 	directoryPath := backupPath + "/" + inspection.ID + "/directory"
@@ -227,6 +243,10 @@ func TestQuickBooksBackupGoldImport(t *testing.T) {
 	decodeInto(t, done.Result, &result)
 	t.Logf("import: status %s, committed %d, documents %d, skipped duplicate %d, skipped zero %d, errors %d",
 		done.Status, result.Summary.Committed, result.Summary.DocumentsCreated, result.Summary.SkippedDuplicate, result.Summary.SkippedZero, len(result.Errors))
+	if os.Getenv("QBB_GOLD_WIPE") != "" {
+		goldMeasureWipe(t, e, os.Getenv("QBB_GOLD_WIPE") == "purge")
+		return
+	}
 	for i, msg := range result.Errors {
 		if i == 20 {
 			break
@@ -247,6 +267,39 @@ func TestQuickBooksBackupGoldImport(t *testing.T) {
 	}
 
 	if journalPath == "" {
+		// Without a report, list each account's balance so it can be read
+		// against the QuickBooks trial balance by hand.
+		var rows []struct {
+			Code  string `db:"code"`
+			Name  string `db:"name"`
+			Type  string `db:"type"`
+			Cents int64  `db:"cents"`
+			Cache int64  `db:"cache"`
+			Side  string `db:"side"`
+		}
+		if err := e.app.DB().NewQuery(`SELECT a.code AS code, a.name AS name, a.type AS type, a.balance_cents AS cache, a.normal_balance AS side, SUM(jl.debit_cents - jl.credit_cents) AS cents
+			FROM journal_lines jl JOIN accounts a ON a.id = jl.account WHERE jl.company = {:c} GROUP BY jl.account ORDER BY a.code`).
+			Bind(dbx.Params{"c": e.company.Id}).All(&rows); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			t.Logf("balance %s %q (%s, %s normal): %s, shown %s", r.Code, r.Name, r.Type, r.Side, goldMoney(r.Cents), goldMoney(r.Cache))
+		}
+		var years []struct {
+			Year   string `db:"year"`
+			Income int64  `db:"income"`
+			Cash   int64  `db:"cash"`
+		}
+		if err := e.app.DB().NewQuery(`SELECT substr(jl.entry_date, 1, 4) AS year,
+			SUM(CASE WHEN a.type IN ('income','expense') THEN jl.credit_cents - jl.debit_cents ELSE 0 END) AS income,
+			SUM(CASE WHEN a.subtype = 'bank' THEN jl.debit_cents - jl.credit_cents ELSE 0 END) AS cash
+			FROM journal_lines jl JOIN accounts a ON a.id = jl.account WHERE jl.company = {:c} GROUP BY year ORDER BY year`).
+			Bind(dbx.Params{"c": e.company.Id}).All(&years); err != nil {
+			t.Fatal(err)
+		}
+		for _, y := range years {
+			t.Logf("year %s: net income %s, bank change %s", y.Year, goldMoney(y.Income), goldMoney(y.Cash))
+		}
 		t.Log("no Journal report: the import was not compared")
 		return
 	}
@@ -495,4 +548,72 @@ func goldOpenItems(t *testing.T, e *parityEnv, jobPath string, req ledger.QuickB
 	if ar != balance[ledger.QuickBooksBackupOpenReceivables] || ap != balance[ledger.QuickBooksBackupOpenPayables] {
 		t.Error("A/R or A/P differs from the backup's open items")
 	}
+}
+
+// goldMeasureWipe (QBB_GOLD_WIPE=1) wipes, then permanently deletes, the
+// imported company while sampling memory, to tell a leak from peak use: after
+// each operation and a GC the heap should fall back to its baseline.
+// QBB_GOLD_WIPE=purge deletes the imported company permanently without a wipe.
+func goldMeasureWipe(t *testing.T, e *parityEnv, purgeOnly bool) {
+	t.Helper()
+	owner, err := e.app.FindAuthRecordByToken(e.ownerTok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.Set("site_admin", true)
+	if err := e.app.Save(owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.RecordStaffPasswordConfirmed(e.app, owner, e.ownerTok); err != nil {
+		t.Fatal(err)
+	}
+	heap := func() (inuse, sys uint64) {
+		runtime.GC()
+		debug.FreeOSMemory()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return m.HeapInuse, m.Sys
+	}
+	rss := func() string {
+		out, _ := exec.Command("ps", "-o", "rss=", "-p", strconv.Itoa(os.Getpid())).Output()
+		return strings.TrimSpace(string(out)) + " KB"
+	}
+	measure := func(label, path, body string) {
+		before, sysBefore := heap()
+		t.Logf("%s: before heap %d MB, sys %d MB, rss %s", label, before>>20, sysBefore>>20, rss())
+		stop := make(chan struct{})
+		peak := make(chan uint64)
+		go func() {
+			var top uint64
+			ticker := time.NewTicker(20 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				var m runtime.MemStats
+				runtime.ReadMemStats(&m)
+				top = max(top, m.HeapInuse)
+				select {
+				case <-stop:
+					peak <- top
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+		start := time.Now()
+		e.json(http.MethodPost, path, body, e.ownerTok, http.StatusOK, nil)
+		close(stop)
+		top := <-peak
+		after, sysAfter := heap()
+		t.Logf("%s: %s, peak heap %d MB, after GC heap %d MB, sys %d MB, rss %s", label, time.Since(start).Round(time.Millisecond),
+			top>>20, after>>20, sysAfter>>20, rss())
+	}
+	var rows int
+	_ = e.app.DB().NewQuery("SELECT COUNT(*) FROM journal_lines WHERE company = {:c}").Bind(dbx.Params{"c": e.company.Id}).Row(&rows)
+	t.Logf("journal lines before the wipe: %d", rows)
+	name := e.company.GetString("name")
+	for i := 0; i < 4 && !purgeOnly; i++ {
+		measure(fmt.Sprintf("wipe %d", i+1), "/api/lineledger/admin/companies/"+e.company.Id+"/wipe", fmt.Sprintf(`{"name":%q,"confirm":"WIPE"}`, name))
+	}
+	e.json(http.MethodPost, "/api/lineledger/admin/companies/"+e.company.Id+"/delete", "", e.ownerTok, http.StatusOK, nil)
+	measure("purge", "/api/lineledger/admin/companies/"+e.company.Id+"/purge", fmt.Sprintf(`{"name":%q}`, name))
 }

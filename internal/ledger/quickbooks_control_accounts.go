@@ -113,7 +113,7 @@ func ControlAccountRoles() []ControlAccountRole {
 			Subtype:       string(quickbooks.SubtypeEquity),
 			MatchStrategy: "name",
 			RequiredName:  openingBalanceEquityName,
-			AcceptedNames: []string{openingBalanceEquityName, openingBalanceNetAssetsName},
+			AcceptedNames: []string{openingBalanceEquityName, openingBalanceNetAssetsName, openingBalEquityName},
 		},
 	}
 }

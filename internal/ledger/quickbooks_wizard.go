@@ -122,6 +122,7 @@ type QuickBooksMigrationRun struct {
 	LinkContactNames            bool                      `json:"link_contact_names"`
 	ReconstructDocuments        bool                      `json:"reconstruct_documents"`
 	SourceFormat                string                    `json:"source_format,omitempty"`
+	BackupChartOnly             bool                      `json:"backup_chart_only"`
 	StepResults                 map[string]any            `json:"step_results"`
 	Fresh                       bool                      `json:"is_fresh"`
 	StartedAt                   string                    `json:"started_at,omitempty"`
@@ -139,6 +140,9 @@ type QuickBooksMigrationSetupInput struct {
 	LinkContactNames            *bool                    `json:"link_contact_names,omitempty"`
 	ReconstructDocuments        *bool                    `json:"reconstruct_documents,omitempty"`
 	SourceFormat                *string                  `json:"source_format,omitempty"`
+	// BackupChartOnly restores only the backup's accounts: built-in accounts
+	// adopt the backup's matching ones and unused starting accounts go.
+	BackupChartOnly *bool `json:"backup_chart_only,omitempty"`
 }
 
 // QuickBooksStepBinding binds one wizard step commit to the run's mode, step
@@ -332,7 +336,11 @@ func (s *Service) UpdateQuickBooksMigrationSetup(
 			run.Set("source_format", sf)
 		}
 
-		markQuickBooksStepDone(run, "setup", nil)
+		var setupExtra map[string]any
+		if input.BackupChartOnly != nil {
+			setupExtra = map[string]any{"backup_chart_only": *input.BackupChartOnly}
+		}
+		markQuickBooksStepDone(run, "setup", setupExtra)
 		run.Set("revision", run.GetInt("revision")+1)
 		if err := txApp.Save(run); err != nil {
 			return fmt.Errorf("update migration setup: %w", err)
@@ -934,6 +942,7 @@ func projectMigrationRun(run *core.Record) QuickBooksMigrationRun {
 		LinkContactNames:            run.GetBool("link_contact_names"),
 		ReconstructDocuments:        run.GetBool("reconstruct_documents"),
 		SourceFormat:                run.GetString("source_format"),
+		BackupChartOnly:             quickBooksBackupChartOnly(run),
 		StepResults:                 decodeStepResults(run),
 		Fresh:                       isMigrationRunFresh(run),
 		StartedAt:                   run.GetString("started_at"),

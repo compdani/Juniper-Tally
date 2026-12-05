@@ -149,6 +149,8 @@ const backupStepCoverage = computed(() => backupCoverage.value.find((row) => row
 const directoryRestoreCoverage = new Set(['customers_jobs', 'vendors', 'classes', 'payees'])
 // Setup for a backup: the CSV-only full history options fold away.
 const setupFromBackup = computed(() => backupSource.value === 'backup' || !!backupJob.value)
+// The choice only changes a chart restore that has not happened yet.
+const chartAlreadyRestored = computed(() => !!run.value?.step_results?.chart_of_accounts?.committed_at)
 const backupDecoded = computed(() => backupJob.value?.status === 'completed' && backupJob.value.result?.diagnostic === 'legacy_header_validated')
 const backupChartRestoreActive = computed(() => active.value === 'chart_of_accounts' && run.value?.status === 'in_progress' && !!backupJob.value?.result?.chart_restorable)
 const backupInventoryPreviewActive = computed(() => active.value === 'inventory_opening_balance' && !!backupJob.value?.result?.inventory)
@@ -322,6 +324,7 @@ const setup = reactive({
   autoCreateAccounts: false,
   linkContactNames: true,
   reconstructDocuments: false,
+  backupChartOnly: false,
 })
 
 const controlState = ref<ControlAccountsState | null>(null)
@@ -439,6 +442,7 @@ function seedSetup(next: QuickBooksRun): void {
   setup.autoCreateAccounts = next.auto_create_accounts
   setup.linkContactNames = next.link_contact_names
   setup.reconstructDocuments = next.reconstruct_documents
+  setup.backupChartOnly = next.backup_chart_only === true
 }
 
 async function loadControlAccounts(force = false): Promise<void> {
@@ -666,6 +670,9 @@ async function saveSetup(): Promise<void> {
           open_bills_use_original_date: setup.openBillsOriginalDate,
         }
 
+  if (setupFromBackup.value) {
+    payload.backup_chart_only = setup.backupChartOnly
+  }
   await perform(async () => {
     await api.updateSetup(slug.value, payload)
     const next = await api.jumpToStep(slug.value, 2)
@@ -1288,6 +1295,18 @@ onBeforeUnmount(() => {
                   {{ t('quickbooksReconstructDocuments') }}
                 </label>
               </component>
+            </fieldset>
+
+            <fieldset v-if="setupFromBackup" class="space-y-2" data-testid="backup-chart-only">
+              <legend class="text-sm font-medium">{{ t('quickbooksBackupChartOnlyLegend') }}</legend>
+              <label class="flex items-start gap-2 text-sm">
+                <input v-model="setup.backupChartOnly" type="checkbox" class="mt-0.5" :disabled="chartAlreadyRestored"
+                  aria-describedby="backup-chart-only-hint" />
+                <span>{{ t('quickbooksBackupChartOnly') }}</span>
+              </label>
+              <p id="backup-chart-only-hint" class="text-xs text-muted-foreground">
+                {{ t(chartAlreadyRestored ? 'quickbooksBackupChartOnlyDone' : 'quickbooksBackupChartOnlyHint') }}
+              </p>
             </fieldset>
 
             <button

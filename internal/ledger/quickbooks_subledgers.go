@@ -279,7 +279,7 @@ func (b *accountBook) openingBalanceEquity() *core.Record {
 		if rec.GetString("subtype") != "equity" {
 			continue
 		}
-		if name != openingBalanceEquityName && name != openingBalanceNetAssetsName {
+		if name != openingBalanceEquityName && name != openingBalanceNetAssetsName && name != openingBalEquityName {
 			continue
 		}
 		if found == nil || rec.GetString("code") < found.GetString("code") {

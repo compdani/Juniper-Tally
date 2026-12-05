@@ -190,6 +190,108 @@ func TestAdminCompanyPurgeRemovesEverythingOfOneCompany(t *testing.T) {
 	}
 }
 
+// A wipe empties one live company's books and gives it the starting accounts
+// of an import, keeping the company, its members and its backups. Only a
+// site admin can do it, with the exact name and the confirmation phrase.
+func TestAdminCompanyWipeEmptiesTheBooks(t *testing.T) {
+	env := newEnv(t)
+	other := env.save("companies", map[string]any{"name": "Other Co", "slug": "other-co", "active": true, "currency_code": "USD",
+		"timezone": "UTC", "fiscal_year_start_month": 1, "setup_completed_at": nowUTC()})
+	seed := func(company *core.Record, key string) string {
+		t.Helper()
+		if err := env.app.RunInTransaction(func(tx core.App) error {
+			return audit.Append(tx, audit.Event{CompanyID: company.Id, ActorCollection: "users", ActorID: env.admin.Id,
+				Action: "test.posted", ResourceType: "test", ResourceID: "1", OccurredAt: nowUTC()})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		file, err := filesystem.NewFileFromBytes([]byte("%PDF-1.4 "+key), "a.pdf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := env.save("attachments", map[string]any{"company": company.Id, "attachable_type": "invoice", "attachable_id": 1,
+			"file": file, "original_filename": "a.pdf", "mime_type": "application/pdf", "size_bytes": 9})
+		env.save("ll_sequences", map[string]any{"scope": "journal:" + company.Id, "value": 7})
+		env.save("contacts", map[string]any{"company": company.Id, "display_name": "Customer " + key, "public_id": 900 + int(key[0]), "is_customer": true})
+		return filepath.Join(env.app.DataDir(), "storage", row.BaseFilesPath(), row.GetString("file"))
+	}
+	gone, kept := seed(env.company, "gone"), seed(other, "kept")
+	env.save("ll_backup_operations", map[string]any{"company": env.company.Id, "requester": env.owner.Id, "kind": "export", "state": "ready"})
+	env.company.Set("lock_date", "2025-12-31")
+	if err := env.app.Save(env.company); err != nil {
+		t.Fatal(err)
+	}
+
+	wipe := "/api/lineledger/admin/companies/" + env.company.Id + "/wipe"
+	env.expect(http.MethodPost, wipe, `{"name":"Acme Books","confirm":"WIPE"}`, env.ownerTk, http.StatusNotFound)
+	env.expect(http.MethodPost, wipe, `{"name":"Wrong","confirm":"WIPE"}`, env.adminTk, http.StatusUnprocessableEntity)
+	env.expect(http.MethodPost, wipe, `{"name":"Acme Books","confirm":"wipe"}`, env.adminTk, http.StatusUnprocessableEntity)
+	if env.count("contacts", "company = '"+env.company.Id+"'") != 1 {
+		t.Fatal("a refused wipe deleted something")
+	}
+
+	env.expect(http.MethodPost, wipe, `{"name":"Acme Books","confirm":"WIPE"}`, env.adminTk, http.StatusOK)
+	for table, want := range map[string]int{"contacts": 0, "attachments": 0, "company_members": 1, "ll_backup_operations": 1, "companies": 1} {
+		where := "company = '" + env.company.Id + "'"
+		if table == "companies" {
+			where = "id = '" + env.company.Id + "'"
+		}
+		if got := env.count(table, where); got < want || (want == 0 && got != 0) {
+			t.Fatalf("%s: %d rows after the wipe, want %d", table, got, want)
+		}
+	}
+	if env.count("contacts", "company = '"+other.Id+"'") != 1 || env.count("attachments", "company = '"+other.Id+"'") != 1 {
+		t.Fatal("the wipe touched another company")
+	}
+	if _, err := os.Stat(gone); !os.IsNotExist(err) {
+		t.Fatalf("the wiped company's file remains: %v", err)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatal(err)
+	}
+	if env.count("ll_audit_rows", "company = '"+env.company.Id+"' AND action = 'test.posted'") != 0 {
+		t.Fatal("the old audit chain remains")
+	}
+	if env.count("ll_sequences", "scope = 'journal:"+env.company.Id+"'") != 0 || env.count("ll_sequences", "scope = 'journal:"+other.Id+"'") != 1 {
+		t.Fatal("sequences after the wipe")
+	}
+	// The starting accounts of an import, recorded on a fresh chain.
+	if n := env.count("accounts", "company = '"+env.company.Id+"' AND is_system = 1"); n == 0 {
+		t.Fatal("the wiped company has no required accounts")
+	}
+	if env.count("accounts", "company = '"+env.company.Id+"' AND name = 'Opening Balance Equity'") != 1 {
+		t.Fatal("the wiped company has no Opening Balance Equity")
+	}
+	if report, err := audit.Verify(env.app, env.company.Id); err != nil || !report.OK {
+		t.Fatalf("wiped chain = %+v, %v", report, err)
+	}
+	if report, err := audit.Verify(env.app, other.Id); err != nil || !report.OK {
+		t.Fatalf("other chain = %+v, %v", report, err)
+	}
+	live, err := env.app.FindRecordById("companies", env.company.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live.GetString("lock_date") != "" || live.GetString("default_cogs_account") == "" {
+		t.Fatalf("company after the wipe: lock %q, COGS %q", live.GetString("lock_date"), live.GetString("default_cogs_account"))
+	}
+	if env.count("security_events", "event = 'company_wiped' AND company = '"+env.company.Id+"'") != 1 {
+		t.Fatal("the wipe was not audited")
+	}
+	env.expect(http.MethodGet, "/api/lineledger/companies/acme/dashboard", "", env.ownerTk, http.StatusOK)
+
+	// A deleted company is not wiped.
+	env.expect(http.MethodPost, "/api/lineledger/admin/companies/"+env.company.Id+"/delete", "", env.adminTk, http.StatusOK)
+	env.expect(http.MethodPost, wipe, `{"name":"Acme Books","confirm":"WIPE"}`, env.adminTk, http.StatusForbidden)
+
+	// The company now points at its default accounts, which point back at
+	// the company. The permanent delete must not go round that loop.
+	env.expect(http.MethodPost, "/api/lineledger/admin/companies/"+env.company.Id+"/purge", `{"name":"Acme Books"}`, env.adminTk, http.StatusOK)
+	if env.count("companies", "id = '"+env.company.Id+"'") != 0 || env.count("accounts", "company = '"+env.company.Id+"'") != 0 {
+		t.Fatal("the purge left the company or its accounts")
+	}
+}
+
 func TestAdminDirectorySearchesLegalCompanyNames(t *testing.T) {
 	env := newEnv(t)
 	env.company.Set("legal_name", "A Legal Name Only")

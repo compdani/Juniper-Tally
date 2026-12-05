@@ -185,6 +185,8 @@ export interface AdminApi {
   deleteCompany(id: string): Promise<AdminCompany>
   restoreCompany(id: string): Promise<AdminCompany>
   purgeCompany(id: string, name: string): Promise<void>
+  /** Site admin only: erase the company's books, keeping the company, members and backups. */
+  wipeCompany(id: string, name: string, confirm: string): Promise<{ wiped: boolean; rows: number }>
   payrollOverride(id: string, enabled: boolean): Promise<AdminCompany>
   support(query: { q?: string; status?: string; page?: number }): Promise<SupportTicketList>
   supportTicket(id: string): Promise<SupportThread>
@@ -288,6 +290,8 @@ export function createAdminApi(options: AdminApiOptions = {}): AdminApi {
     purgeCompany: async (id, name) => {
       await request('POST', `${PREFIX}/companies/${encodeURIComponent(id)}/purge`, { name })
     },
+    wipeCompany: (id, name, confirm) =>
+      request<{ wiped: boolean; rows: number }>('POST', `${PREFIX}/companies/${encodeURIComponent(id)}/wipe`, { name, confirm }),
     payrollOverride: (id, enabled) =>
       request<AdminCompany>('POST', `${PREFIX}/companies/${encodeURIComponent(id)}/payroll-override`, { enabled }),
     support: (query) => request<SupportTicketList>('GET', `${PREFIX}/support${queryString(query)}`),

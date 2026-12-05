@@ -1043,6 +1043,11 @@ describe('QuickBooksImportView', () => {
           { row: 2, code: 'Supplies', name: 'Supplies', parent: 'Expenses', action: 'create' },
         ],
         summary: { rows: 2, created: 0, skipped_existing: 0, would_create: 2, errors: 0 },
+        starter: [
+          { code: '1100', name: 'Accounts Receivable', action: 'adopted', new_code: '1200', new_name: 'Accounts Receivable' },
+          { code: '1000', name: 'Checking', action: 'removed' },
+          { code: '2300', name: 'Employee Reimbursements Payable', action: 'kept', reason: 'required', new_code: '2301' },
+        ],
       },
     })
     vi.mocked(fake.api.commitBackupChart).mockResolvedValue({
@@ -1069,6 +1074,12 @@ describe('QuickBooksImportView', () => {
     expect(commit.attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('Create active · 05001-2')
     expect(wrapper.text()).toContain('Number 05001 is used by another account here, so this one gets a new number.')
+    const starter = wrapper.get('[data-testid="qbb-chart-starter"]').findAll('li').map((row) => row.text())
+    expect(starter).toEqual([
+      '1100 Accounts Receivable — becomes 1200 Accounts Receivable from the backup',
+      '1000 Checking — removed (not used)',
+      '2300 Employee Reimbursements Payable — kept, required by Juniper Tally; moved to 2301 so the backup keeps its number',
+    ])
     expect(fake.api.commitBackupChart).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="qbb-chart-confirm"]').setValue(true)
     await commit.trigger('click')
@@ -1558,11 +1569,30 @@ describe('QuickBooksImportView', () => {
     expect(review.wrapper.get('[data-testid="rollback"]').text()).toBe(en.quickbooksRollbackBackup)
   })
 
+  it('saves the choice to use only the backup accounts', async () => {
+    const fake = makeFakeApi({ run: { mode: 'full_history', current_step: 1 } })
+    vi.mocked(fake.api.getBackupInspection).mockResolvedValue({
+      ...job('backup-1', 'completed'),
+      result: {
+        format: 'legacy_binary_qbb', diagnostic: 'legacy_header_validated', source_sha256: 'synthetic',
+        decoder: 'legacy-qbb-v7', compressed_bytes: 500, history: { transactions: 5, lines: 10, unreadable: 0 },
+      },
+    })
+    const { wrapper } = await mountView(fake.api, '/acme/import-from-quickbooks?mode=full_history')
+    const choice = wrapper.get('[data-testid="backup-chart-only"]')
+    expect(choice.text()).toContain(en.quickbooksBackupChartOnlyHint)
+    await choice.get('input[type="checkbox"]').setValue(true)
+    await wrapper.get('[data-testid="save-setup"]').trigger('submit')
+    await flushPromises()
+    expect(fake.api.updateSetup).toHaveBeenCalledWith('acme', expect.objectContaining({ backup_chart_only: true }))
+  })
+
   it('keeps the export options open without a backup', async () => {
     const { wrapper } = await mountView(makeFakeApi({ run: { mode: 'full_history', current_step: 1 } }).api,
       '/acme/import-from-quickbooks?mode=full_history')
     expect(wrapper.get('[data-testid="history-export-options"]').element.tagName).toBe('DIV')
     expect(wrapper.text()).not.toContain(en.quickbooksHistoryStartDateBackupHint)
+    expect(wrapper.find('[data-testid="backup-chart-only"]').exists()).toBe(false)
   })
 
   it('rolls back full history journals after confirmation', async () => {

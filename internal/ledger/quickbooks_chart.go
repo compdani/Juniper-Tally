@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -83,6 +84,9 @@ type QuickBooksChartResult struct {
 	Summary          QuickBooksChartSummary      `json:"summary"`
 	PreviewTruncated bool                        `json:"preview_truncated,omitempty"`
 	ErrorsTruncated  bool                        `json:"errors_truncated,omitempty"`
+	// Starter lists, for a backup restore that replaces the starting chart,
+	// what happens to each account the company started with.
+	Starter []QuickBooksChartStarterRow `json:"starter,omitempty"`
 }
 
 // OK reports whether the preview or commit recorded no row diagnostics.
@@ -241,6 +245,15 @@ func (s *Service) runQuickBooksChartInTx(
 	if err != nil {
 		return QuickBooksChartResult{}, err
 	}
+	var starter []QuickBooksChartStarterRow
+	if restore != nil && restore.chartOnly {
+		// Work on a copy: adopted rows take the starting account's type.
+		chart.Rows = slices.Clone(chart.Rows)
+		existingAccounts, starter, err = planBackupChartOnly(ctx, txApp, tenant, existingAccounts, &chart, restore, commit, time.Now().UTC())
+		if err != nil {
+			return QuickBooksChartResult{}, err
+		}
+	}
 
 	// Build display paths only across non-deleted accounts owned by this tenant.
 	activeAccounts := make([]chartAccountSnapshot, 0, len(existingAccounts))
@@ -337,6 +350,7 @@ func (s *Service) runQuickBooksChartInTx(
 		Summary: QuickBooksChartSummary{
 			Rows: len(chart.Rows),
 		},
+		Starter: starter,
 	}
 
 	addPreview := func(row QuickBooksChartPreviewRow) {

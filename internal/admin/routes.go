@@ -30,6 +30,7 @@ var adminRoutes = []RouteSpec{
 	{Method: "POST", Path: adminPrefix + "/companies/{id}/delete"},
 	{Method: "POST", Path: adminPrefix + "/companies/{id}/restore"},
 	{Method: "POST", Path: adminPrefix + "/companies/{id}/purge"},
+	{Method: "POST", Path: adminPrefix + "/companies/{id}/wipe"},
 	{Method: "POST", Path: adminPrefix + "/companies/{id}/payroll-override"},
 	{Method: "GET", Path: adminPrefix + "/support"},
 	{Method: "GET", Path: adminPrefix + "/support/{id}"},
@@ -61,6 +62,7 @@ func RegisterRoutes(r *router.Router[*core.RequestEvent], service *Service) {
 	r.POST(adminPrefix+"/companies/{id}/delete", service.handleDeleteCompany)
 	r.POST(adminPrefix+"/companies/{id}/restore", service.handleRestoreCompany)
 	r.POST(adminPrefix+"/companies/{id}/purge", service.handlePurgeCompany)
+	r.POST(adminPrefix+"/companies/{id}/wipe", service.handleWipeCompany)
 	r.POST(adminPrefix+"/companies/{id}/payroll-override", service.handlePayrollOverride)
 	r.GET(adminPrefix+"/support", service.handleAdminSupportList)
 	r.GET(adminPrefix+"/support/{id}", service.handleAdminSupportShow)

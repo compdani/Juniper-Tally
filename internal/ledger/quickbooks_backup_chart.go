@@ -88,6 +88,12 @@ type quickBooksBackupChartOptions struct {
 	sourceHash     string
 	applied        map[int]string
 	byID           map[string]chartAccountEntry
+	// chartOnly replaces the starting chart: built-in accounts adopt the
+	// backup's matching accounts and unused starting accounts are removed.
+	chartOnly bool
+	// keepOpeningEquity keeps Opening Balance Equity, which the opening
+	// balance steps post against, when the backup has none.
+	keepOpeningEquity bool
 }
 
 func stageQuickBooksBackupAccounts(accounts []backup.MAUIAccount) []quickBooksBackupAccount {
@@ -225,10 +231,13 @@ func (s *Service) RestoreQuickBooksBackupChart(ctx context.Context, actor *acces
 			if err != nil {
 				return err
 			}
+			options.chartOnly = quickBooksBackupChartOnly(run)
+			options.keepOpeningEquity = QuickBooksMigrationMode(run.GetString("mode")) == QuickBooksModeOpeningBalance
 			selection, err := quickBooksBackupDigest(struct {
 				Destination string
 				Selected    map[int]bool
-			}{destination, options.selected})
+				ChartOnly   bool
+			}{destination, options.selected, options.chartOnly})
 			if err != nil {
 				return err
 			}
@@ -570,4 +579,12 @@ func QuickBooksBackupReconciliationAccounts(ctx context.Context, app core.App, c
 		return 0, 0, err
 	}
 	return serviceCharge, interest, nil
+}
+
+// quickBooksBackupChartOnly reports the Setup choice to use only the backup's
+// accounts instead of keeping the starting chart beside them.
+func quickBooksBackupChartOnly(run *core.Record) bool {
+	setup, _ := decodeStepResults(run)["setup"].(map[string]any)
+	only, _ := setup["backup_chart_only"].(bool)
+	return only
 }

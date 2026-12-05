@@ -16,6 +16,9 @@ import (
 const (
 	openingBalanceEquityName    = "Opening Balance Equity"
 	openingBalanceNetAssetsName = "Opening Balance Net Assets"
+	// openingBalEquityName is QuickBooks Desktop's own name for the account,
+	// kept when a backup's chart replaces the starting chart.
+	openingBalEquityName = "Opening Bal Equity"
 
 	openingTrialBalanceSourceKind = "opening_balance"
 	openingTrialBalanceEntryMemo  = "Opening trial balance — carried over from QuickBooks"
@@ -485,7 +488,7 @@ func postOpeningTrialBalanceInTx(txApp core.App, tenant *access.AuthorizedTenant
 func findOpeningBalanceEquityAccount(txApp core.App, companyID string) (*core.Record, error) {
 	records, err := txApp.FindRecordsByFilter(
 		CollectionAccounts,
-		"company = {:company} && subtype = 'equity' && deleted_at = '' && (name = {:n1} || name = {:n2})",
+		"company = {:company} && subtype = 'equity' && deleted_at = '' && (name = {:n1} || name = {:n2} || name = {:n3})",
 		"public_id",
 		1,
 		0,
@@ -493,6 +496,7 @@ func findOpeningBalanceEquityAccount(txApp core.App, companyID string) (*core.Re
 			"company": companyID,
 			"n1":      openingBalanceEquityName,
 			"n2":      openingBalanceNetAssetsName,
+			"n3":      openingBalEquityName,
 		},
 	)
 	if err != nil {

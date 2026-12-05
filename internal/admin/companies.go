@@ -13,6 +13,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/backup"
+	"github.com/compdani/lineledger/internal/companies"
 )
 
 const companiesPerPage = 25
@@ -312,20 +313,139 @@ func (s *Service) handlePurgeCompany(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, map[string]any{"purged": true})
 }
 
+// companyWipePhrase is typed on the last confirmation screen.
+const companyWipePhrase = "WIPE"
+
+// wipeKeeps are the collections a wipe leaves: who can reach the company, its
+// API keys and preferences, its backups, and platform records.
+var wipeKeeps = map[string]bool{
+	auth.CollectionCompanies: true,
+	"company_members":        true,
+	"company_invitations":    true,
+	"company_api_keys":       true,
+	"user_preferences":       true,
+	"support_tickets":        true,
+	"security_events":        true,
+	"company_restores":       true,
+	backup.Collection:        true,
+}
+
+// handleWipeCompany erases a live company's books so a QuickBooks backup can
+// be restored into it from the start: every transaction, document, account,
+// contact, item, import run and the audit chain. The company, its members,
+// settings and backups stay, and it gets the starting accounts of a company
+// set up to import. Site admins only, with the name and a phrase typed.
+func (s *Service) handleWipeCompany(e *core.RequestEvent) error {
+	call, err := s.authorize(e)
+	if err != nil {
+		return err
+	}
+	company, err := s.targetCompany(e.Request.PathValue("id"))
+	if err != nil {
+		return e.NotFoundError("The requested company wasn't found.", nil)
+	}
+	if !company.GetDateTime("deleted_at").IsZero() {
+		return e.ForbiddenError("Restore the company before wiping its data.", nil)
+	}
+	var body struct {
+		Name    string `json:"name"`
+		Confirm string `json:"confirm"`
+	}
+	if err := decodeStrictJSON(e, &body); err != nil {
+		return err
+	}
+	fields := map[string][]string{}
+	if body.Name != company.GetString("name") {
+		fields["name"] = []string{"The company name does not match."}
+	}
+	if body.Confirm != companyWipePhrase {
+		fields["confirm"] = []string{fmt.Sprintf("Type %s to confirm.", companyWipePhrase)}
+	}
+	if len(fields) > 0 {
+		return validationError(e, fields)
+	}
+	var files []string
+	var rows int
+	err = s.app.RunInTransaction(func(tx core.App) error {
+		live, err := tx.FindRecordById(auth.CollectionCompanies, company.Id)
+		if err != nil {
+			return err
+		}
+		if !live.GetDateTime("deleted_at").IsZero() {
+			return errors.New("the company was deleted before it was wiped")
+		}
+		files, rows, err = wipeCompanyRows(tx, live)
+		if err != nil {
+			return err
+		}
+		if err := companies.ReseedForImport(tx, live, call.principal); err != nil {
+			return err
+		}
+		return s.recordAdminEventOn(tx, e, "company_wiped", live.Id, "", call.user.Email(), map[string]any{
+			"company_id": live.Id,
+			"slug":       live.GetString("slug"),
+			"name":       live.GetString("name"),
+			"rows":       rows,
+			"actor":      call.user.Email(),
+		})
+	})
+	if err != nil {
+		s.app.Logger().Error("company wipe failed", "company", company.Id, "error", err)
+		return e.InternalServerError("Couldn't wipe the company's data.", err)
+	}
+	if len(files) != 0 {
+		if fsys, err := s.app.NewFilesystem(); err == nil {
+			for _, path := range files {
+				_ = fsys.Delete(path)
+			}
+			_ = fsys.Close()
+		}
+	}
+	updated, _ := s.targetCompany(company.Id)
+	return e.JSON(http.StatusOK, map[string]any{"wiped": true, "rows": rows, "company": s.companyRow(updated)})
+}
+
+// wipeCompanyRows deletes the company's books (see handleWipeCompany) and
+// clears the company's own pointers to them. The caller reseeds.
+func wipeCompanyRows(tx core.App, company *core.Record) (files []string, rows int, err error) {
+	files, rows, err = deleteCompanyData(tx, company, wipeKeeps)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, field := range company.Collection().Fields {
+		relation, ok := field.(*core.RelationField)
+		if !ok {
+			continue
+		}
+		target, err := tx.FindCollectionByNameOrId(relation.CollectionId)
+		if err != nil {
+			return nil, 0, err
+		}
+		if target.IsBase() && !wipeKeeps[target.Name] {
+			company.Set(relation.Name, "")
+		}
+	}
+	// A lock from an earlier import would block the next one.
+	company.Set("lock_date", "")
+	if err := tx.Save(company); err != nil {
+		return nil, 0, err
+	}
+	if err := purgeAuditChain(tx, company.Id); err != nil {
+		return nil, 0, err
+	}
+	if _, err := tx.DB().NewQuery("DELETE FROM ll_sequences WHERE scope = 'journal:' || {:id} OR scope = 'stock_adjustments.no:' || {:id} OR substr(scope, 1, length('company:' || {:id} || ':')) = 'company:' || {:id} || ':'").
+		Bind(dbx.Params{"id": company.Id}).Execute(); err != nil {
+		return nil, 0, err
+	}
+	return files, rows, nil
+}
+
 // purgeCompanyRows removes a soft-deleted company and every tenant-owned row,
 // its audit chain included, as Laravel's PurgeCompany does. Chains are kept per
 // company, so no other chain changes. Platform records that merely reference a
 // company (support tickets, security events, restore history) survive with the
 // company pointer cleared, matching Laravel's preserved tables.
 func purgeCompanyRows(tx core.App, company *core.Record) (files, archivePaths []string, err error) {
-	collections, err := tx.FindAllCollections(core.CollectionTypeBase)
-	if err != nil {
-		return nil, nil, err
-	}
-	byID := make(map[string]*core.Collection, len(collections))
-	for _, col := range collections {
-		byID[col.Id] = col
-	}
 	preserved := map[string]bool{
 		"support_tickets":  true,
 		"security_events":  true,
@@ -342,78 +462,11 @@ func purgeCompanyRows(tx core.App, company *core.Record) (files, archivePaths []
 	for _, name := range []string{"logo", "document_logo"} {
 		files = append(files, recordFileField(company, name)...)
 	}
-
-	deleted := map[string]map[string]bool{}
-	var deleteTree func(col *core.Collection, ids []string) error
-	deleteTree = func(col *core.Collection, ids []string) error {
-		if len(ids) == 0 {
-			return nil
-		}
-		if deleted[col.Name] == nil {
-			deleted[col.Name] = map[string]bool{}
-		}
-		fresh := make([]string, 0, len(ids))
-		seen := map[string]bool{}
-		for _, id := range ids {
-			if id != "" && !deleted[col.Name][id] && !seen[id] {
-				seen[id] = true
-				fresh = append(fresh, id)
-			}
-		}
-		if len(fresh) == 0 {
-			return nil
-		}
-		for _, child := range collections {
-			if child.Id == col.Id || preserved[child.Name] {
-				continue
-			}
-			for _, field := range child.Fields {
-				rel, ok := field.(*core.RelationField)
-				if !ok || rel.CollectionId != col.Id || rel.MaxSelect != 1 {
-					continue
-				}
-				childIDs, err := relationIDs(tx, child.Name, rel.Name, fresh)
-				if err != nil {
-					return err
-				}
-				if err := deleteTree(child, childIDs); err != nil {
-					return err
-				}
-			}
-		}
-		for _, id := range fresh {
-			deleted[col.Name][id] = true
-		}
-		for _, field := range col.Fields {
-			if field.Type() != core.FieldTypeFile {
-				continue
-			}
-			records, err := tx.FindRecordsByIds(col.Id, fresh)
-			if err != nil {
-				return err
-			}
-			for _, record := range records {
-				files = append(files, recordFileField(record, field.GetName())...)
-			}
-		}
-		return deleteIDs(tx, col, fresh)
+	removed, _, err := deleteCompanyData(tx, company, preserved)
+	if err != nil {
+		return nil, nil, err
 	}
-
-	for _, col := range collections {
-		if col.Name == auth.CollectionCompanies || col.Name == "ll_audit_rows" || preserved[col.Name] {
-			continue
-		}
-		if col.Fields.GetByName("company") == nil {
-			continue
-		}
-		ids, err := filterIDs(tx, col.Name, "company = {:company}", dbx.Params{"company": company.Id})
-		if err != nil {
-			return nil, nil, err
-		}
-		if err := deleteTree(col, ids); err != nil {
-			return nil, nil, err
-		}
-	}
+	files = append(files, removed...)
 	// Platform rows that survive keep their history with a null company.
 	for _, name := range []string{"support_tickets", "security_events", "company_restores"} {
 		if _, err := tx.FindCollectionByNameOrId(name); err != nil {
@@ -440,6 +493,93 @@ func purgeCompanyRows(tx core.App, company *core.Record) (files, archivePaths []
 		return nil, nil, err
 	}
 	return files, archives, nil
+}
+
+// deleteCompanyData deletes every row the company owns, with the rows that
+// point at them, except in the keep collections, the companies row and the
+// audit chain. It returns the stored files of the deleted rows.
+func deleteCompanyData(tx core.App, company *core.Record, keep map[string]bool) (files []string, rows int, err error) {
+	collections, err := tx.FindAllCollections(core.CollectionTypeBase)
+	if err != nil {
+		return nil, 0, err
+	}
+	deleted := map[string]map[string]bool{}
+	var deleteTree func(col *core.Collection, ids []string) error
+	deleteTree = func(col *core.Collection, ids []string) error {
+		if len(ids) == 0 {
+			return nil
+		}
+		if deleted[col.Name] == nil {
+			deleted[col.Name] = map[string]bool{}
+		}
+		fresh := make([]string, 0, len(ids))
+		seen := map[string]bool{}
+		for _, id := range ids {
+			if id != "" && !deleted[col.Name][id] && !seen[id] {
+				seen[id] = true
+				fresh = append(fresh, id)
+			}
+		}
+		if len(fresh) == 0 {
+			return nil
+		}
+		// Mark them before following references: rows can point at each
+		// other in a loop (the company's default accounts point at accounts
+		// that point back at the company), and the walk must not go round it.
+		for _, id := range fresh {
+			deleted[col.Name][id] = true
+		}
+		for _, child := range collections {
+			// The companies row and the audit chain are removed separately.
+			if child.Id == col.Id || keep[child.Name] || child.Name == auth.CollectionCompanies || child.Name == "ll_audit_rows" {
+				continue
+			}
+			for _, field := range child.Fields {
+				rel, ok := field.(*core.RelationField)
+				if !ok || rel.CollectionId != col.Id || rel.MaxSelect != 1 {
+					continue
+				}
+				childIDs, err := relationIDs(tx, child.Name, rel.Name, fresh)
+				if err != nil {
+					return err
+				}
+				if err := deleteTree(child, childIDs); err != nil {
+					return err
+				}
+			}
+		}
+		for _, field := range col.Fields {
+			if field.Type() != core.FieldTypeFile {
+				continue
+			}
+			records, err := tx.FindRecordsByIds(col.Id, fresh)
+			if err != nil {
+				return err
+			}
+			for _, record := range records {
+				files = append(files, recordFileField(record, field.GetName())...)
+			}
+		}
+		rows += len(fresh)
+		return deleteIDs(tx, col, fresh)
+	}
+
+	for _, col := range collections {
+		if col.Name == auth.CollectionCompanies || col.Name == "ll_audit_rows" || keep[col.Name] {
+			continue
+		}
+		if col.Fields.GetByName("company") == nil {
+			continue
+		}
+		ids, err := filterIDs(tx, col.Name, "company = {:company}", dbx.Params{"company": company.Id})
+		if err != nil {
+			return nil, 0, err
+		}
+		if err := deleteTree(col, ids); err != nil {
+			return nil, 0, err
+		}
+	}
+	return files, rows, nil
 }
 
 // purgeAuditChain lifts the append-only guard for one delete. SQLite changes the

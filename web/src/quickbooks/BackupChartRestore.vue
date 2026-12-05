@@ -161,6 +161,18 @@ onMounted(load)
       </p>
       <p v-else class="text-sm">{{ t('quickbooksBackupSelected', { count: selected.length }) }}</p>
       <Notice v-if="blockedByErrors" kind="error" :message="t('quickbooksBackupChartErrorsBlock')" />
+      <div v-if="plan?.result.starter?.length" class="space-y-2 rounded-md border border-border p-3 text-sm" data-testid="qbb-chart-starter">
+        <p class="font-medium">{{ t('quickbooksBackupStarterTitle') }}</p>
+        <ul class="space-y-1">
+          <li v-for="row in plan.result.starter" :key="row.code + row.name">
+            <span class="font-mono">{{ row.code }}</span> {{ row.name }} —
+            <template v-if="row.action === 'adopted'">{{ t('quickbooksBackupStarterAdopted', { code: row.new_code ?? '', name: row.new_name ?? '' }) }}</template>
+            <template v-else-if="row.action === 'removed'">{{ t('quickbooksBackupStarterRemoved') }}</template>
+            <template v-else-if="row.new_code">{{ t('quickbooksBackupStarterMoved', { code: row.new_code }) }}</template>
+            <template v-else>{{ t(row.reason === 'in_use' ? 'quickbooksBackupStarterInUse' : 'quickbooksBackupStarterRequired') }}</template>
+          </li>
+        </ul>
+      </div>
       <div class="min-w-0 overflow-x-auto rounded-md border border-border">
         <table class="ui-table" aria-labelledby="quickbooks-restore-chart-heading">
           <thead class="bg-muted text-left">

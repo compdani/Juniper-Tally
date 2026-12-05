@@ -39,6 +39,7 @@ func TestAdminRouteTableIsExhaustivelyRefused(t *testing.T) {
 		{Method: "POST", Path: "/api/lineledger/admin/companies/{id}/delete"},
 		{Method: "POST", Path: "/api/lineledger/admin/companies/{id}/restore"},
 		{Method: "POST", Path: "/api/lineledger/admin/companies/{id}/purge"},
+		{Method: "POST", Path: "/api/lineledger/admin/companies/{id}/wipe"},
 		{Method: "POST", Path: "/api/lineledger/admin/companies/{id}/payroll-override"},
 		{Method: "GET", Path: "/api/lineledger/admin/support"},
 		{Method: "GET", Path: "/api/lineledger/admin/support/{id}"},

@@ -379,6 +379,7 @@ export interface QuickBooksRun {
   auto_create_accounts: boolean
   link_contact_names: boolean
   reconstruct_documents: boolean
+  backup_chart_only?: boolean
   source_format?: QuickBooksSourceFormat | ''
   step_results: Record<string, QuickBooksStepResult>
   is_fresh: boolean
@@ -396,6 +397,7 @@ export interface QuickBooksSetupPayload {
   auto_create_accounts?: boolean
   link_contact_names?: boolean
   reconstruct_documents?: boolean
+  backup_chart_only?: boolean
   source_format?: QuickBooksSourceFormat
 }
 
@@ -422,6 +424,17 @@ export interface QuickBooksChartSummary {
   errors: number
 }
 
+/** What a restore that uses only the backup's accounts does to a starting account. */
+export interface QuickBooksChartStarterRow {
+  code: string
+  name: string
+  action: 'adopted' | 'removed' | 'kept'
+  reason?: 'required' | 'in_use'
+  backup_id?: number
+  new_code?: string
+  new_name?: string
+}
+
 export interface QuickBooksChartResult {
   format?: string
   is_dry_run: boolean
@@ -431,6 +444,7 @@ export interface QuickBooksChartResult {
   summary: QuickBooksChartSummary
   preview_truncated?: boolean
   errors_truncated?: boolean
+  starter?: QuickBooksChartStarterRow[]
 }
 
 export interface QuickBooksTrialBalancePreviewRow {

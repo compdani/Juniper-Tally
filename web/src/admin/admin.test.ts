@@ -16,6 +16,7 @@ import {
   type SiteSettings,
   type SupportThread,
 } from '@/admin/api'
+import AdminCompanyView from './AdminCompanyView.vue'
 import AdminDashboardView from '@/admin/AdminDashboardView.vue'
 import AdminSecurityView from '@/admin/AdminSecurityView.vue'
 import AdminSettingsView from '@/admin/AdminSettingsView.vue'
@@ -126,6 +127,7 @@ function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
     deleteCompany: vi.fn(),
     restoreCompany: vi.fn(),
     purgeCompany: vi.fn(async () => undefined),
+    wipeCompany: vi.fn(async () => ({ wiped: true, rows: 1234 })),
     payrollOverride: vi.fn(),
     support: vi.fn(async () => ({ tickets: [], total: 0, page: 1, per_page: 25 })),
     supportTicket: vi.fn(async () => thread()),
@@ -265,6 +267,58 @@ describe('site admin console', () => {
     expect(api.security).toHaveBeenLastCalledWith({ event: '', company: 'c1', q: '198.51', page: 1 })
     expect((wrapper.vm as { $route: { query: unknown } }).$route.query).toEqual({ company: 'c1', q: '198.51' })
     wrapper.unmount()
+  })
+
+  it('wipes a company only after three confirmation steps, showing progress', async () => {
+    let finish: (value: { wiped: boolean; rows: number }) => void = () => undefined
+    const api = fakeApi({ wipeCompany: vi.fn(() => new Promise<{ wiped: boolean; rows: number }>((resolve) => { finish = resolve })) })
+    const wrapper = await mountAt(AdminCompanyView, '/admin/companies/c1', api)
+    await flushPromises()
+    await wrapper.get('[data-testid="wipe-company"]').trigger('click')
+    const dialog = () => wrapper.get('[data-testid="wipe-dialog"]')
+    expect(dialog().text()).toContain('Step 1 of 3')
+    expect(dialog().get('[data-testid="wipe-next"]').attributes('disabled')).toBeDefined()
+    await dialog().get('[data-testid="wipe-understood"]').setValue(true)
+    await dialog().get('[data-testid="wipe-next"]').trigger('click')
+    expect(dialog().text()).toContain('Step 2 of 3')
+    await dialog().get('[data-testid="wipe-name"]').setValue('Acme Inc')
+    expect(dialog().get('[data-testid="wipe-next"]').attributes('disabled')).toBeDefined()
+    await dialog().get('[data-testid="wipe-name"]').setValue('Acme')
+    await dialog().get('[data-testid="wipe-next"]').trigger('click')
+    expect(dialog().text()).toContain('Step 3 of 3')
+    const confirm = () => dialog().get('[data-testid="wipe-confirm"]')
+    await dialog().get('[data-testid="wipe-phrase"]').setValue('wipe')
+    expect(confirm().attributes('disabled')).toBeDefined()
+    await dialog().get('[data-testid="wipe-phrase"]').setValue('WIPE')
+    await confirm().trigger('click')
+    expect(api.wipeCompany).toHaveBeenCalledWith('c1', 'Acme', 'WIPE')
+    expect(dialog().get('[data-testid="wipe-working"]').text()).toContain('Wiping the data in Acme')
+    expect(confirm().attributes('disabled')).toBeDefined()
+    finish({ wiped: true, rows: 1234 })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Wiped Acme: 1234 records removed.')
+  })
+
+  it('shows progress while a company is deleted permanently', async () => {
+    let finish: () => void = () => undefined
+    const api = fakeApi({
+      company: vi.fn(async (): Promise<AdminCompanyDetail> => ({
+        company: { id: 'c1', name: 'Acme', slug: 'acme', owner: 'Olive', owner_email: 'olive@example.test', members: 1,
+          created: '2026-01-01T00:00:00Z', deleted_at: '2026-02-01T00:00:00Z' },
+        purge_confirm: 'Type "Acme" to confirm',
+      })),
+      purgeCompany: vi.fn(() => new Promise<void>((resolve) => { finish = resolve })),
+    })
+    const wrapper = await mountAt(AdminCompanyView, '/admin/companies/c1', api)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="purge-company"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="purge-name"]').setValue('Acme')
+    await wrapper.get('[data-testid="purge-company"]').trigger('click')
+    expect(wrapper.get('[data-testid="admin-working"]').text()).toContain('Deleting Acme permanently')
+    expect(wrapper.get('[data-testid="restore-company"]').attributes('disabled')).toBeDefined()
+    finish()
+    await flushPromises()
+    expect(api.purgeCompany).toHaveBeenCalledWith('c1', 'Acme')
   })
 
   it('escapes staff text in the support thread instead of rendering HTML', async () => {
