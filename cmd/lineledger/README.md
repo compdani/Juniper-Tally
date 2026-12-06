@@ -29,24 +29,26 @@ curl -fsS http://127.0.0.1:8090/api/v1/openapi.json
 
 The no-mail setup is sufficient for building and checking the app. To sign in
 as staff, start a local SMTP capture server (for example Mailpit, with SMTP on
-`127.0.0.1:1025`), stop the app, and update the same data directory:
+`127.0.0.1:1025`) and finish setup in the PocketBase dashboard:
 
-```sh
-./lineledger ops bootstrap --dir=./pb_data \
-  --app-url=http://127.0.0.1:8090 --sender-address=no-reply@example.test \
-  --smtp-host=127.0.0.1 --smtp-port=1025
-./lineledger admin:provision --dir=./pb_data \
-  --name="Local Administrator" --email=admin@example.test < /path/to/protected-password-file
-```
+1. On the first start, `serve` prints a one-time installer link for the first
+   PocketBase superuser. Open it privately and create that operator account.
+2. In the dashboard, open **Settings → Extensions → Juniper Tally**. Set the
+   public URL, the sender, and SMTP (`127.0.0.1`, port `1025`), save, and send
+   the test sign-in code email.
+3. Under **Create the first site admin**, enter a name, email and password.
+   The page refuses once a site admin exists; add further admins from the site
+   admin console inside Juniper Tally.
 
-Use a protected file with a strong password on its first line. Alternatively,
-`admin:provision` accepts `LINELEDGER_ADMIN_PASSWORD` from a secret manager.
-This command bootstraps the initial staff site administrator once. PocketBase's
-operator account at `/_/` is separate. For a fresh local installation, use its
-one-time installer privately from the local server console.
+`LINELEDGER_*` setting variables (see [internal/ops](../../internal/ops/README.md))
+are applied on every start and show as read-only on that page. The CLI path
+still works: `ops bootstrap` with flags, and `admin:provision` with the
+password on standard input or in `LINELEDGER_ADMIN_PASSWORD`. The staff site
+admin and PocketBase's operator account at `/_/` are separate accounts.
 
-Restart `serve`, sign in with the provisioned email and password, and read the
-email code in the capture inbox. Accept the legal documents and use
+Sign in with the site admin's email and password, and read the email code in
+the capture inbox. After that first sign-in you can add a passkey, which then
+signs you in without the password or the code. Accept the legal documents and use
 `/welcome` for the first company or `/companies/new` to add another company.
 To test only the backend, pass `--webDir` with a path that does not exist.
 
