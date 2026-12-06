@@ -11,9 +11,11 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/admin"
 	"github.com/compdani/lineledger/internal/apiv1"
 	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/reporting"
 )
 
 type companyJSON struct {
@@ -217,6 +219,34 @@ func TestAdminCompanyWipeEmptiesTheBooks(t *testing.T) {
 	}
 	gone, kept := seed(env.company, "gone"), seed(other, "kept")
 	env.save("ll_backup_operations", map[string]any{"company": env.company.Id, "requester": env.owner.Id, "kind": "export", "state": "ready"})
+	sales := env.save("accounts", map[string]any{
+		"company": env.company.Id, "public_id": 920, "code": "4000", "name": "Sales",
+		"type": "income", "subtype": "income", "normal_balance": "credit", "is_active": true,
+	})
+	fx := env.save("accounts", map[string]any{
+		"company": env.company.Id, "public_id": 921, "code": "7100", "name": "Exchange Gain or Loss",
+		"type": "expense", "subtype": "expense", "normal_balance": "debit", "is_active": true,
+	})
+	env.save("company_currencies", map[string]any{"company": env.company.Id, "currency_code": "CAD", "is_active": true, "gain_loss_account": fx.Id})
+	env.company.Set("multicurrency_enabled", true)
+	env.company.Set("exchange_gain_loss_account", fx.Id)
+	env.company.Set("unrealized_gain_loss_account", fx.Id)
+	env.company.Set("settings", map[string]any{"invoice_settings": map[string]any{
+		"default_sales_account_id": sales.GetInt64("public_id"), "footer_message": "Thank you",
+	}})
+	otherSales := env.save("accounts", map[string]any{
+		"company": other.Id, "public_id": 922, "code": "4000", "name": "Sales",
+		"type": "income", "subtype": "income", "normal_balance": "credit", "is_active": true,
+	})
+	group := env.save("report_groups", map[string]any{
+		"user": env.owner.Id, "name": "Combined books", "currency_code": "USD", "companies": []string{env.company.Id, other.Id},
+		"settings": reporting.CombinedSettings{Lines: []reporting.CombinedLine{{
+			Name: "Sales", Type: "income", Accounts: []reporting.CombinedAccount{
+				{Company: env.company.Id, Account: sales.GetInt64("public_id")},
+				{Company: other.Id, Account: otherSales.GetInt64("public_id")},
+			},
+		}}},
+	})
 	env.company.Set("lock_date", "2025-12-31")
 	if err := env.app.Save(env.company); err != nil {
 		t.Fatal(err)
@@ -231,7 +261,7 @@ func TestAdminCompanyWipeEmptiesTheBooks(t *testing.T) {
 	}
 
 	env.expect(http.MethodPost, wipe, `{"name":"Acme Books","confirm":"WIPE"}`, env.adminTk, http.StatusOK)
-	for table, want := range map[string]int{"contacts": 0, "attachments": 0, "company_members": 1, "ll_backup_operations": 1, "companies": 1} {
+	for table, want := range map[string]int{"contacts": 0, "attachments": 0, "company_members": 1, "ll_backup_operations": 1, "companies": 1, "company_currencies": 0} {
 		where := "company = '" + env.company.Id + "'"
 		if table == "companies" {
 			where = "id = '" + env.company.Id + "'"
@@ -275,6 +305,32 @@ func TestAdminCompanyWipeEmptiesTheBooks(t *testing.T) {
 	if live.GetString("lock_date") != "" || live.GetString("default_cogs_account") == "" {
 		t.Fatalf("company after the wipe: lock %q, COGS %q", live.GetString("lock_date"), live.GetString("default_cogs_account"))
 	}
+	var settings struct {
+		Invoice struct {
+			DefaultSalesAccount *int64 `json:"default_sales_account_id"`
+			FooterMessage       string `json:"footer_message"`
+		} `json:"invoice_settings"`
+	}
+	if err := live.UnmarshalJSONField("settings", &settings); err != nil {
+		t.Fatal(err)
+	}
+	if live.GetBool("multicurrency_enabled") || live.GetString("exchange_gain_loss_account") != "" ||
+		live.GetString("unrealized_gain_loss_account") != "" ||
+		settings.Invoice.DefaultSalesAccount != nil || settings.Invoice.FooterMessage != "Thank you" {
+		t.Fatalf("wiped currency and invoice settings = %v, %s", live.GetBool("multicurrency_enabled"), live.GetString("settings"))
+	}
+	group, err = env.app.FindRecordById("report_groups", group.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report reporting.CombinedSettings
+	if err := group.UnmarshalJSONField("settings", &report); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Lines) != 1 || len(report.Lines[0].Accounts) != 1 ||
+		report.Lines[0].Accounts[0] != (reporting.CombinedAccount{Company: other.Id, Account: otherSales.GetInt64("public_id")}) {
+		t.Fatalf("combined report after wiping one company: %+v", report)
+	}
 	if env.count("security_events", "event = 'company_wiped' AND company = '"+env.company.Id+"'") != 1 {
 		t.Fatal("the wipe was not audited")
 	}
@@ -289,6 +345,46 @@ func TestAdminCompanyWipeEmptiesTheBooks(t *testing.T) {
 	env.expect(http.MethodPost, "/api/lineledger/admin/companies/"+env.company.Id+"/purge", `{"name":"Acme Books"}`, env.adminTk, http.StatusOK)
 	if env.count("companies", "id = '"+env.company.Id+"'") != 0 || env.count("accounts", "company = '"+env.company.Id+"'") != 0 {
 		t.Fatal("the purge left the company or its accounts")
+	}
+}
+
+func TestAdminCompanyPurgeRetriesFileCleanup(t *testing.T) {
+	env := newEnv(t)
+	file, err := filesystem.NewFileFromBytes([]byte("%PDF-1.4"), "a.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := env.save("attachments", map[string]any{"company": env.company.Id, "attachable_type": "invoice", "attachable_id": 1,
+		"file": file, "original_filename": "a.pdf", "mime_type": "application/pdf", "size_bytes": 8})
+	path := filepath.Join(env.app.DataDir(), "storage", row.BaseFilesPath(), row.GetString("file"))
+	// A nonempty directory at the stored key causes a real filesystem failure.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	blocker := filepath.Join(path, "blocker")
+	if err := os.WriteFile(blocker, []byte("blocked"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/lineledger/admin/companies/" + env.company.Id
+	env.expect(http.MethodPost, base+"/delete", "", env.adminTk, http.StatusOK)
+	response := decode[struct {
+		Purged         bool `json:"purged"`
+		CleanupPending bool `json:"file_cleanup_pending"`
+	}](t, env.expect(http.MethodPost, base+"/purge", `{"name":"Acme Books"}`, env.adminTk, http.StatusOK))
+	if !response.Purged || !response.CleanupPending || env.count("ll_company_file_cleanup", "1=1") != 1 {
+		t.Fatalf("purge did not retain pending cleanup: %+v", response)
+	}
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.New(env.app, env.policy, admin.Settings{}).RegisterCompanyFileCleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) || env.count("ll_company_file_cleanup", "1=1") != 0 {
+		t.Fatalf("purged file not cleared after retry: %v", err)
 	}
 }
 

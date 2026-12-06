@@ -186,7 +186,7 @@ export interface AdminApi {
   restoreCompany(id: string): Promise<AdminCompany>
   purgeCompany(id: string, name: string): Promise<void>
   /** Site admin only: erase the company's books, keeping the company, members and backups. */
-  wipeCompany(id: string, name: string, confirm: string): Promise<{ wiped: boolean; rows: number }>
+  wipeCompany(id: string, name: string, confirm: string): Promise<{ wiped: boolean; rows: number; file_cleanup_pending?: boolean }>
   payrollOverride(id: string, enabled: boolean): Promise<AdminCompany>
   support(query: { q?: string; status?: string; page?: number }): Promise<SupportTicketList>
   supportTicket(id: string): Promise<SupportThread>

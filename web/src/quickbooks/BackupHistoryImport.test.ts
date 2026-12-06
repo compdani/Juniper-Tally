@@ -18,7 +18,7 @@ const result: QuickBooksReplayResult = {
   preview_rows: [{ trans: '17', date: '2024-01-01', type: 'Check', num: '1001', name: 'Paper Vendor', lines: 2, debit: '150.00', status: 'ok' }],
   backup: {
     unresolved: [{ trans: '18', date: '2024-01-02', type: 'Check', num: '1002', name: 'Paper Vendor', lines: 2, amount_cents: 2000, reason: 'account_not_restored', accounts: ['Repairs'] }],
-    unresolved_total: 1, nonposting: 0, unlinked_names: 2,
+    unresolved_total: 1, unresolved_by_reason: { account_not_restored: 1 }, nonposting: 0, unlinked_names: 2,
   },
 }
 const plan: QuickBooksBackupHistoryPlan = {
@@ -60,13 +60,37 @@ describe('Backup history import', () => {
     const importButton = wrapper.get<HTMLButtonElement>('[data-testid="qbb-history-commit"]')
     expect(importButton.element.disabled).toBe(true)
     expect(wrapper.text()).toContain('I confirm importing 3 transactions into North Company.')
+    expect(wrapper.get('[data-testid="qbb-history-missing-accounts"]').text())
+      .toContain('Transactions that use accounts that were not restored: 1.')
     await wrapper.get('[data-testid="qbb-history-confirm"]').setValue(true)
+    // Leaving out transactions whose accounts were not restored needs a second yes.
+    expect(importButton.element.disabled).toBe(true)
+    await importButton.trigger('click')
+    await flushPromises()
+    expect(api.commitBackupHistory).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="qbb-history-accept-missing"]').setValue(true)
+    expect(importButton.element.disabled).toBe(false)
     await importButton.trigger('click')
     await flushPromises()
     expect(api.commitBackupHistory).toHaveBeenCalledWith('north', 'run-1', 'backup-1', {
-      fencing_token: 2, source_sha256: 'sha', approval: plan.approval, destination: 'North Company',
+      fencing_token: 2, source_sha256: 'sha', approval: plan.approval, destination: 'North Company', accept_missing_accounts: true,
     })
     expect(wrapper.emitted('started')).toEqual([[job]])
+  })
+
+  it('requires acknowledgement when missing-account transactions fall outside the sample', async () => {
+    const unreadable = { lines: 2, amount_cents: 0, reason: 'unreadable' as const }
+    const { wrapper } = setup({ ...plan, result: { ...result, backup: {
+      unresolved: Array.from({ length: 2000 }, () => unreadable),
+      unresolved_total: 2007,
+      unresolved_by_reason: { unreadable: 2000, account_not_restored: 7 },
+      nonposting: 0, unlinked_names: 2,
+    } } })
+    await wrapper.get('[data-testid="qbb-history-preview"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="qbb-history-confirm"]').setValue(true)
+    expect(wrapper.get('[data-testid="qbb-history-missing-accounts"]').text()).toContain('were not restored: 7.')
+    expect(wrapper.get<HTMLButtonElement>('[data-testid="qbb-history-commit"]').element.disabled).toBe(true)
   })
 
   it('offers no import when nothing new can be imported', async () => {

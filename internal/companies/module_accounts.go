@@ -48,7 +48,7 @@ func ensureInventoryAccounts(tx core.App, company *core.Record, actor *access.Pr
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			seed := AccountSeed{Code: row.Code, Name: row.Name, Subtype: row.Subtype, IsSystem: row.IsSystem}
-			ids, err := seedChart(tx, company.Id, actor, []AccountSeed{seed})
+			ids, err := seedChart(tx, company.Id, actor, []AccountSeed{seed}, false)
 			if err != nil {
 				return err
 			}

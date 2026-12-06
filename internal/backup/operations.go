@@ -338,6 +338,11 @@ func ArchivePath(app core.App, operation *core.Record) string {
 	return (&Operations{app: app}).path(operation.GetString("archive"))
 }
 
+// RemoveArchive deletes an operation's stored bundle by name in this installation.
+func RemoveArchive(app core.App, name string) error {
+	return (&Operations{app: app}).removeArchive(name)
+}
+
 func (s *Operations) removeArchive(name string) error {
 	if path := s.path(name); path != "" {
 		if err := os.Remove(path); !errors.Is(err, os.ErrNotExist) {

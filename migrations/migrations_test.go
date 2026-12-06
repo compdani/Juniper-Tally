@@ -42,8 +42,8 @@ func TestBaselineFreshInstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply app migrations on fresh DB: %v", err)
 	}
-	if !slices.Equal(applied, []string{"1795700000_baseline.go"}) {
-		t.Fatalf("applied migrations = %v, want a single baseline", applied)
+	if !slices.Equal(applied, []string{"1795700000_baseline.go", "1795700001_company_file_cleanup.go"}) {
+		t.Fatalf("applied migrations = %v, want baseline and file cleanup migrations", applied)
 	}
 	for _, check := range []struct {
 		collection, field string
@@ -418,10 +418,13 @@ func TestBaselineFreshInstall(t *testing.T) {
 		t.Fatalf("declarative users.CreateRule allowed signup while registrations_enabled=false: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
+	if _, err := runner.Down(1); err != nil {
+		t.Fatalf("roll back file cleanup migration: %v", err)
+	}
 	if _, err := runner.Down(1); err == nil || !strings.Contains(err.Error(), "baseline cannot be rolled back") {
 		t.Fatalf("baseline rollback error = %v", err)
 	}
-	if reapplied, err := runner.Up(); err != nil || len(reapplied) != 0 {
+	if reapplied, err := runner.Up(); err != nil || !slices.Equal(reapplied, []string{"1795700001_company_file_cleanup.go"}) {
 		t.Fatalf("migration history changed after rejected rollback: %v, %v", reapplied, err)
 	}
 }

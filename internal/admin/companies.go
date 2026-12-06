@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -14,6 +14,7 @@ import (
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/backup"
 	"github.com/compdani/lineledger/internal/companies"
+	"github.com/compdani/lineledger/internal/reporting"
 )
 
 const companiesPerPage = 25
@@ -273,7 +274,6 @@ func (s *Service) handlePurgeCompany(e *core.RequestEvent) error {
 	if body.Name != company.GetString("name") {
 		return validationError(e, map[string][]string{"name": {"The company name does not match."}})
 	}
-	var files, archives []string
 	err = s.app.RunInTransaction(func(tx core.App) error {
 		live, err := tx.FindRecordById(auth.CollectionCompanies, company.Id)
 		if err != nil {
@@ -286,7 +286,9 @@ func (s *Service) handlePurgeCompany(e *core.RequestEvent) error {
 		if err != nil {
 			return err
 		}
-		files, archives = collected, bundles
+		if err := queueCompanyFileCleanup(tx, live.Id, collected, bundles); err != nil {
+			return err
+		}
 		// The purge and its record commit together.
 		return s.recordAdminEventOn(tx, e, "company_purged", "", "", call.user.Email(), map[string]any{
 			"company_id": company.Id,
@@ -299,18 +301,8 @@ func (s *Service) handlePurgeCompany(e *core.RequestEvent) error {
 		s.app.Logger().Error("company purge failed", "company", company.Id, "error", err)
 		return e.InternalServerError("Couldn't purge the company.", err)
 	}
-	for _, archive := range archives {
-		_ = os.Remove(archive)
-	}
-	if len(files) != 0 {
-		if fsys, err := s.app.NewFilesystem(); err == nil {
-			for _, path := range files {
-				_ = fsys.Delete(path)
-			}
-			_ = fsys.Close()
-		}
-	}
-	return e.JSON(http.StatusOK, map[string]any{"purged": true})
+	pending := !s.finishCompanyFileCleanup(company.Id)
+	return e.JSON(http.StatusOK, map[string]any{"purged": true, "file_cleanup_pending": pending})
 }
 
 // companyWipePhrase is typed on the last confirmation screen.
@@ -364,7 +356,6 @@ func (s *Service) handleWipeCompany(e *core.RequestEvent) error {
 	if len(fields) > 0 {
 		return validationError(e, fields)
 	}
-	var files []string
 	var rows int
 	err = s.app.RunInTransaction(func(tx core.App) error {
 		live, err := tx.FindRecordById(auth.CollectionCompanies, company.Id)
@@ -374,8 +365,12 @@ func (s *Service) handleWipeCompany(e *core.RequestEvent) error {
 		if !live.GetDateTime("deleted_at").IsZero() {
 			return errors.New("the company was deleted before it was wiped")
 		}
-		files, rows, err = wipeCompanyRows(tx, live)
+		files, wiped, err := wipeCompanyRows(tx, live)
 		if err != nil {
+			return err
+		}
+		rows = wiped
+		if err := queueCompanyFileCleanup(tx, live.Id, files, nil); err != nil {
 			return err
 		}
 		if err := companies.ReseedForImport(tx, live, call.principal); err != nil {
@@ -393,16 +388,11 @@ func (s *Service) handleWipeCompany(e *core.RequestEvent) error {
 		s.app.Logger().Error("company wipe failed", "company", company.Id, "error", err)
 		return e.InternalServerError("Couldn't wipe the company's data.", err)
 	}
-	if len(files) != 0 {
-		if fsys, err := s.app.NewFilesystem(); err == nil {
-			for _, path := range files {
-				_ = fsys.Delete(path)
-			}
-			_ = fsys.Close()
-		}
-	}
+	pending := !s.finishCompanyFileCleanup(company.Id)
 	updated, _ := s.targetCompany(company.Id)
-	return e.JSON(http.StatusOK, map[string]any{"wiped": true, "rows": rows, "company": s.companyRow(updated)})
+	return e.JSON(http.StatusOK, map[string]any{
+		"wiped": true, "rows": rows, "company": s.companyRow(updated), "file_cleanup_pending": pending,
+	})
 }
 
 // wipeCompanyRows deletes the company's books (see handleWipeCompany) and
@@ -430,6 +420,9 @@ func wipeCompanyRows(tx core.App, company *core.Record) (files []string, rows in
 	if err := tx.Save(company); err != nil {
 		return nil, 0, err
 	}
+	if err := clearWipedReportAccounts(tx, company.Id); err != nil {
+		return nil, 0, err
+	}
 	if err := purgeAuditChain(tx, company.Id); err != nil {
 		return nil, 0, err
 	}
@@ -438,6 +431,40 @@ func wipeCompanyRows(tx core.App, company *core.Record) (files []string, rows in
 		return nil, 0, err
 	}
 	return files, rows, nil
+}
+
+// Combined reports can contain accounts from several companies in one line.
+func clearWipedReportAccounts(tx core.App, companyID string) error {
+	ids, err := filterIDs(tx, "report_groups", "EXISTS (SELECT 1 FROM json_each(companies) WHERE value = {:company})", dbx.Params{"company": companyID})
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	groups, err := tx.FindRecordsByIds("report_groups", ids)
+	if err != nil {
+		return err
+	}
+	for _, group := range groups {
+		var settings reporting.CombinedSettings
+		if err := group.UnmarshalJSONField("settings", &settings); err != nil {
+			return err
+		}
+		changed := false
+		for i := range settings.Lines {
+			line := &settings.Lines[i]
+			before := len(line.Accounts)
+			line.Accounts = slices.DeleteFunc(line.Accounts, func(account reporting.CombinedAccount) bool {
+				return account.Company == companyID
+			})
+			changed = changed || len(line.Accounts) != before
+		}
+		if changed {
+			group.Set("settings", settings)
+			if err := tx.Save(group); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // purgeCompanyRows removes a soft-deleted company and every tenant-owned row,
@@ -457,7 +484,7 @@ func purgeCompanyRows(tx core.App, company *core.Record) (files, archivePaths []
 	}
 	var archives []string
 	for _, bundle := range bundles {
-		archives = append(archives, backup.ArchivePath(tx, bundle))
+		archives = append(archives, bundle.GetString("archive"))
 	}
 	for _, name := range []string{"logo", "document_logo"} {
 		files = append(files, recordFileField(company, name)...)

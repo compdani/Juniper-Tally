@@ -850,11 +850,17 @@ async function skipCurrentStep(): Promise<void> {
   })
 }
 
+// Finishing locks the books and closes the run. It is shown as working until
+// the server answers, then the wizard closes onto the dashboard.
+const finalizing = ref(false)
+
 async function finalizeRun(): Promise<void> {
   const current = run.value
-  if (!current) {
+  if (!current || finalizing.value) {
     return
   }
+  finalizing.value = true
+  let finished = false
   await perform(async () => {
     const lock = current.mode === 'opening_balance' ? true : lockAtHistoryStart.value
     const updated = await api.finalizeRun(slug.value, lock)
@@ -863,7 +869,12 @@ async function finalizeRun(): Promise<void> {
     backupJob.value = null
     statusText.value =
       updated.status === 'completed' ? t('quickbooksRunCompleted') : t('quickbooksFinalized')
+    finished = updated.status === 'completed'
   })
+  finalizing.value = false
+  if (finished) {
+    await router.push({ name: 'staff-home', params: { company: slug.value }, query: { quickbooks: 'imported' } })
+  }
 }
 
 async function rollback(): Promise<void> {
@@ -1379,6 +1390,10 @@ onBeforeUnmount(() => {
             </li>
           </ul>
 
+          <div v-if="finalizing" class="mt-5 flex items-start gap-3 rounded-lg border border-border bg-muted p-4 text-sm" role="status" aria-live="polite" data-testid="finalizing">
+            <span class="mt-0.5 inline-block size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />
+            <span><strong class="font-medium">{{ t('quickbooksFinalizing') }}</strong><br>{{ t('quickbooksFinalizingHint') }}</span>
+          </div>
           <div v-if="run.mode === 'opening_balance'" class="mt-5 space-y-3">
             <p class="text-sm">
               {{ t('quickbooksOpeningFinalize', { date: run.conversion_date }) }}
@@ -1390,7 +1405,7 @@ onBeforeUnmount(() => {
               :disabled="busy || run.status === 'completed'"
               @click="finalizeRun"
             >
-              {{ t('quickbooksFinalizeLock') }}
+              {{ finalizing ? t('working') : t('quickbooksFinalizeLock') }}
             </button>
           </div>
 
@@ -1413,7 +1428,7 @@ onBeforeUnmount(() => {
                 :disabled="busy || run.status === 'completed'"
                 @click="finalizeRun"
               >
-                {{ t('quickbooksFinalize') }}
+                {{ finalizing ? t('working') : t('quickbooksFinalize') }}
               </button>
               <button
                 type="button"

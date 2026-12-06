@@ -15,10 +15,11 @@ import (
 // QuickBooksBackupHistoryRequest previews or approves the import of a
 // backup's staged transaction history.
 type QuickBooksBackupHistoryRequest struct {
-	Fence       int    `json:"fencing_token"`
-	SourceHash  string `json:"source_sha256"`
-	Approval    string `json:"approval,omitempty"`
-	Destination string `json:"destination,omitempty"`
+	Fence                 int    `json:"fencing_token"`
+	SourceHash            string `json:"source_sha256"`
+	Approval              string `json:"approval,omitempty"`
+	Destination           string `json:"destination,omitempty"`
+	AcceptMissingAccounts bool   `json:"accept_missing_accounts,omitempty"`
 }
 
 // QuickBooksBackupHistoryType counts the importable transactions of one
@@ -96,6 +97,9 @@ func (s *Service) ImportQuickBooksBackupHistory(ctx context.Context, actor *acce
 	})
 	if err != nil {
 		return QuickBooksJobView{}, err
+	}
+	if plan.Result.Backup.UnresolvedByReason[QuickBooksBackupUnresolvedAccountsGap] > 0 && !req.AcceptMissingAccounts {
+		return QuickBooksJobView{}, fmt.Errorf("%w: confirm leaving out transactions that use accounts that were not restored", ErrInvalidCommand)
 	}
 	view, err := s.EnqueueQuickBooksReplayJob(ctx, actor, companyID, QuickBooksReplayJobPayload{BackupJobID: jobID})
 	if err != nil {

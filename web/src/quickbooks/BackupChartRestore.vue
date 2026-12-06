@@ -63,6 +63,14 @@ const visibleRows = computed(() => rows.value.slice((page.value - 1) * pageSize,
 const blockedByErrors = computed(() => (plan.value?.result.summary.errors ?? 0) > 0)
 const eligibleVisible = computed(() => visibleRows.value.filter(({ source }) => !source.exclusion).map(({ source }) => source.id))
 const allVisibleSelected = computed(() => eligibleVisible.value.every((id) => selectionSet.value.has(id)))
+// Every account the backup can restore. Transactions that use an account left
+// out cannot be imported later, so leaving some out is called out.
+const eligibleAll = computed(() => (review.value?.rows ?? []).filter((row) => !row.exclusion).map((row) => row.id))
+const unselectedCount = computed(() => eligibleAll.value.filter((id) => !selectionSet.value.has(id)).length)
+
+function selectAll() {
+  selected.value = [...new Set([...selected.value, ...eligibleAll.value])]
+}
 
 async function request(action: () => Promise<void>) {
   if (busy.value) return
@@ -159,7 +167,14 @@ onMounted(load)
           errors: plan.result.summary.errors,
         }) }}
       </p>
-      <p v-else class="text-sm">{{ t('quickbooksBackupSelected', { count: selected.length }) }}</p>
+      <p v-else class="text-sm">{{ t('quickbooksBackupChartSelectedOf', { count: selected.length, total: eligibleAll.length }) }}</p>
+      <p v-if="plan?.result.summary.linked_existing" class="text-sm">
+        {{ t('quickbooksBackupChartLinkExisting', { count: plan.result.summary.linked_existing }) }}
+      </p>
+      <p v-if="selected.length && unselectedCount" role="status" data-testid="qbb-chart-unselected"
+        class="rounded-md border border-warning bg-warning-bg p-3 text-sm text-warning-foreground">
+        {{ t('quickbooksBackupChartUnselected', { count: unselectedCount }) }}
+      </p>
       <Notice v-if="blockedByErrors" kind="error" :message="t('quickbooksBackupChartErrorsBlock')" />
       <div v-if="plan?.result.starter?.length" class="space-y-2 rounded-md border border-border p-3 text-sm" data-testid="qbb-chart-starter">
         <p class="font-medium">{{ t('quickbooksBackupStarterTitle') }}</p>
@@ -214,7 +229,13 @@ onMounted(load)
       <UiPagination v-if="pages > 1" class="justify-end" :page="page" :pages="pages" :disabled="busy"
         label="Chart preview pages" @change="page = $event" />
       <div v-if="!plan" class="flex flex-wrap gap-2">
-        <button v-if="eligibleVisible.length" type="button" class="ui-button ui-button-outline" :disabled="busy" @click="changeVisibleSelection">
+        <button v-if="unselectedCount" type="button" class="ui-button ui-button-outline" data-testid="qbb-chart-select-all" :disabled="busy" @click="selectAll">
+          {{ t('quickbooksBackupChartSelectAll', { count: eligibleAll.length }) }}
+        </button>
+        <button v-if="selected.length" type="button" class="ui-button ui-button-outline" :disabled="busy" @click="selected = []">
+          {{ t('quickbooksBackupChartClearAll') }}
+        </button>
+        <button v-if="eligibleVisible.length && pages > 1" type="button" class="ui-button ui-button-outline" :disabled="busy" @click="changeVisibleSelection">
           {{ t(allVisibleSelected ? 'quickbooksBackupDeselectPage' : 'quickbooksBackupSelectPage') }}
         </button>
         <button type="button" class="ui-button ui-button-primary" :disabled="busy || !selected.length"

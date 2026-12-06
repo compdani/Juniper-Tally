@@ -233,7 +233,7 @@ func TestQuickBooksBackupGoldImport(t *testing.T) {
 	if plan.Approval == "" {
 		t.Fatal("history preview has no approval")
 	}
-	raw, _ := json.Marshal(ledger.QuickBooksBackupHistoryRequest{Fence: run.FencingToken, SourceHash: sourceHash, Approval: plan.Approval, Destination: plan.Destination})
+	raw, _ := json.Marshal(ledger.QuickBooksBackupHistoryRequest{Fence: run.FencingToken, SourceHash: sourceHash, Approval: plan.Approval, Destination: plan.Destination, AcceptMissingAccounts: true})
 	var queued ledger.QuickBooksJobView
 	e.json(http.MethodPost, historyPath+"/commit", string(raw), e.ownerTok, http.StatusAccepted, &queued)
 	runAll(0)

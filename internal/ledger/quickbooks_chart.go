@@ -68,6 +68,7 @@ type QuickBooksChartSummary struct {
 	Rows            int `json:"rows"`
 	Created         int `json:"created"`
 	SkippedExisting int `json:"skipped_existing"`
+	LinkedExisting  int `json:"linked_existing,omitempty"`
 	WouldCreate     int `json:"would_create"`
 	Errors          int `json:"errors"`
 }
@@ -277,6 +278,7 @@ func (s *Service) runQuickBooksChartInTx(
 	importedByPath := make(map[string]chartAccountEntry)
 	// Restore leaves existing accounts out of byPath, so it tracks their paths
 	// here to avoid creating a second account under the same name and parent.
+	restoreByID := make(map[string]chartAccountEntry)
 	restorePaths := make(map[string]chartAccountEntry)
 	restorePathsAmbiguous := make(map[string]bool)
 
@@ -302,7 +304,7 @@ func (s *Service) runQuickBooksChartInTx(
 		}
 		byCode[acc.Code] = entry
 		if restore != nil {
-			restore.byID[acc.RecordID] = entry
+			restoreByID[acc.RecordID] = entry
 			if _, seen := restorePaths[pathKey]; seen {
 				restorePathsAmbiguous[pathKey] = true
 			}
@@ -374,6 +376,39 @@ func (s *Service) runQuickBooksChartInTx(
 
 	nowUTC := time.Now().UTC()
 
+	linkedRows := make(map[string]int)
+	if restore != nil {
+		for row, recordID := range restore.applied {
+			linkedRows[recordID] = row
+		}
+	}
+	reuseBackupAccount := func(row int, existing chartAccountEntry, sourceCode string) error {
+		if linkedRow := linkedRows[existing.recordID]; linkedRow != 0 && linkedRow != row {
+			addError(row, "This destination account is already linked to another account in the backup.")
+			return nil
+		}
+		if linkedRows[existing.recordID] == 0 {
+			if commit {
+				rec, err := txApp.FindRecordById(CollectionAccounts, existing.recordID)
+				if err != nil {
+					return err
+				}
+				if err := writeAccountAuditRow(txApp, tenant, nowUTC, auditActionAccountCreated, rec.Id, map[string]any{
+					"account": snapshotAccount(txApp, rec), "attributes": AuditModelAttributes(rec),
+					"quickbooks_backup": restore.reference(row), "reused": true,
+				}); err != nil {
+					return err
+				}
+			}
+			linkedRows[existing.recordID] = row
+			res.Summary.LinkedExisting++
+		}
+		res.Summary.SkippedExisting++
+		addPreview(QuickBooksChartPreviewRow{Row: row, Code: existing.code, Name: existing.name,
+			Action: QuickBooksChartActionSkipExists, AccountID: existing.publicID, SourceCode: sourceCode})
+		return nil
+	}
+
 	for i, row := range chart.Rows {
 		rowNum := row.Row
 		if rowNum <= 0 {
@@ -414,6 +449,22 @@ func (s *Service) runQuickBooksChartInTx(
 		sourceCode := ""
 		if restore != nil {
 			selected := restore.selected[rowNum]
+			if prior, applied := restore.applied[rowNum]; applied {
+				existing, found := restoreByID[prior]
+				if !found {
+					if selected {
+						addError(rowNum, "The account previously restored from this backup has been removed.")
+					}
+					continue
+				}
+				byPath[pathKey] = existing
+				if selected {
+					if err := reuseBackupAccount(rowNum, existing, ""); err != nil {
+						return QuickBooksChartResult{}, err
+					}
+				}
+				continue
+			}
 			existing, found := byCode[code]
 			if code == "" {
 				existing, found = importedByPath[pathKey]
@@ -424,21 +475,7 @@ func (s *Service) runQuickBooksChartInTx(
 					continue
 				}
 			}
-			holder, held := byCode[code]
-			prior, applied := restore.applied[rowNum]
-			if applied {
-				existing, found = restore.byID[prior]
-				// An account restored under a new number because another
-				// account held the backup's number keeps that new number.
-				renumbered := found && code != "" && held && holder.recordID != prior &&
-					strings.HasPrefix(strings.ToLower(existing.code), strings.ToLower(code)+"-")
-				if !found || (code != "" && existing.code != code && !renumbered) {
-					if selected {
-						addError(rowNum, "The account previously restored from this backup has moved or been removed.")
-					}
-					continue
-				}
-			}
+
 			if found || (code != "" && existingCodesFolded[strings.ToLower(code)]) {
 				parentMatches := existing.parentRecordID == "" && parentLabel == ""
 				if parent, ok := byPath[strings.ToLower(parentLabel)]; ok && parent.recordID != "" {
@@ -446,7 +483,7 @@ func (s *Service) runQuickBooksChartInTx(
 				}
 				if !found || !parentMatches || !strings.EqualFold(existing.label, path) ||
 					!strings.EqualFold(existing.name, name) || existing.subtype != subtypeRaw {
-					if applied || code == "" {
+					if code == "" {
 						if selected {
 							addError(rowNum, "An existing account conflicts with this backup account's code, type or hierarchy.")
 						}
@@ -469,9 +506,9 @@ func (s *Service) runQuickBooksChartInTx(
 						default:
 							byPath[pathKey] = same
 							if selected {
-								res.Summary.SkippedExisting++
-								addPreview(QuickBooksChartPreviewRow{Row: rowNum, Code: same.code, Name: name,
-									Action: QuickBooksChartActionSkipExists, AccountID: same.publicID, SourceCode: code})
+								if err := reuseBackupAccount(rowNum, same, code); err != nil {
+									return QuickBooksChartResult{}, err
+								}
 							}
 						}
 						continue
@@ -485,9 +522,9 @@ func (s *Service) runQuickBooksChartInTx(
 				} else {
 					byPath[pathKey] = existing
 					if selected {
-						res.Summary.SkippedExisting++
-						addPreview(QuickBooksChartPreviewRow{Row: rowNum, Code: existing.code, Name: name,
-							Action: QuickBooksChartActionSkipExists, AccountID: existing.publicID})
+						if err := reuseBackupAccount(rowNum, existing, ""); err != nil {
+							return QuickBooksChartResult{}, err
+						}
 					}
 					continue
 				}
@@ -506,9 +543,9 @@ func (s *Service) runQuickBooksChartInTx(
 					addError(rowNum, "An existing account with this name and parent is a different type of account.")
 				default:
 					byPath[pathKey] = existing
-					res.Summary.SkippedExisting++
-					addPreview(QuickBooksChartPreviewRow{Row: rowNum, Code: existing.code, Name: name,
-						Action: QuickBooksChartActionSkipExists, AccountID: existing.publicID})
+					if err := reuseBackupAccount(rowNum, existing, ""); err != nil {
+						return QuickBooksChartResult{}, err
+					}
 				}
 				continue
 			}
@@ -627,12 +664,7 @@ func (s *Service) runQuickBooksChartInTx(
 				normalBalance: normalBalance,
 			}
 			if restore != nil {
-				source := restore.sourceAccounts[rowNum]
-				norm.quickBooksBackup = &quickBooksBackupAccountReference{
-					SourceSHA256: restore.sourceHash, SourceID: source.ID,
-					SourceParentID: source.ParentID, SourceTypeCode: source.TypeCode,
-					ServiceChargeID: source.ServiceChargeID, InterestID: source.InterestID,
-				}
+				norm.quickBooksBackup = restore.reference(rowNum)
 			}
 			created, err := createAccount(txApp, tenant, norm, nowUTC)
 			if err != nil {

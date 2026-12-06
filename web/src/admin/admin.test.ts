@@ -6,7 +6,9 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { resetClients } from '@/auth/clients'
 import { clearRememberedMe, rememberMe } from '@/auth/session'
 import { en } from '@/i18n/en'
+import UiModal from '@/components/ui/UiModal.vue'
 import {
+  AdminApiError,
   createAdminApi,
   type AdminApi,
   type AdminCompanyDetail,
@@ -297,6 +299,33 @@ describe('site admin console', () => {
     finish({ wiped: true, rows: 1234 })
     await flushPromises()
     expect(wrapper.text()).toContain('Wiped Acme: 1234 records removed.')
+  })
+
+  it('returns from password confirmation with a fresh wipe dialog', async () => {
+    const api = fakeApi({
+      wipeCompany: vi.fn(async () => { throw new AdminApiError(403, 'Confirm your identity with your password to continue.') }),
+    })
+    const wrapper = await mountAt(AdminCompanyView, '/admin/companies/c1', api)
+    await flushPromises()
+    await wrapper.get('[data-testid="wipe-company"]').trigger('click')
+    await wrapper.get('[data-testid="wipe-understood"]').setValue(true)
+    await wrapper.get('[data-testid="wipe-next"]').trigger('click')
+    await wrapper.get('[data-testid="wipe-name"]').setValue('Acme')
+    await wrapper.get('[data-testid="wipe-next"]').trigger('click')
+    await wrapper.get('[data-testid="wipe-phrase"]').setValue('WIPE')
+    await wrapper.get('[data-testid="wipe-confirm"]').trigger('click')
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as { $router: ReturnType<typeof createRouter> }
+    const current = vm.$router.currentRoute.value
+    expect(current.name).toBe('admin-confirm-password')
+    expect(current.query.from).toBe('/admin/companies/c1')
+    expect(wrapper.getComponent(UiModal).props('open')).toBe(false)
+    await vm.$router.replace('/admin/companies/c1')
+    await wrapper.get('[data-testid="wipe-company"]').trigger('click')
+    expect(wrapper.get('[data-testid="wipe-dialog"]').text()).toContain('Step 1 of 3')
+    expect(wrapper.get('[data-testid="wipe-next"]').attributes('disabled')).toBeDefined()
+    expect(api.wipeCompany).toHaveBeenCalledTimes(1)
   })
 
   it('shows progress while a company is deleted permanently', async () => {

@@ -86,7 +86,7 @@ const INSIGHT = {
   cta: { route: '/acme/reports/cash-flow', label: 'View cash flow' },
 }
 
-async function mountView(fake: ReturnType<typeof makeFake>) {
+async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/dashboard') {
   rememberMe({
     id: 'user-1',
     email: 'ada@example.test',
@@ -104,7 +104,7 @@ async function mountView(fake: ReturnType<typeof makeFake>) {
       { path: '/:company/reports/:report', name: 'report', component: { template: '<div />' } },
     ],
   })
-  await router.push('/acme/dashboard')
+  await router.push(path)
   await router.isReady()
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(StaffHomeView, {
@@ -172,6 +172,14 @@ describe('StaffHomeView dashboard', () => {
     expect(wrapper.get('[data-testid="dashboard-position"] tbody').text()).not.toContain('Payable')
     expect(wrapper.find('[data-testid="dashboard-receivable"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="dashboard-import-banner"]').exists()).toBe(false)
+  })
+
+  it('confirms a finished QuickBooks import only when the wizard sent the user here', async () => {
+    const plain = await mountView(makeFake())
+    expect(plain.wrapper.find('[data-testid="dashboard-import-done"]').exists()).toBe(false)
+
+    const done = await mountView(makeFake(), '/acme/dashboard?quickbooks=imported')
+    expect(done.wrapper.get('[data-testid="dashboard-import-done"]').text()).toContain('Your QuickBooks import is complete')
   })
 
   it('shows and dismisses the QuickBooks resume banner', async () => {

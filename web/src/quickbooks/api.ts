@@ -420,6 +420,7 @@ export interface QuickBooksChartSummary {
   rows: number
   created: number
   skipped_existing: number
+  linked_existing?: number
   would_create: number
   errors: number
 }
@@ -527,6 +528,7 @@ export interface QuickBooksBackupUnresolvedTransaction {
 export interface QuickBooksBackupReplaySummary {
   unresolved: QuickBooksBackupUnresolvedTransaction[]
   unresolved_total: number
+  unresolved_by_reason?: Partial<Record<QuickBooksBackupUnresolvedTransaction['reason'], number>>
   nonposting: number
   unlinked_names: number
 }
@@ -536,6 +538,7 @@ export interface QuickBooksBackupHistoryRequest {
   source_sha256: string
   approval?: string
   destination?: string
+  accept_missing_accounts?: boolean
 }
 
 export interface QuickBooksBackupHistoryPlan {

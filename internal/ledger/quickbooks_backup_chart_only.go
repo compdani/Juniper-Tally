@@ -90,20 +90,35 @@ func planBackupChartOnly(
 ) ([]chartAccountSnapshot, []QuickBooksChartStarterRow, error) {
 	companyID := tenant.Company.Id
 	var flagged []starterAccount
-	query := txApp.DB().NewQuery(`SELECT id, public_id, parent, code, name, type, subtype, deleted_at, is_system
-		FROM ` + CollectionAccounts + ` WHERE company = {:company} AND deleted_at = '' ORDER BY public_id ASC, id ASC`).
-		Bind(dbx.Params{"company": companyID})
-	if ctx != nil {
-		query = query.WithContext(ctx)
-	}
+	// Legacy setup seeds have an attributes-only creation audit. Recognize the
+	// two non-system import defaults by their original and current chart values.
+	query := txApp.DB().NewQuery(`SELECT a.id, a.public_id, a.parent, a.code, a.name, a.type, a.subtype, a.deleted_at, a.is_system
+		FROM accounts AS a
+		WHERE a.company = {:company} AND a.deleted_at = ''
+		  AND EXISTS (
+		    SELECT 1 FROM ll_audit_rows AS ar
+		    WHERE ar.company = a.company AND ar.resource_type = 'account' AND ar.resource_id = a.id
+		      AND ar.action = 'account.created' AND (
+		        json_extract(ar.payload, '$.chart_seed') = 1 OR
+		        (json_type(ar.payload, '$.chart_seed') IS NULL AND json_type(ar.payload, '$.account') IS NULL AND json_type(ar.payload, '$.quickbooks_backup') IS NULL
+		         AND (a.is_system = 1 OR
+		              (a.code = '1000' AND a.name = 'Checking' AND a.subtype = 'bank') OR
+		              (a.code = '3000' AND a.name = 'Opening Balance Equity' AND a.subtype = 'equity'))
+		         AND json_extract(ar.payload, '$.attributes.code') = a.code
+		         AND json_extract(ar.payload, '$.attributes.name') = a.name
+		         AND json_extract(ar.payload, '$.attributes.subtype') = a.subtype)
+		      )
+		  )
+		  AND NOT EXISTS (
+		    SELECT 1 FROM ll_audit_rows AS ar
+		    WHERE ar.company = a.company AND ar.resource_type = 'account' AND ar.resource_id = a.id
+		      AND ar.action = 'account.created' AND json_extract(ar.payload, '$.quickbooks_backup.id') > 0
+		  )
+		ORDER BY a.public_id ASC, a.id ASC`).Bind(dbx.Params{"company": companyID}).WithContext(ctx)
 	if err := query.All(&flagged); err != nil {
 		return nil, nil, fmt.Errorf("load starting accounts: %w", err)
 	}
 
-	fromBackup := make(map[string]bool, len(restore.applied))
-	for _, recordID := range restore.applied {
-		fromBackup[recordID] = true
-	}
 	// Backup rows already restored, or already matching an account exactly,
 	// are not offered to a starting account.
 	claimed := make(map[int]bool)
@@ -113,8 +128,8 @@ func planBackupChartOnly(
 			claimed[i] = true
 			continue
 		}
-		for _, acc := range flagged {
-			if acc.ParentID == "" && strings.TrimSpace(row.ParentLabel) == "" && row.Code != "" &&
+		for _, acc := range accounts {
+			if acc.DeletedAt == "" && acc.ParentID == "" && strings.TrimSpace(row.ParentLabel) == "" && row.Code != "" &&
 				acc.Code == row.Code && strings.EqualFold(acc.Name, row.Name) && acc.Type == string(row.Subtype.AccountType()) {
 				claimed[i] = true
 				exact[acc.RecordID] = true
@@ -128,7 +143,7 @@ func planBackupChartOnly(
 		removed   = map[string]bool{}
 	)
 	for _, acc := range flagged {
-		if fromBackup[acc.RecordID] || exact[acc.RecordID] {
+		if exact[acc.RecordID] {
 			continue
 		}
 		if row := starterCandidate(acc, chart, claimed); row >= 0 {
@@ -143,7 +158,7 @@ func planBackupChartOnly(
 		case strings.EqualFold(acc.Name, openingBalanceEquityName) && restore.keepOpeningEquity:
 			reason = quickBooksStarterRequired
 		default:
-			inUse, err := starterAccountInUse(txApp, companyID, acc.RecordID)
+			inUse, err := starterAccountInUse(txApp, companyID, acc)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -163,7 +178,7 @@ func planBackupChartOnly(
 	// account keeps its own number.
 	backupCodes := make(map[string]bool, len(chart.Rows))
 	for _, row := range chart.Rows {
-		if code := strings.ToLower(strings.TrimSpace(row.Code)); code != "" && restore.selected[row.Row] {
+		if code := strings.ToLower(strings.TrimSpace(row.Code)); code != "" && restore.selected[row.Row] && restore.applied[row.Row] == "" {
 			backupCodes[code] = true
 		}
 	}
@@ -236,6 +251,7 @@ func planBackupChartOnly(
 	for _, adoption := range adoptions {
 		byRecord[adoption.account.RecordID] = adoption
 		row := &chart.Rows[adoption.row]
+		row.Code = adoption.code
 		row.Subtype = quickbooks.Subtype(adoption.account.Subtype)
 		row.Type = row.Subtype.AccountType()
 	}
@@ -297,7 +313,8 @@ func starterCandidate(acc starterAccount, chart *quickbooks.Chart, claimed map[i
 
 // starterAccountInUse reports whether anything points at the account: a
 // journal line or any record field that references accounts.
-func starterAccountInUse(txApp core.App, companyID, recordID string) (bool, error) {
+func starterAccountInUse(txApp core.App, companyID string, acc starterAccount) (bool, error) {
+	recordID := acc.RecordID
 	posted, err := accountHasLedgerReference(txApp, companyID, recordID)
 	if err != nil || posted {
 		return posted, err
@@ -330,6 +347,37 @@ func starterAccountInUse(txApp core.App, companyID, recordID string) (bool, erro
 			if !errors.Is(err, sql.ErrNoRows) {
 				return false, err
 			}
+		}
+	}
+	// Match exact JSON values under known account reference keys. Array
+	// members include report account lists and combined report company/account pairs.
+	for _, ref := range accountJSONReferencesForDeletion() {
+		filter := "r.company = {:company}"
+		switch ref.table {
+		case "companies":
+			filter = "r.id = {:company}"
+		case "report_groups":
+			filter = "EXISTS (SELECT 1 FROM json_each(r.companies) WHERE value = {:company})"
+		}
+		params := dbx.Params{"company": companyID, "public": strconv.FormatInt(acc.PublicID, 10), "record": recordID}
+		var conditions []string
+		for i, key := range ref.keys {
+			param := fmt.Sprintf("key%d", i)
+			params[param] = key
+			conditions = append(conditions, "j.key = {:"+param+"}", "j.path LIKE ('%.' || {:"+param+"})")
+		}
+		if ref.table == "report_groups" {
+			conditions = append(conditions, "(j.key = 'account' AND j.path LIKE '%.accounts[%]')")
+		}
+		var found int
+		err := txApp.DB().NewQuery("SELECT 1 FROM " + ref.table + " r, json_tree(r." + ref.column + ") j WHERE " + filter +
+			" AND CAST(j.atom AS TEXT) IN ({:public}, {:record}) AND (" + strings.Join(conditions, " OR ") + ") LIMIT 1").
+			Bind(params).Row(&found)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return false, fmt.Errorf("check account references in %s.%s: %w", ref.table, ref.column, err)
 		}
 	}
 	return false, nil

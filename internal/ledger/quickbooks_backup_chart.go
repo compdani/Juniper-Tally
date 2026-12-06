@@ -87,13 +87,34 @@ type quickBooksBackupChartOptions struct {
 	sourceAccounts map[int]quickBooksBackupAccount
 	sourceHash     string
 	applied        map[int]string
-	byID           map[string]chartAccountEntry
+
 	// chartOnly replaces the starting chart: built-in accounts adopt the
 	// backup's matching accounts and unused starting accounts are removed.
 	chartOnly bool
 	// keepOpeningEquity keeps Opening Balance Equity, which the opening
 	// balance steps post against, when the backup has none.
 	keepOpeningEquity bool
+}
+
+func (restore *quickBooksBackupChartOptions) reference(row int) *quickBooksBackupAccountReference {
+	source := restore.sourceAccounts[row]
+	return &quickBooksBackupAccountReference{
+		SourceSHA256: restore.sourceHash, SourceID: source.ID,
+		SourceParentID: source.ParentID, SourceTypeCode: source.TypeCode,
+		ServiceChargeID: source.ServiceChargeID, InterestID: source.InterestID,
+	}
+}
+
+func (r QuickBooksChartResult) hasBackupChartChanges() bool {
+	if r.Summary.WouldCreate > 0 || r.Summary.LinkedExisting > 0 {
+		return true
+	}
+	for _, row := range r.Starter {
+		if row.Action == QuickBooksStarterRemoved || row.Action == QuickBooksStarterAdopted || row.NewCode != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func stageQuickBooksBackupAccounts(accounts []backup.MAUIAccount) []quickBooksBackupAccount {
@@ -263,7 +284,7 @@ func (s *Service) RestoreQuickBooksBackupChart(ctx context.Context, actor *acces
 			}
 			plan.Summary.Rows = len(options.selected)
 			response.Result = plan
-			if plan.HasErrors() || plan.Summary.WouldCreate == 0 {
+			if plan.HasErrors() || !plan.hasBackupChartChanges() {
 				if commit {
 					return fmt.Errorf("%w: the destination chart changed; preview this selection again", ErrJournalConflict)
 				}
@@ -294,7 +315,7 @@ func (s *Service) RestoreQuickBooksBackupChart(ctx context.Context, actor *acces
 				if err != nil {
 					return err
 				}
-				if applied.HasErrors() || applied.Summary.Created != plan.Summary.WouldCreate {
+				if applied.HasErrors() || applied.Summary.Created != plan.Summary.WouldCreate || applied.Summary.LinkedExisting != plan.Summary.LinkedExisting {
 					return fmt.Errorf("%w: the applied chart differs from the approved preview", ErrJournalConflict)
 				}
 				applied.Summary.Rows = plan.Summary.Rows
@@ -365,7 +386,7 @@ func prepareQuickBooksBackupChart(ctx context.Context, tx core.App, companyID st
 	chart := quickbooks.Chart{Format: "quickbooks_backup"}
 	options := quickBooksBackupChartOptions{
 		selected: make(map[int]bool), sourceAccounts: make(map[int]quickBooksBackupAccount), sourceHash: stage.SourceSHA256,
-		applied: make(map[int]string), byID: make(map[string]chartAccountEntry),
+		applied: make(map[int]string),
 	}
 	ids := make(map[uint32]bool, len(selected))
 	for _, id := range selected {

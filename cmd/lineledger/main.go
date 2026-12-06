@@ -186,6 +186,9 @@ func run() error {
 		insights.RegisterRoutes(se.Router, policy, insightService)
 		proof.RegisterRoutes(se.Router, policy)
 		maintenanceService.RegisterRoutes(se.Router)
+		if err := adminService.RegisterCompanyFileCleanup(); err != nil {
+			return fmt.Errorf("register company file cleanup: %w", err)
+		}
 		admin.RegisterRoutes(se.Router, adminService)
 		web.RegisterJournalRoutes(se.Router, policy, journals)
 		web.RegisterJournalEntryTemplateRoutes(se.Router, policy, journals)

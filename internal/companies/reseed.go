@@ -16,7 +16,7 @@ func ReseedForImport(txApp core.App, company *core.Record, actor *access.Princip
 		return fmt.Errorf("reseed company: missing company or actor")
 	}
 	rows := BuildChart(company.GetString("industry"), company.GetString("organization_type"), true, nil)
-	ids, err := seedChart(txApp, company.Id, actor, SeedRows(rows))
+	ids, err := seedChart(txApp, company.Id, actor, SeedRows(rows), true)
 	if err != nil {
 		return err
 	}
@@ -42,6 +42,11 @@ func ReseedForImport(txApp core.App, company *core.Record, actor *access.Princip
 	if err := company.UnmarshalJSONField("settings", &settings); err != nil || settings == nil {
 		settings = map[string]any{}
 	}
+	// Invoice settings store the account's public ID inside JSON.
+	if invoice, ok := settings["invoice_settings"].(map[string]any); ok {
+		delete(invoice, "default_sales_account_id")
+	}
+	company.Set("multicurrency_enabled", false)
 	setup, _ := settings["setup"].(map[string]any)
 	if setup == nil {
 		setup = map[string]any{}

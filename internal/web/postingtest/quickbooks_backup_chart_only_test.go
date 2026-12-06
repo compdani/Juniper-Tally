@@ -37,7 +37,9 @@ func TestQuickBooksBackupChartOnlyReplacesStartingChart(t *testing.T) {
 	if e.company, err = e.app.FindRecordById("companies", newCompany.ID); err != nil {
 		t.Fatal(err)
 	}
-	base := e.base(e.company.GetString("slug")) + "/import-from-quickbooks"
+	companyBase := e.base(e.company.GetString("slug"))
+	e.do(http.MethodPost, companyBase+"/accounts", `{"code":"6100","name":"Custom Expenses","subtype":"expense","active":true}`, e.ownerTok, http.StatusCreated)
+	base := companyBase + "/import-from-quickbooks"
 	var run ledger.QuickBooksMigrationRun
 	e.json(http.MethodGet, base+"/run?mode=full_history", "", e.ownerTok, http.StatusOK, &run)
 	e.json(http.MethodPatch, base+"/run/setup", `{"backup_chart_only":true}`, e.ownerTok, http.StatusOK, &run)
@@ -82,9 +84,51 @@ func TestQuickBooksBackupChartOnlyReplacesStartingChart(t *testing.T) {
 		e.json(http.MethodPost, chartPath+"/"+action, string(raw), e.ownerTok, http.StatusOK, out)
 	}
 	chartReq := ledger.QuickBooksBackupChartRequest{
-		Fence: run.FencingToken, SourceHash: fmt.Sprintf("%x", sha256.Sum256(data)), SelectedIDs: []uint32{1, 2, 3, 4, 5, 6},
+		Fence: run.FencingToken, SourceHash: fmt.Sprintf("%x", sha256.Sum256(data)), SelectedIDs: []uint32{1, 2, 4, 5},
 	}
+	checking, err := e.app.FindFirstRecordByFilter("accounts", "company = {:c} && code = '1000'", dbx.Params{"c": e.company.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := e.record("recurring_journal_entries", map[string]any{
+		"company": e.company.Id, "name": "Recurring entry", "frequency": "monthly", "day_anchor": "day_of_month",
+		"start_date": "2024-01-01", "end_type": "never",
+		"template": map[string]any{"lines": []map[string]any{{"account_id": checking.GetInt64("public_id")}}},
+	})
 	var plan ledger.QuickBooksBackupChartPlan
+	call("preview", chartReq, &plan)
+	assertCheckingKept := func() {
+		t.Helper()
+		for _, row := range plan.Result.Starter {
+			if row.Code == "1000" && row.Action == ledger.QuickBooksStarterKept && row.Reason == "in_use" {
+				return
+			}
+		}
+		t.Fatalf("Checking should be kept when referenced only in JSON: %+v", plan.Result.Starter)
+	}
+	assertCheckingKept()
+	if err := e.app.Delete(template); err != nil {
+		t.Fatal(err)
+	}
+	// Exercise the company JSON scope independently of the recurring template.
+	setInvoiceSettings := func(accountID any) {
+		t.Helper()
+		var settings map[string]any
+		if err := e.company.UnmarshalJSONField("settings", &settings); err != nil {
+			t.Fatal(err)
+		}
+		settings["invoice_settings"] = map[string]any{"default_sales_account_id": accountID}
+		e.company.Set("settings", settings)
+		if err := e.app.Save(e.company); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setInvoiceSettings(checking.GetInt64("public_id"))
+	plan = ledger.QuickBooksBackupChartPlan{}
+	call("preview", chartReq, &plan)
+	assertCheckingKept()
+	setInvoiceSettings(nil)
+	plan = ledger.QuickBooksBackupChartPlan{}
 	call("preview", chartReq, &plan)
 	if plan.Approval == "" || len(plan.Result.Errors) != 0 {
 		t.Fatalf("preview: %+v", plan.Result)
@@ -99,8 +143,7 @@ func TestQuickBooksBackupChartOnlyReplacesStartingChart(t *testing.T) {
 		"Undeposited Funds":      "adopted  1499 Undeposited Funds",
 		"Opening Balance Equity": "adopted  3000 Opening Bal Equity",
 		// Already the backup's number and name: nothing to change.
-		"Retained Earnings":               "",
-		"Employee Reimbursements Payable": "kept required 2301 ",
+		"Retained Earnings": "",
 	}
 	for name, expected := range want {
 		if got[name] != expected {
@@ -116,10 +159,36 @@ func TestQuickBooksBackupChartOnlyReplacesStartingChart(t *testing.T) {
 		return n
 	}
 	before := countAccounts()
-	if plan.Result.Summary.WouldCreate != 2 || plan.Result.Summary.SkippedExisting != 4 {
+	if plan.Result.Summary.WouldCreate != 0 || plan.Result.Summary.SkippedExisting != 4 || plan.Result.Summary.LinkedExisting != 4 {
 		t.Fatalf("summary: %+v", plan.Result.Summary)
 	}
 
+	chartReq.Approval, chartReq.Destination = plan.Approval, plan.Destination
+	var receipt ledger.QuickBooksChartSummary
+	call("commit", chartReq, &receipt)
+	if receipt.Created != 0 || receipt.LinkedExisting != 4 {
+		t.Fatalf("adoption receipt: %+v", receipt)
+	}
+	if after := countAccounts(); after != before-1 {
+		t.Fatalf("accounts: %d before, %d after adopting and removing starters", before, after)
+	}
+	var linked string
+	if err := e.app.DB().NewQuery(`SELECT a.name FROM ll_audit_rows AS ar JOIN accounts AS a ON a.id = ar.resource_id
+		WHERE ar.company = {:c} AND ar.action = 'account.created'
+		  AND json_extract(ar.payload, '$.quickbooks_backup.sha256') = {:hash}
+		  AND json_extract(ar.payload, '$.quickbooks_backup.id') = 4`).
+		Bind(dbx.Params{"c": e.company.Id, "hash": chartReq.SourceHash}).Row(&linked); err != nil || linked != "Opening Bal Equity" {
+		t.Fatalf("persisted opening equity mapping = %q, %v", linked, err)
+	}
+
+	// Restore only the previously skipped rows. The adopted and exactly
+	// reused accounts must survive even though they are outside the selection.
+	chartReq.SelectedIDs, chartReq.Approval, chartReq.Destination = []uint32{3, 6}, "", ""
+	plan = ledger.QuickBooksBackupChartPlan{}
+	call("preview", chartReq, &plan)
+	if plan.Approval == "" || plan.Result.Summary.WouldCreate != 2 {
+		t.Fatalf("follow-up preview: %+v", plan)
+	}
 	chartReq.Approval, chartReq.Destination = plan.Approval, plan.Destination
 	call("commit", chartReq, nil)
 	if after := countAccounts(); after != before+2-1 {
@@ -147,6 +216,7 @@ func TestQuickBooksBackupChartOnlyReplacesStartingChart(t *testing.T) {
 		"3000": "Opening Bal Equity/equity/false",
 		"3900": "Retained Earnings/retained_earnings/true",
 		"6000": "Rent/expense/false",
+		"6100": "Custom Expenses/expense/false",
 	} {
 		if byCode[code] != expected {
 			t.Errorf("account %s: got %q, want %q (chart %v)", code, byCode[code], expected, byCode)
@@ -157,10 +227,10 @@ func TestQuickBooksBackupChartOnlyReplacesStartingChart(t *testing.T) {
 	}
 
 	// The restored chart is recognized again, and nothing else moves.
-	chartReq.Approval, chartReq.Destination = "", ""
+	chartReq.SelectedIDs, chartReq.Approval, chartReq.Destination = []uint32{1, 2, 3, 4, 5, 6}, "", ""
 	plan = ledger.QuickBooksBackupChartPlan{}
 	call("preview", chartReq, &plan)
-	if plan.Result.Summary.WouldCreate != 0 || plan.Result.Summary.SkippedExisting != 6 || len(plan.Result.Errors) != 0 {
+	if plan.Approval != "" || plan.Result.Summary.WouldCreate != 0 || plan.Result.Summary.SkippedExisting != 6 || len(plan.Result.Errors) != 0 {
 		t.Fatalf("second preview: %+v", plan.Result)
 	}
 	for _, row := range plan.Result.Starter {

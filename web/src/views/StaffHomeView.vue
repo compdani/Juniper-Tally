@@ -193,6 +193,7 @@ onMounted(load)
 <template>
   <AppShell>
     <UiPageHeader :title="t('dashboard')" :subtitle="company ? `${company.name} · ${t('dashboardOverview')}` : undefined" />
+    <Notice v-if="route.query.quickbooks === 'imported'" class="mb-5" kind="status" :message="t('dashboardQuickBooksImported')" data-testid="dashboard-import-done" />
     <div v-if="dashboard?.quickbooks_import" class="mb-5 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-500/40 dark:bg-amber-500/10" data-testid="dashboard-import-banner">
       <UiIcon name="arrow-down-tray" class="mt-0.5 size-5 text-amber-600 dark:text-amber-400" />
       <div class="flex-1">

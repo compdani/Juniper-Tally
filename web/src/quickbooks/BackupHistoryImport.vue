@@ -49,6 +49,12 @@ const backup = computed(() => result.value?.backup)
 const unresolved = computed(() => backup.value?.unresolved ?? [])
 const pages = computed(() => Math.max(1, Math.ceil(unresolved.value.length / pageSize)))
 const visibleUnresolved = computed(() => unresolved.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+// Accounts the chart step did not restore. Their transactions are left out,
+// which leaves balances such as cash wrong, so importing needs a second yes.
+const missingAccounts = computed(() => [...new Set(unresolved.value
+  .filter((row) => row.reason === 'account_not_restored').flatMap((row) => row.accounts ?? []))])
+const missingTransactions = computed(() => plan.value ? (backup.value?.unresolved_by_reason?.account_not_restored ?? 0) : 0)
+const acceptMissing = ref(false)
 const toImport = computed(() => {
   const summary = plan.value?.result.summary
   return summary ? summary.transactions - summary.skipped_duplicate - summary.skipped_zero : 0
@@ -92,16 +98,18 @@ async function preview() {
   await run(async () => {
     plan.value = await props.api.previewBackupHistory(props.slug, props.runId, props.jobId, request())
     confirmed.value = false
+    acceptMissing.value = false
     page.value = 1
   })
 }
 
 async function commit() {
   const approved = plan.value
-  if (!approved?.approval || !confirmed.value) return
+  if (!approved?.approval || !confirmed.value || (missingTransactions.value && !acceptMissing.value)) return
   await run(async () => {
     const job = await props.api.commitBackupHistory(props.slug, props.runId, props.jobId, {
       ...request(), approval: approved.approval, destination: approved.destination,
+      ...(acceptMissing.value ? { accept_missing_accounts: true } : {}),
     })
     plan.value = undefined
     confirmed.value = false
@@ -120,6 +128,12 @@ async function commit() {
     <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
 
     <div v-if="plan" class="space-y-3" data-testid="qbb-history-plan">
+      <div v-if="missingTransactions" role="alert" class="space-y-2 rounded-md border border-destructive/40 bg-danger-bg p-3 text-sm text-destructive"
+        data-testid="qbb-history-missing-accounts">
+        <p class="font-medium">{{ t('quickbooksBackupHistoryMissingTitle', { count: missingTransactions }) }}</p>
+        <p>{{ t('quickbooksBackupHistoryMissingHint') }}</p>
+        <p v-if="missingAccounts.length" class="text-xs">{{ t('quickbooksBackupHistoryMissingExamples', { accounts: missingAccounts.slice(0, 12).join(', ') }) }}<template v-if="missingAccounts.length > 12">, …</template></p>
+      </div>
       <dl class="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <div>
           <dt class="text-xs text-muted-foreground">{{ t('quickbooksBackupHistoryToImport') }}</dt>
@@ -243,13 +257,17 @@ async function commit() {
       <input v-model="confirmed" type="checkbox" class="mt-1" data-testid="qbb-history-confirm" :disabled="busy || running" />
       {{ t('quickbooksBackupHistoryConfirm', { count: toImport, company: plan.destination }) }}
     </label>
+    <label v-if="plan?.approval && missingTransactions" class="flex items-start gap-2 text-sm">
+      <input v-model="acceptMissing" type="checkbox" class="mt-1" data-testid="qbb-history-accept-missing" :disabled="busy || running" />
+      {{ t('quickbooksBackupHistoryMissingAccept', { count: missingTransactions }) }}
+    </label>
     <div class="flex flex-wrap gap-2">
       <button type="button" class="ui-button" :class="plan?.approval ? 'ui-button-outline' : 'ui-button-primary'"
         data-testid="qbb-history-preview" :disabled="busy || running" @click="preview">
         {{ t(plan ? 'quickbooksBackupHistoryPreviewAgain' : 'quickbooksBackupHistoryPreview') }}
       </button>
       <button v-if="plan?.approval" type="button" class="ui-button ui-button-primary" data-testid="qbb-history-commit"
-        :disabled="busy || running || !confirmed" @click="commit">
+        :disabled="busy || running || !confirmed || (missingTransactions > 0 && !acceptMissing)" @click="commit">
         {{ t('quickbooksBackupHistoryImport') }}
       </button>
     </div>

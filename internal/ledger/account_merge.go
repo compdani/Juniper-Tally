@@ -448,10 +448,12 @@ func accountHasReconciliation(txApp core.App, companyID, accountID string) (bool
 
 // accountMergeJSON lists the JSON columns that name accounts by public ID, with
 // the keys that hold one. Laravel keeps these in columns of their own.
-var accountMergeJSON = []struct {
+type accountJSONReference struct {
 	table, column string
 	keys          []string
-}{
+}
+
+var accountMergeJSON = []accountJSONReference{
 	{"companies", "settings", []string{"default_sales_account_id"}},
 	{"recurring_documents", "template", []string{"account_id"}},
 	{"recurring_journal_entries", "template", []string{"account_id"}},
@@ -463,6 +465,14 @@ var accountMergeJSON = []struct {
 	{"tax_returns", "return_adjustments", []string{"account_id"}},
 	{"report_sections", "settings", []string{"accounts"}},
 	{"report_groups", "settings", []string{"accounts"}},
+}
+
+func accountJSONReferencesForDeletion() []accountJSONReference {
+	return append(slices.Clone(accountMergeJSON),
+		accountJSONReference{"inbox_items", "extracted", []string{"suggested_account_id"}},
+		accountJSONReference{"memorized_reports", "settings", []string{"account", "accounts"}},
+		accountJSONReference{"report_packages", "settings", []string{"account", "accounts"}},
+	)
 }
 
 // DefaultAccountCashFlowActivity matches the statement bucket for accounts

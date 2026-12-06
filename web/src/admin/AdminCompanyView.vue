@@ -81,12 +81,16 @@ async function purge(): Promise<void> {
   }
 }
 
-function openWipe(): void {
+function resetWipe(): void {
   wipeStep.value = 1
   wipeUnderstood.value = false
   wipeName.value = ''
   wipePhrase.value = ''
   wipeError.value = ''
+}
+
+function openWipe(): void {
+  resetWipe()
   wipeOpen.value = true
 }
 
@@ -104,9 +108,15 @@ async function wipe(): Promise<void> {
   try {
     const result = await api.wipeCompany(target.id, wipeName.value, wipePhrase.value)
     wipeOpen.value = false
-    notice.value = t('adminWiped', { name: target.name, rows: result.rows })
+    notice.value = t(result.file_cleanup_pending ? 'adminWipedFileCleanupPending' : 'adminWiped', { name: target.name, rows: result.rows })
     await load()
   } catch (err) {
+    if (isStepUpRequired(err)) {
+      wipeOpen.value = false
+      resetWipe()
+      await router.replace({ name: 'admin-confirm-password', query: { from: route.fullPath } })
+      return
+    }
     wipeError.value = adminMessage(err)
   } finally {
     working.value = ''

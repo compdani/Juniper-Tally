@@ -127,10 +127,10 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 		e.json(http.MethodPost, historyPath+"/preview", string(raw), e.ownerTok, http.StatusOK, &plan)
 		return plan
 	}
-	commit := func(plan ledger.QuickBooksBackupHistoryPlan, want int) ledger.QuickBooksJobView {
+	commit := func(plan ledger.QuickBooksBackupHistoryPlan, acceptMissing bool, want int) ledger.QuickBooksJobView {
 		t.Helper()
 		req := historyReq()
-		req.Approval, req.Destination = plan.Approval, plan.Destination
+		req.Approval, req.Destination, req.AcceptMissingAccounts = plan.Approval, plan.Destination, acceptMissing
 		raw, _ := json.Marshal(req)
 		var job ledger.QuickBooksJobView
 		if want != http.StatusAccepted {
@@ -142,7 +142,7 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 	}
 	// Backup imports start only from an approved preview.
 	e.do(http.MethodPost, base+"/general-ledger/jobs", fmt.Sprintf(`{"backup_job_id":%q}`, inspection.ID), e.ownerTok, http.StatusBadRequest)
-	commit(ledger.QuickBooksBackupHistoryPlan{}, http.StatusBadRequest)
+	commit(ledger.QuickBooksBackupHistoryPlan{}, false, http.StatusBadRequest)
 	// Before the chart is restored nothing can be imported: every
 	// transaction is listed with the accounts it needs.
 	if plan := preview(); plan.Approval != "" || plan.Result.Backup == nil || plan.Result.Backup.UnresolvedTotal != 7 {
@@ -169,6 +169,16 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 	chartReq.Approval, chartReq.Destination = chartPlan.Approval, chartPlan.Destination
 	var chartSummary json.RawMessage
 	callJSON(chartPath+"/commit", chartReq, &chartSummary)
+
+	// Reused accounts have a durable link, even if the original path changes.
+	sales, err := e.app.FindFirstRecordByFilter("accounts", "company = {:c} && name = 'Sales'", dbx.Params{"c": e.company.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sales.Set("name", "Renamed Sales")
+	if err := e.app.Save(sales); err != nil {
+		t.Fatal(err)
+	}
 
 	directoryPath := backupPath + "/" + inspection.ID + "/directory"
 	dirReq := ledger.QuickBooksBackupDirectoryRequest{
@@ -205,13 +215,18 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 	plan := preview()
 	if plan.Approval == "" || plan.Destination == "" || plan.Result.Summary.Transactions != 6 || len(plan.Result.PreviewRows) != 6 ||
 		plan.Result.PreviewRows[0].Trans != "1" || len(plan.Types) != 6 || plan.Result.Backup.UnresolvedTotal != 1 ||
+		plan.Result.Backup.UnresolvedByReason[ledger.QuickBooksBackupUnresolvedAccountsGap] != 1 ||
 		countJournalRows(t, e.app, "journal_entries", e.company.Id) != 0 {
 		t.Fatalf("history preview: %+v", plan)
 	}
+	commit(plan, false, http.StatusBadRequest)
 	stale := plan
 	stale.Approval = "0" + plan.Approval[1:]
-	commit(stale, http.StatusConflict)
-	queued := commit(preview(), http.StatusAccepted)
+	if stale.Approval == plan.Approval {
+		stale.Approval = "1" + plan.Approval[1:]
+	}
+	commit(stale, true, http.StatusConflict)
+	queued := commit(preview(), true, http.StatusAccepted)
 	if found, err := jobs.RunOne(context.Background(), e.app, handlers[0]); err != nil || !found {
 		t.Fatalf("replay backup: found = %v, err = %v", found, err)
 	}
@@ -248,7 +263,7 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 	deposit := one("deposits")
 	depositLine, err := e.app.FindFirstRecordByFilter("deposit_lines", "deposit = {:d}", dbx.Params{"d": deposit.Id})
 	if err != nil || deposit.GetInt("amount_cents") != 30000 || depositLine.GetString("contact") != customerID ||
-		depositLine.GetString("account") != account("Sales").Id {
+		depositLine.GetString("account") != sales.Id {
 		t.Fatalf("deposit: %+v %v", deposit.FieldsData(), err)
 	}
 	expense := one("expenses")
@@ -276,7 +291,7 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 		}
 		return cents
 	}
-	for name, want := range map[string]int{"QB Checking": 95000, "QB Savings": 20000, "QB Visa": -3500, "Sales": -30000, "QB Supplies": 18500, "QB Equity": -100000} {
+	for name, want := range map[string]int{"QB Checking": 95000, "QB Savings": 20000, "QB Visa": -3500, "Renamed Sales": -30000, "QB Supplies": 18500, "QB Equity": -100000} {
 		if got := balance(name); got != want {
 			t.Errorf("account %s balance %d, want %d", name, got, want)
 		}
@@ -290,7 +305,7 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 
 	// Once the inspection is dismissed its history is gone.
 	e.do(http.MethodDelete, backupPath+"/"+inspection.ID, "", e.ownerTok, http.StatusNoContent)
-	commit(plan, http.StatusBadRequest)
+	commit(plan, true, http.StatusBadRequest)
 }
 
 // syntheticBackupLine is a split dated 2024-01-01. A head split (id = group +

@@ -1026,12 +1026,16 @@ describe('QuickBooksImportView', () => {
         decoder: 'legacy-qbb-v3', compressed_bytes: 500, chart_restorable: true,
       },
     })
+    const additionalRows = Array.from({ length: 100 }, (_, i) => ({
+      id: 100 + i, name: `Account ${i + 1}`, path: `Account ${i + 1}`, type_code: 12, native_type: 'EXP',
+    }))
     vi.mocked(fake.api.reviewBackupChart).mockResolvedValue({
       destination: 'Acme',
       rows: [
         { id: 10, name: 'Expenses', path: 'Expenses', number: '05001', type_code: 12, native_type: 'EXP' },
         { id: 4279304212, parent_id: 10, name: 'Supplies', path: 'Expenses:Supplies', type_code: 12, native_type: 'EXP' },
         { id: 30, name: 'Heading', path: 'Heading', type_code: 15, native_type: 'NONPOSTING', exclusion: 'nonposting' },
+        ...additionalRows,
       ],
     })
     vi.mocked(fake.api.previewBackupChart).mockResolvedValue({
@@ -1062,13 +1066,19 @@ describe('QuickBooksImportView', () => {
     const preview = wrapper.get('[data-testid="qbb-chart-preview"]')
     expect(preview.attributes('disabled')).toBeDefined()
     const rows = wrapper.get('table[aria-labelledby="quickbooks-restore-chart-heading"]').findAll('tbody tr')
+    expect(rows).toHaveLength(100)
     expect(rows[2].find('input').exists()).toBe(false)
     await rows[0].get('input').setValue(true)
-    await rows[1].get('input').setValue(true)
+    expect(wrapper.text()).toContain('Selected 1 of 102 accounts')
+    expect(wrapper.get('[data-testid="qbb-chart-unselected"]').text()).toContain('Accounts not selected: 101.')
+    await wrapper.get('[data-testid="qbb-chart-select-all"]').trigger('click')
+    expect(wrapper.text()).toContain('Selected 102 of 102 accounts')
+    expect(wrapper.find('[data-testid="qbb-chart-unselected"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="qbb-chart-select-all"]').exists()).toBe(false)
     await preview.trigger('click')
     await flushPromises()
 
-    const selection = { fencing_token: 4, source_sha256: 'synthetic', selected_ids: [10, 4279304212] }
+    const selection = { fencing_token: 4, source_sha256: 'synthetic', selected_ids: [10, 4279304212, ...additionalRows.map((row) => row.id)] }
     expect(fake.api.previewBackupChart).toHaveBeenCalledWith('acme', 'run-1', 'backup-1', selection)
     const commit = wrapper.get('[data-testid="qbb-chart-commit"]')
     expect(commit.attributes('disabled')).toBeDefined()
@@ -1485,7 +1495,7 @@ describe('QuickBooksImportView', () => {
     expect(fake.api.commitBackupHistory).toHaveBeenCalledWith('acme', 'run-1', 'backup-1', {
       fencing_token: 4, source_sha256: 'synthetic', approval: 'server-approval', destination: 'Acme',
     })
-    expect(fake.api.getReplayJob).toHaveBeenCalledWith('acme', 'job-7')
+    await vi.waitFor(() => expect(fake.api.getReplayJob).toHaveBeenCalledWith('acme', 'job-7'))
     expect(fake.api.startGeneralLedgerReplay).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -1517,7 +1527,8 @@ describe('QuickBooksImportView', () => {
     await open.wrapper.get('[data-testid="finalize"]').trigger('click')
     await flushPromises()
     expect(openApi.finalizeRun).toHaveBeenCalledWith('acme', false)
-    expect(open.wrapper.text()).toContain('Import complete.')
+    expect(open.router.currentRoute.value.name).toBe('staff-home')
+    expect(open.router.currentRoute.value.query.quickbooks).toBe('imported')
 
     const lockedApi = makeFakeApi({ run: { mode: 'full_history', current_step: 9 } }).api
     const locked = await mountView(lockedApi, '/acme/import-from-quickbooks?mode=full_history')
@@ -1525,6 +1536,30 @@ describe('QuickBooksImportView', () => {
     await locked.wrapper.get('[data-testid="finalize"]').trigger('click')
     await flushPromises()
     expect(lockedApi.finalizeRun).toHaveBeenCalledWith('acme', true)
+  })
+
+  it('shows that finishing is still working until the server answers', async () => {
+    const fake = makeFakeApi({ run: { mode: 'full_history', current_step: 9 } })
+    let answer: () => void = () => {}
+    const original = fake.api.finalizeRun
+    vi.mocked(fake.api.finalizeRun).mockImplementationOnce(
+      (slug: string, lock: boolean) =>
+        new Promise<Awaited<ReturnType<typeof original>>>((resolve) => {
+          answer = () => resolve(original(slug, lock) as never)
+        }),
+    )
+    const { wrapper, router } = await mountView(fake.api, '/acme/import-from-quickbooks?mode=full_history')
+
+    await wrapper.get('[data-testid="finalize"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="finalizing"]').text()).toContain('Finishing the import')
+    expect(wrapper.get('[data-testid="finalize"]').attributes('disabled')).toBeDefined()
+    expect(router.currentRoute.value.name).toBe('quickbooks-import')
+
+    answer()
+    await flushPromises()
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('staff-home')
   })
 
   it('locks opening balances through the conversion date without asking', async () => {

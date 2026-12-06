@@ -272,18 +272,24 @@ const maxQuickBooksBackupUnresolved = 2000
 
 // QuickBooksBackupReplaySummary reports what a backup import left out.
 type QuickBooksBackupReplaySummary struct {
-	Unresolved      []QuickBooksBackupUnresolvedTransaction `json:"unresolved"`
-	UnresolvedTotal int                                     `json:"unresolved_total"`
-	Nonposting      int                                     `json:"nonposting"`
-	UnlinkedNames   int                                     `json:"unlinked_names"`
+	Unresolved         []QuickBooksBackupUnresolvedTransaction `json:"unresolved"`
+	UnresolvedTotal    int                                     `json:"unresolved_total"`
+	UnresolvedByReason map[string]int                          `json:"unresolved_by_reason"`
+	Nonposting         int                                     `json:"nonposting"`
+	UnlinkedNames      int                                     `json:"unlinked_names"`
 }
 
 func (plan quickBooksBackupReplay) summary() *QuickBooksBackupReplaySummary {
+	counts := make(map[string]int)
+	for _, row := range plan.Unresolved {
+		counts[row.Reason]++
+	}
 	return &QuickBooksBackupReplaySummary{
-		Unresolved:      plan.Unresolved[:min(len(plan.Unresolved), maxQuickBooksBackupUnresolved)],
-		UnresolvedTotal: len(plan.Unresolved),
-		Nonposting:      plan.Nonposting,
-		UnlinkedNames:   plan.UnlinkedNames,
+		Unresolved:         plan.Unresolved[:min(len(plan.Unresolved), maxQuickBooksBackupUnresolved)],
+		UnresolvedTotal:    len(plan.Unresolved),
+		UnresolvedByReason: counts,
+		Nonposting:         plan.Nonposting,
+		UnlinkedNames:      plan.UnlinkedNames,
 	}
 }
 
