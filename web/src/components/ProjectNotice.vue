@@ -22,13 +22,15 @@ function sourceURL(): string {
 </script>
 
 <template>
-  <footer class="border-t border-border bg-background px-4 py-4 text-center text-xs text-muted-foreground">
-    <p>{{ t('projectNotice') }}</p>
-    <p class="mt-1">{{ t('projectCopyright') }}</p>
-    <p class="mt-1 flex flex-wrap justify-center gap-x-4 gap-y-1">
-      <a :href="sourceURL()" class="underline underline-offset-2">{{ t('projectSource') }}</a>
-      <a href="/LICENSE.txt" class="underline underline-offset-2">{{ t('projectLicense') }}</a>
-      <a href="https://github.com/lineledger/lineledger" class="underline underline-offset-2">{{ t('projectUpstream') }}</a>
+  <footer class="border-t border-border bg-background px-4 py-2 text-center text-[11px] leading-snug text-muted-foreground">
+    <p class="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-0.5">
+      <span>{{ t('projectNotice') }}</span>
+      <span>{{ t('projectCopyright') }}</span>
+      <span class="flex flex-wrap justify-center gap-x-3">
+        <a :href="sourceURL()" class="underline underline-offset-2">{{ t('projectSource') }}</a>
+        <a href="/LICENSE.txt" class="underline underline-offset-2">{{ t('projectLicense') }}</a>
+        <a href="https://github.com/lineledger/lineledger" class="underline underline-offset-2">{{ t('projectUpstream') }}</a>
+      </span>
     </p>
   </footer>
 </template>
