@@ -325,6 +325,7 @@ func (a *archive) lines(ctx context.Context, name string, fn func([]byte) error)
 // Defaults for additive schema changes in signed V1 archives. Missing fields
 // without a known historical value remain errors.
 var legacyColumnDefaults = map[string]any{
+	"accounts.form1099_box":                              "",
 	"assets.source_id":                                   json.Number("0"),
 	"assets.source_type":                                 "",
 	"bills.voided_at":                                    "",

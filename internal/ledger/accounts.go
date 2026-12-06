@@ -28,6 +28,15 @@ const (
 	auditResourceAccount      = "account"
 )
 
+const (
+	Form1099NEC1   = "nec_1"
+	Form1099MISC1  = "misc_1"
+	Form1099MISC2  = "misc_2"
+	Form1099MISC3  = "misc_3"
+	Form1099MISC6  = "misc_6"
+	Form1099MISC10 = "misc_10"
+)
+
 // accountWriteAuthOptions is rechecked inside the save transaction. Staff need
 // the accounting section; API keys and integrations need accounts:write.
 // Setup must already be complete, matching the posting kernel.
@@ -72,6 +81,7 @@ type AccountInput struct {
 	CurrencyCode      *string `json:"currency_code"`
 	CashFlowActivity  *string `json:"cash_flow_activity"`
 	UseInTransfers    *bool   `json:"use_in_transfers"`
+	Form1099Box       *string `json:"form1099_box"`
 	UseForExpenses    *bool   `json:"use_for_expenses"`
 	OpeningCents      Cents   `json:"opening_balance_cents"`
 	OpeningDate       string  `json:"opening_balance_as_of"`
@@ -96,6 +106,7 @@ type AccountResult struct {
 	CurrencyCode     string `json:"currency_code"`
 	CashFlowActivity string `json:"cash_flow_activity"`
 	UseInTransfers   bool   `json:"use_in_transfers"`
+	Form1099Box      string `json:"form1099_box"`
 	UseForExpenses   bool   `json:"use_for_expenses"`
 	BalanceCents     int64  `json:"balance_cents"`
 	Updated          string `json:"updated"`
@@ -105,6 +116,7 @@ type AccountResult struct {
 // internal/access are returned unchanged.
 var (
 	ErrInvalidAccount               = errors.New("invalid account")
+	ErrInvalidAccountForm1099Box    = fmt.Errorf("%w: invalid 1099 box", ErrInvalidAccount)
 	ErrInvalidAccountDefaultTaxCode = fmt.Errorf("%w: default tax code was not found", ErrInvalidAccount)
 	ErrAccountNotFound              = errors.New("account not found")
 	ErrAccountConflict              = errors.New("account conflict")
@@ -125,6 +137,7 @@ type normalizedAccount struct {
 	cashFlowActivity   *string
 	useInTransfers     *bool
 	useForExpenses     *bool
+	form1099Box        *string
 	openingCents       Cents
 	openingDate        DateOnly
 	defaultTaxSet      bool
@@ -402,6 +415,10 @@ func (norm *normalizedAccount) filterOptions(company, account *core.Record, hasA
 		(norm.subtype != "bank" && norm.subtype != "credit_card") {
 		norm.currencyCode = nil
 	}
+	if effectiveType != "expense" && account != nil && account.GetString("form1099_box") != "" {
+		empty := ""
+		norm.form1099Box = &empty
+	}
 	if norm.useForExpenses != nil {
 		value := false
 		switch effectiveSubtype {
@@ -493,6 +510,16 @@ func normalizeAccountInput(input AccountInput) (normalizedAccount, error) {
 			return normalizedAccount{}, fmt.Errorf("%w: invalid cash-flow activity", ErrInvalidAccount)
 		}
 	}
+	if input.Form1099Box != nil && *input.Form1099Box != "" {
+		if accountType != "expense" {
+			return normalizedAccount{}, fmt.Errorf("%w: a 1099 box requires an expense account", ErrInvalidAccountForm1099Box)
+		}
+		switch *input.Form1099Box {
+		case Form1099NEC1, Form1099MISC1, Form1099MISC2, Form1099MISC3, Form1099MISC6, Form1099MISC10:
+		default:
+			return normalizedAccount{}, ErrInvalidAccountForm1099Box
+		}
+	}
 	var openingDate DateOnly
 	if input.OpeningDate != "" || input.OpeningCents != 0 {
 		var err error
@@ -523,6 +550,7 @@ func normalizeAccountInput(input AccountInput) (normalizedAccount, error) {
 		cashFlowActivity:   input.CashFlowActivity,
 		useInTransfers:     input.UseInTransfers,
 		useForExpenses:     input.UseForExpenses,
+		form1099Box:        input.Form1099Box,
 		openingCents:       input.OpeningCents,
 		openingDate:        openingDate,
 		defaultTaxSet:      input.DefaultTaxCodeSet,
@@ -659,7 +687,8 @@ func accountInputMatches(rec *core.Record, parent *core.Record, norm normalizedA
 	if norm.currencyCode != nil && rec.GetString("currency_code") != *norm.currencyCode ||
 		norm.cashFlowActivity != nil && rec.GetString("cash_flow_activity") != *norm.cashFlowActivity ||
 		norm.useInTransfers != nil && rec.GetBool("use_in_transfers") != *norm.useInTransfers ||
-		norm.useForExpenses != nil && rec.GetBool("use_for_expenses") != *norm.useForExpenses {
+		norm.useForExpenses != nil && rec.GetBool("use_for_expenses") != *norm.useForExpenses ||
+		norm.form1099Box != nil && rec.GetString("form1099_box") != *norm.form1099Box {
 		return false
 	}
 	if locked {
@@ -813,6 +842,9 @@ func applyAccountMutation(rec *core.Record, parent *core.Record, norm normalized
 	if norm.useInTransfers != nil {
 		rec.Set("use_in_transfers", *norm.useInTransfers)
 	}
+	if norm.form1099Box != nil {
+		rec.Set("form1099_box", *norm.form1099Box)
+	}
 	if norm.useForExpenses != nil {
 		rec.Set("use_for_expenses", *norm.useForExpenses)
 	}
@@ -866,6 +898,7 @@ func accountResult(txApp core.App, rec *core.Record) (AccountResult, error) {
 		CurrencyCode:     rec.GetString("currency_code"),
 		CashFlowActivity: rec.GetString("cash_flow_activity"),
 		UseInTransfers:   rec.GetBool("use_in_transfers"),
+		Form1099Box:      rec.GetString("form1099_box"),
 		UseForExpenses:   rec.GetBool("use_for_expenses"),
 		BalanceCents:     balance,
 		Updated:          rec.GetDateTime("updated").String(),
@@ -896,6 +929,7 @@ func snapshotAccount(txApp core.App, rec *core.Record) map[string]any {
 		"currency_code":      rec.GetString("currency_code"),
 		"cash_flow_activity": rec.GetString("cash_flow_activity"),
 		"use_in_transfers":   rec.GetBool("use_in_transfers"),
+		"form1099_box":       rec.GetString("form1099_box"),
 		"use_for_expenses":   rec.GetBool("use_for_expenses"),
 	}
 	if rec.Collection() != nil && rec.Collection().Fields.GetByName("default_tax_code") != nil {

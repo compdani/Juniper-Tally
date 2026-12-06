@@ -2,6 +2,7 @@ interface Filter {
   label: string
   type?: 'date' | 'number' | 'text'
   options?: Record<string, string>
+  defaultValue?: string
   min?: number
   step?: string
 }
@@ -48,7 +49,10 @@ const filters: Record<string, Filter> = {
   open_only: { label: 'Unapplied credits', options: { true: 'Exclude unapplied credits', false: 'Include unapplied credits' } },
   inactive: { label: 'Inactive records', options: { true: 'Include inactive records', false: 'Active records only' } },
   active: { label: 'Membership records', options: { true: 'Active members only', false: 'All members' } },
-  all: { label: 'Vendor payments', options: { true: 'All tracked vendors', false: 'At or above the filing threshold' } },
+  vendors: { label: 'Vendors', defaultValue: 'tracked', options: { tracked: 'Only 1099 vendors', all: 'All vendors' } },
+  accounts: { label: 'Accounts', defaultValue: 'allowed', options: { allowed: 'All allowed accounts', all: 'All accounts' } },
+  thresholds: { label: 'Thresholds', defaultValue: 'use', options: { use: 'Use thresholds', ignore: 'Ignore thresholds' } },
+  form: { label: 'Form', defaultValue: 'all', options: { nec: 'NEC', misc: 'MISC', all: 'NEC and MISC' } },
   granularity: { label: 'Forecast interval', options: { week: 'Weekly', month: 'Monthly' } },
   floor: { label: 'Minimum cash balance', type: 'number', step: '0.01' },
   doubtfulDays: { label: 'Doubtful after days overdue', type: 'number', min: 0 },

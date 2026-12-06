@@ -88,6 +88,7 @@ watch(showInactive, () => {
 
 const accounts = ref<AccountSummary[]>([])
 const multicurrency = ref(false)
+const vendor1099Tracking = ref(false)
 const accountColumnChoices = [
   { key: 'subtype', label: 'Subtype' },
   { key: 'description', label: 'Description' },
@@ -150,6 +151,7 @@ interface AccountFormState {
   active: boolean
   defaultTaxCodeId: number
   currencyCode: string
+  form1099Box: string
   cashFlowActivity: string
   useInTransfers: boolean
   useForExpenses: boolean
@@ -171,6 +173,7 @@ const form = reactive<AccountFormState>({
   active: true,
   defaultTaxCodeId: 0,
   currencyCode: '',
+  form1099Box: '',
   cashFlowActivity: '',
   useInTransfers: false,
   useForExpenses: false,
@@ -180,6 +183,7 @@ const form = reactive<AccountFormState>({
 })
 
 const formType = computed(() => ACCOUNT_SUBTYPES.find((row) => row.value === form.subtype)?.type)
+const show1099Box = computed(() => vendor1099Tracking.value && formType.value === 'expense')
 const showCurrency = computed(() => multicurrency.value && ['bank', 'credit_card'].includes(form.subtype))
 const foreignCurrency = computed(() => showCurrency.value && form.currencyCode !== '')
 const showTransfers = computed(() => !['bank', 'accounts_receivable', 'accounts_payable'].includes(form.subtype))
@@ -411,6 +415,7 @@ async function load(): Promise<void> {
     })
     accounts.value = result.items
     multicurrency.value = result.multicurrency_enabled ?? false
+    vendor1099Tracking.value = result.vendor_1099_tracking ?? false
     currencyOptions.value = result.currency_options ?? []
     homeCurrency.value = result.home_currency_code || 'USD'
     companyToday.value = result.today || todayDateString()
@@ -443,6 +448,7 @@ async function openCreate(): Promise<void> {
   form.active = true
   form.defaultTaxCodeId = 0
   form.currencyCode = ''
+  form.form1099Box = ''
   form.cashFlowActivity = ''
   form.useInTransfers = false
   form.useForExpenses = false
@@ -473,6 +479,7 @@ async function openEdit(account: AccountSummary): Promise<void> {
   form.active = account.active
   form.defaultTaxCodeId = account.default_tax_code_id ?? 0
   form.currencyCode = account.currency_code ?? ''
+  form.form1099Box = account.form1099_box ?? ''
   form.cashFlowActivity = account.cash_flow_activity ?? ''
   form.useInTransfers = account.use_in_transfers ?? false
   form.useForExpenses = account.use_for_expenses ?? false
@@ -509,6 +516,7 @@ async function takeOverAccountLock(): Promise<void> {
   form.active = account.active
   form.defaultTaxCodeId = account.default_tax_code_id ?? 0
   form.currencyCode = account.currency_code ?? ''
+  form.form1099Box = account.form1099_box ?? ''
   form.cashFlowActivity = account.cash_flow_activity ?? ''
   form.useInTransfers = account.use_in_transfers ?? false
   form.useForExpenses = account.use_for_expenses ?? false
@@ -560,6 +568,7 @@ async function submitForm(): Promise<void> {
     parent_id: form.parentId || 0,
     active: form.active,
     default_tax_code_id: form.defaultTaxCodeId || 0,
+    ...(show1099Box.value ? { form1099_box: form.form1099Box } : {}),
     ...(showCurrency.value && !editing.value?.has_activity ? { currency_code: form.currencyCode } : {}),
     ...(showCashFlow.value || editing.value?.cash_flow_activity ? { cash_flow_activity: showCashFlow.value ? form.cashFlowActivity : '' } : {}),
     ...(showTransfers.value ? { use_in_transfers: form.useInTransfers } : {}),
@@ -770,6 +779,18 @@ async function loadTaxCodes(): Promise<void> {
               </div>
             </div>
             <div class="mt-4 grid gap-3 sm:grid-cols-2">
+              <label v-if="show1099Box" class="grid gap-1 text-sm">
+                1099 box
+                <select v-model="form.form1099Box" data-testid="account-form1099-box" class="ui-field px-3 py-2">
+                  <option value="">None</option>
+                  <option value="nec_1">NEC Box 1 · Nonemployee compensation</option>
+                  <option value="misc_1">MISC Box 1 · Rents</option>
+                  <option value="misc_2">MISC Box 2 · Royalties</option>
+                  <option value="misc_3">MISC Box 3 · Other income</option>
+                  <option value="misc_6">MISC Box 6 · Medical and health care payments</option>
+                  <option value="misc_10">MISC Box 10 · Gross proceeds paid to an attorney</option>
+                </select>
+              </label>
               <label v-if="showCurrency" class="grid gap-1 text-sm">
                 Currency
                 <select v-model="form.currencyCode" data-testid="account-currency" :disabled="editing?.has_activity" class="rounded-md border border-border px-3 py-2">

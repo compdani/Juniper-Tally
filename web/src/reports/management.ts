@@ -14,6 +14,7 @@ const API_PREFIX = '/api/lineledger/companies'
 export interface PackageItem {
   report_key: string
   label?: string
+  query?: Record<string, string[]>
 }
 
 export interface ReportPackageSettings {

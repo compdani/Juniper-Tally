@@ -35,6 +35,7 @@ export interface AccountSummary {
   cash_flow_activity?: string
   use_in_transfers?: boolean
   use_for_expenses?: boolean
+  form1099_box?: string
   has_activity?: boolean
   updated: string
 }
@@ -43,6 +44,7 @@ export interface AccountListResponse {
   items: AccountSummary[]
   next_after: number | null
   multicurrency_enabled?: boolean
+  vendor_1099_tracking?: boolean
   currency_options?: string[]
   home_currency_code?: string
   today?: string
@@ -66,6 +68,7 @@ export interface AccountSavePayload {
   cash_flow_activity?: string
   use_in_transfers?: boolean
   use_for_expenses?: boolean
+  form1099_box?: string
   opening_balance_cents?: number
   opening_balance_as_of?: string
 }

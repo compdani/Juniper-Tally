@@ -11,6 +11,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -149,6 +150,7 @@ type accountSummary struct {
 	DefaultTax     int64        `db:"default_tax_code_id" json:"default_tax_code_id"`
 	Activity       string       `db:"cash_flow_activity" json:"cash_flow_activity,omitempty"`
 	UseInTransfers bool         `db:"use_in_transfers" json:"use_in_transfers"`
+	Form1099Box    string       `db:"form1099_box" json:"form1099_box"`
 	UseForExpenses bool         `db:"use_for_expenses" json:"use_for_expenses"`
 	HasActivity    bool         `db:"has_activity" json:"has_activity"`
 	Updated        string       `db:"updated" json:"updated"`
@@ -180,7 +182,7 @@ func listAccounts(e *core.RequestEvent, policy *access.Access) error {
 		       COALESCE(parent.public_id, 0) AS parent_id,
 		       account.code, account.name, account.type, account.subtype, account.normal_balance,
 		       account.description, account.is_active AS active, account.is_system AS system,
-		       account.balance_cents, account.currency_code, account.use_in_transfers, account.use_for_expenses,
+		       account.balance_cents, account.currency_code, account.use_in_transfers, account.use_for_expenses, account.form1099_box,
 		       EXISTS (SELECT 1 FROM journal_lines l WHERE l.account = account.id AND l.company = account.company) AS has_activity,
 		       COALESCE(NULLIF(account.cash_flow_activity, ''), '') AS cash_flow_activity,
 		       COALESCE(tax.public_id, 0) AS default_tax_code_id, account.updated
@@ -211,7 +213,8 @@ func listAccounts(e *core.RequestEvent, policy *access.Access) error {
 	return e.JSON(http.StatusOK, map[string]any{
 		"items": items, "next_after": nil, "multicurrency_enabled": multicurrency,
 		"currency_options": currencies, "home_currency_code": tenant.Company.GetString("currency_code"),
-		"today": string(ledger.CompanyToday(tenant.Company)),
+		"today":                string(ledger.CompanyToday(tenant.Company)),
+		"vendor_1099_tracking": companies.Supports(tenant.Company, companies.CapabilityVendor1099Tracking),
 	})
 }
 

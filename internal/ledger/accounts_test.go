@@ -533,3 +533,39 @@ func (e *accountEnv) assertAudit(t *testing.T, action string, publicID int64, pa
 		t.Fatalf("audit payload %s missing %s", raw, payloadSnippet)
 	}
 }
+
+func TestSaveAccountForm1099Box(t *testing.T) {
+	env := newAccountEnv(t)
+	svc := ledger.NewService(env.app, env.access)
+	box := ledger.Form1099MISC1
+	for _, subtype := range []string{"income", "bank"} {
+		if _, err := svc.SaveAccount(t.Context(), env.actor, env.company.Id, ledger.AccountInput{
+			Code: "6000", Name: "Rent", Subtype: subtype, Active: true, Form1099Box: &box,
+		}); !errors.Is(err, ledger.ErrInvalidAccountForm1099Box) {
+			t.Fatalf("save %s with a box: %v", subtype, err)
+		}
+	}
+	input := ledger.AccountInput{Code: "6000", Name: "Rent", Subtype: "expense", Active: true}
+	badBox := "misc_999"
+	input.Form1099Box = &badBox
+	if _, err := svc.SaveAccount(t.Context(), env.actor, env.company.Id, input); !errors.Is(err, ledger.ErrInvalidAccountForm1099Box) {
+		t.Fatalf("save invalid box: %v", err)
+	}
+	input.Form1099Box = &box
+	saved, err := svc.SaveAccount(t.Context(), env.actor, env.company.Id, input)
+	if err != nil || saved.Form1099Box != box {
+		t.Fatalf("save box = %+v, %v", saved, err)
+	}
+	input.ID, input.ExpectedUpdated, input.Form1099Box = saved.ID, saved.Updated, nil
+	input.Name = "Office rent"
+	saved, err = svc.SaveAccount(t.Context(), env.actor, env.company.Id, input)
+	if err != nil || saved.Form1099Box != box {
+		t.Fatalf("omit box = %+v, %v", saved, err)
+	}
+	empty := ""
+	input.ExpectedUpdated, input.Form1099Box = saved.Updated, &empty
+	saved, err = svc.SaveAccount(t.Context(), env.actor, env.company.Id, input)
+	if err != nil || saved.Form1099Box != "" {
+		t.Fatalf("clear box = %+v, %v", saved, err)
+	}
+}

@@ -52,7 +52,10 @@ type Parameters struct {
 	Metric                 string       `json:"metric,omitempty"`
 	Kind                   string       `json:"kind,omitempty"`
 	Year                   int          `json:"year,omitempty"`
-	ShowAll                bool         `json:"show_all,omitempty"`
+	Vendors                string       `json:"vendors,omitempty"`
+	Accounts               string       `json:"accounts,omitempty"`
+	Thresholds             string       `json:"thresholds,omitempty"`
+	Form                   string       `json:"form,omitempty"`
 	ActiveOnly             bool         `json:"active_only,omitempty"`
 	FloorCents             ledger.Cents `json:"floor_cents,omitempty"`
 	DoubtfulDays           int          `json:"doubtful_days,omitempty"`
@@ -424,7 +427,13 @@ func ParseParameters(key string, query url.Values, company *core.Record, now tim
 		if err != nil || p.Year > 9999 {
 			return Parameters{}, fmt.Errorf("%w: invalid reporting year", ledger.ErrInvalidDate)
 		}
-		p.ShowAll = get("all") == "1" || get("all") == "true"
+		p.Vendors, p.Accounts, p.Thresholds, p.Form = get("vendors"), get("accounts"), get("thresholds"), get("form")
+		if p.Thresholds == "" && (get("all") == "1" || get("all") == "true") {
+			p.Thresholds = "ignore"
+		}
+		if err := p.normalizeForm1099Filters(); err != nil {
+			return Parameters{}, err
+		}
 	case "reports.budget-vs-actual-by-month":
 		p.Metric = get("metric")
 		switch p.Metric {

@@ -9,6 +9,7 @@ import {
   managementApi,
   managementMessage,
   type ManagementApi,
+  type PackageItem,
   type ReportPackage,
 } from '@/reports/management'
 import { staffReportApi, type CatalogReport, type StaffReportApi } from '@/reports/staff'
@@ -54,7 +55,7 @@ const form = reactive({
   showToc: true,
   preliminary: '',
   endNotes: '',
-  items: [] as string[],
+  items: [] as PackageItem[],
 })
 
 const reportOptions = computed(() => catalog.value.filter((entry) => entry.printable && entry.available))
@@ -109,15 +110,15 @@ function edit(pkg: ReportPackage): void {
   form.showToc = pkg.settings.show_toc !== false
   form.preliminary = pkg.settings.preliminary_text ?? ''
   form.endNotes = pkg.settings.end_notes ?? ''
-  form.items = (pkg.settings.items ?? []).map((item) => item.report_key)
+  form.items = [...(pkg.settings.items ?? [])]
   error.value = ''
   status.value = ''
   modalOpen.value = true
 }
 
 function addItem(): void {
-  if (!newItem.value || form.items.length >= MAX_ITEMS || form.items.includes(newItem.value)) return
-  form.items.push(newItem.value)
+  if (!newItem.value || form.items.length >= MAX_ITEMS || form.items.some((item) => item.report_key === newItem.value)) return
+  form.items.push({ report_key: newItem.value })
   newItem.value = ''
 }
 
@@ -151,7 +152,7 @@ async function save(): Promise<void> {
     show_toc: form.showToc,
     preliminary_text: form.preliminary,
     end_notes: form.endNotes,
-    items: form.items.filter((key) => allowed.has(key)).map((key) => ({ report_key: key })),
+    items: form.items.filter((item) => allowed.has(item.report_key)),
   }
   try {
     if (editingId.value) {
@@ -340,8 +341,8 @@ watch(company, (slug) => {
           <legend class="text-sm font-medium">Reports</legend>
           <p v-if="form.items.length === 0" class="text-sm text-muted-foreground">No reports added yet.</p>
           <ul v-else class="divide-y divide-border rounded-lg border border-border">
-            <li v-for="(key, index) in form.items" :key="`${index}-${key}`" class="flex items-center justify-between gap-2 px-3 py-1.5" data-testid="package-item">
-              <span class="text-sm">{{ index + 1 }}. {{ reportLabel(key) }}</span>
+            <li v-for="(item, index) in form.items" :key="`${index}-${item.report_key}`" class="flex items-center justify-between gap-2 px-3 py-1.5" data-testid="package-item">
+              <span class="text-sm">{{ index + 1 }}. {{ reportLabel(item.report_key) }}</span>
               <span class="flex gap-1 text-xs">
                 <button type="button" :disabled="index === 0" class="ui-button ui-button-ghost ui-button-sm" :data-testid="`item-up-${index}`" @click="moveItem(index, -1)">↑</button>
                 <button type="button" :disabled="index === form.items.length - 1" class="ui-button ui-button-ghost ui-button-sm" :data-testid="`item-down-${index}`" @click="moveItem(index, 1)">↓</button>

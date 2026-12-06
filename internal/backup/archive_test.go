@@ -520,3 +520,27 @@ func TestRestoreArchiveWithoutLaneIAndKSchema(t *testing.T) {
 		t.Fatalf("legacy archive produced an invalid audit chain: %+v", verified)
 	}
 }
+
+func TestBackupRestoreDefaultsMissingForm1099Box(t *testing.T) {
+	f := richCompany(t)
+	bundle, keys := writeExport(t, f.app, f.company.Id)
+	index, entries := readPackage(t, bundle)
+	signer, err := signingKey(f.app.DataDir())
+	check(t, err)
+	entries = alterTable(t, entries, "accounts", func(_ int, record row) {
+		delete(record, "form1099_box")
+	})
+	legacy := repackage(t, index, entries, signer, nil, false)
+	restored, err := Restore(t.Context(), f.app, legacy, keys, f.owner.Id)
+	check(t, err)
+	accounts, err := f.app.FindRecordsByFilter("accounts", "company = {:company}", "", 0, 0, map[string]any{"company": restored.ID})
+	check(t, err)
+	if len(accounts) == 0 {
+		t.Fatal("restored no accounts")
+	}
+	for _, account := range accounts {
+		if box := account.GetString("form1099_box"); box != "" {
+			t.Fatalf("restored account %s has 1099 box %q", account.GetString("code"), box)
+		}
+	}
+}

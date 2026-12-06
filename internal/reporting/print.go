@@ -97,7 +97,11 @@ func PrintPDF(out io.Writer, company string, report Result) error {
 // PrintPDFAt is PrintPDF with fixed PDF creation and modification times, for
 // verification artifacts that must come out the same on every run.
 func PrintPDFAt(out io.Writer, company string, report Result, created time.Time) error {
-	pdf, width := newReportPDF()
+	orientation := "P"
+	if report.Key == "reports.form-1099" {
+		orientation = "L"
+	}
+	pdf, width := newReportPDFWithOrientation(orientation)
 	pdf.SetTitle(reportTitle(report), true)
 	if !created.IsZero() {
 		pdf.SetCreationDate(created)
@@ -108,12 +112,6 @@ func PrintPDFAt(out io.Writer, company string, report Result, created time.Time)
 	pdf.AddPage()
 	if err := renderReportTables(pdf, width, report); err != nil {
 		return err
-	}
-	if report.Key == "reports.form-1099" {
-		pdf.SetAutoPageBreak(true, 10)
-		pdf.SetFont("Go", "", 8)
-		pdf.SetTextColor(107, 114, 128)
-		pdf.MultiCell(width, 4, "Includes posted bill payments, checks and pay-now expenses to 1099-tracked vendors during the calendar year. Excludes payments made by credit card or payment app. 1099-NEC Box 1 (nonemployee compensation).", "", "L", false)
 	}
 	return pdf.Output(out)
 }
@@ -290,7 +288,11 @@ func writeTOC(pdf *fpdf.Fpdf, width float64, company string, entries []tocEntry)
 }
 
 func newReportPDF() (*fpdf.Fpdf, float64) {
-	pdf := fpdf.New("P", "mm", "Letter", "")
+	return newReportPDFWithOrientation("P")
+}
+
+func newReportPDFWithOrientation(orientation string) (*fpdf.Fpdf, float64) {
+	pdf := fpdf.New(orientation, "mm", "Letter", "")
 	pdf.AddUTF8FontFromBytes("Go", "", goregular.TTF)
 	pdf.AddUTF8FontFromBytes("Go", "B", gobold.TTF)
 	pdf.AddUTF8FontFromBytes("Go", "I", goitalic.TTF)
@@ -363,10 +365,7 @@ func reportHeader(pdf *fpdf.Fpdf, width float64, company string, report Result) 
 		}
 		if report.Key == "reports.form-1099" {
 			pdf.MultiCell(width*.72, 5, period, "", "L", false)
-			if len(report.Tables) > 0 {
-				threshold := reportAmount(report.Tables[0].Totals["threshold_cents"])
-				pdf.MultiCell(width*.72, 5, "Reporting threshold: $"+DocumentMoney(int64(threshold)), "", "L", false)
-			}
+			pdf.MultiCell(width*.72, 4, "Filing thresholds · "+form1099ThresholdSummary(report.Parameters.Year, report.Parameters.Form), "", "L", false)
 		}
 		if report.Key != "payroll.reports.register" {
 			x, y := pdf.GetXY()
@@ -396,6 +395,16 @@ func renderReportTables(pdf *fpdf.Fpdf, width float64, report Result) error {
 		}
 		renderReportTable(pdf, width, pageHeight-10, report, table)
 		pdf.Ln(4)
+	}
+	if report.Key == "reports.form-1099" {
+		pdf.SetAutoPageBreak(true, 10)
+		defer pdf.SetAutoPageBreak(false, 0)
+		pdf.SetFont("Go", "", 8)
+		pdf.SetTextColor(107, 114, 128)
+		pdf.MultiCell(width, 4, "Includes posted bill payments, checks and pay-now expenses during the calendar year. Excludes card and payment-app payments and refund checks.", "", "L", false)
+		if len(report.Tables) > 0 && report.Tables[0].Totals["has_unassigned"] == true {
+			pdf.MultiCell(width, 4, "Some payments are on accounts without a 1099 box and are not counted in any box. Set a 1099 box on those expense accounts in the Chart of Accounts.", "", "L", false)
+		}
 	}
 	return pdf.Error()
 }
@@ -629,7 +638,7 @@ func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, tab
 		case "reports.ap-aging", "reports.open-bills":
 			message = "No open bills as of this date."
 		case "reports.form-1099":
-			message = fmt.Sprintf("No 1099-tracked vendors with payments in %d.", report.Parameters.Year)
+			message = fmt.Sprintf("No vendors match these filters for %d.", report.Parameters.Year)
 		case "reports.transactions":
 			message = "No transactions match these filters."
 		case "bank-reconciliation":

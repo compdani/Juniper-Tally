@@ -75,7 +75,7 @@ var goldenResources = map[string]goldenSchema{
 		fields: map[string]string{
 			"id": "int", "code": "string", "name": "string", "type": "string", "subtype": "string",
 			"normal_balance": "string", "currency_code": "nstr", "parent_id": "nint",
-			"default_tax_code_id": "nint", "description": "nstr", "cash_flow_activity": "nstr",
+			"default_tax_code_id": "nint", "description": "nstr", "cash_flow_activity": "nstr", "form1099_box": "string",
 			"is_system": "bool", "is_active": "bool", "balance_cents": "int", "created_at": "ndatetime",
 		},
 	},
@@ -720,8 +720,8 @@ func TestV1GoldenResponsesForEveryOperation(t *testing.T) {
 
 	// ---- Accounts -------------------------------------------------------
 	account := create("accounts", base+"/accounts",
-		`{"code":"7810","name":"Consulting","subtype":"income","description":"Fees","is_active":true}`, "accounts.create")
-	if account["code"] != "7810" || account["type"] != "income" || account["normal_balance"] != "credit" {
+		`{"code":"7810","name":"Consulting","subtype":"expense","description":"Fees","is_active":true,"form1099_box":"nec_1"}`, "accounts.create")
+	if account["code"] != "7810" || account["type"] != "expense" || account["normal_balance"] != "debit" || account["form1099_box"] != "nec_1" {
 		t.Fatalf("account create = %+v", account)
 	}
 	accountID := goldenID(t, "accounts.create", account)
@@ -730,8 +730,14 @@ func TestV1GoldenResponsesForEveryOperation(t *testing.T) {
 	if rows := list("accounts", base+"/accounts?search=7810&sort=code&direction=asc", "accounts.list"); len(rows) != 1 {
 		t.Fatalf("account list = %+v", rows)
 	}
-	update("accounts", accountPath, `{"code":"7810","name":"Consulting Updated","subtype":"income"}`, "accounts.update")
-	put("accounts", accountPath, `{"code":"7810","name":"Consulting Updated","subtype":"income"}`, "accounts.put")
+	updated := update("accounts", accountPath, `{"code":"7810","name":"Consulting Updated","subtype":"expense"}`, "accounts.update")
+	if updated["form1099_box"] != "nec_1" {
+		t.Fatalf("omitting the 1099 box changed it: %+v", updated)
+	}
+	cleared := put("accounts", accountPath, `{"code":"7810","name":"Consulting Updated","subtype":"expense","form1099_box":""}`, "accounts.put")
+	if cleared["form1099_box"] != "" {
+		t.Fatalf("put did not clear the 1099 box: %+v", cleared)
+	}
 	del204(accountPath, "accounts.destroy")
 
 	// ---- Payment terms and methods --------------------------------------

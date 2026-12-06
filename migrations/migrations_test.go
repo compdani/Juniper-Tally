@@ -42,8 +42,8 @@ func TestBaselineFreshInstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply app migrations on fresh DB: %v", err)
 	}
-	if !slices.Equal(applied, []string{"1795700000_baseline.go", "1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go"}) {
-		t.Fatalf("applied migrations = %v, want baseline, file cleanup and staff passkey migrations", applied)
+	if !slices.Equal(applied, []string{"1795700000_baseline.go", "1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go"}) {
+		t.Fatalf("applied migrations = %v, want baseline, file cleanup, staff passkey and account 1099 box migrations", applied)
 	}
 	if users, err := app.FindCollectionByNameOrId("users"); err != nil {
 		t.Fatalf("find users: %v", err)
@@ -425,6 +425,9 @@ func TestBaselineFreshInstall(t *testing.T) {
 	}
 
 	if _, err := runner.Down(1); err != nil {
+		t.Fatalf("roll back account 1099 box migration: %v", err)
+	}
+	if _, err := runner.Down(1); err != nil {
 		t.Fatalf("roll back staff passkey migration: %v", err)
 	}
 	if _, err := runner.Down(1); err != nil {
@@ -433,7 +436,7 @@ func TestBaselineFreshInstall(t *testing.T) {
 	if _, err := runner.Down(1); err == nil || !strings.Contains(err.Error(), "baseline cannot be rolled back") {
 		t.Fatalf("baseline rollback error = %v", err)
 	}
-	if reapplied, err := runner.Up(); err != nil || !slices.Equal(reapplied, []string{"1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go"}) {
+	if reapplied, err := runner.Up(); err != nil || !slices.Equal(reapplied, []string{"1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go"}) {
 		t.Fatalf("migration history changed after rejected rollback: %v, %v", reapplied, err)
 	}
 }
@@ -509,6 +512,9 @@ func assertPhase2PostingSchema(t *testing.T, app *core.BaseApp) {
 	accounts, err := app.FindCollectionByNameOrId("accounts")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if field, ok := accounts.Fields.GetByName("form1099_box").(*core.TextField); !ok || field.Required {
+		t.Fatal("accounts.form1099_box must be optional text")
 	}
 	balance, ok := accounts.Fields.GetByName("normal_balance").(*core.SelectField)
 	if !ok || !slices.Equal(balance.Values, []string{"debit", "credit"}) || !balance.Required {

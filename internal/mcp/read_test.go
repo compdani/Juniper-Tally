@@ -170,3 +170,65 @@ func mustPrincipal(t *testing.T, fixture *testMCP, key string) *access.Principal
 	}
 	return principal
 }
+
+func TestForm1099ToolReportsBoxes(t *testing.T) {
+	f := newTestMCP(t)
+	key := f.credential(1, []string{"purchases:read"}, time.Time{}, time.Time{})
+	vendor := f.save("contacts", map[string]any{
+		"company": f.company.Id, "public_id": 3001, "display_name": "Royalty Vendor",
+		"is_vendor": true, "track_1099": true, "tax_number": "12-3456789",
+	})
+	bank := f.save("accounts", map[string]any{
+		"company": f.company.Id, "public_id": 3001, "code": "1001", "name": "Bank",
+		"type": "asset", "subtype": "bank", "normal_balance": "debit",
+	})
+	royalties := f.save("accounts", map[string]any{
+		"company": f.company.Id, "public_id": 3002, "code": "6001", "name": "Royalties",
+		"type": "expense", "subtype": "expense", "normal_balance": "debit", "form1099_box": "misc_2",
+	})
+	expense := f.save("expenses", map[string]any{
+		"company": f.company.Id, "public_id": 3001, "payee_name": "Royalty Vendor", "payee_contact": vendor.Id,
+		"payment_account": bank.Id, "expense_date": "2026-01-02", "amount_cents": 1000, "status": "posted",
+	})
+	f.save("expense_lines", map[string]any{
+		"company": f.company.Id, "public_id": 3001, "expense": expense.Id, "account": royalties.Id, "amount_cents": 1000,
+	})
+	result := f.call(QAPath, key, "form1099-tool", map[string]any{"year": 2026})
+	for _, want := range []string{
+		"Royalty Vendor (contact ID 3001)", "Tax ID 12-3456789", "NEC Box 1 $0.00",
+		"MISC Box 2 $10.00", "Unassigned $0.00", "Files 1099-NEC No", "Files 1099-MISC Yes", "Totals",
+	} {
+		if result.IsError || !strings.Contains(result.Content[0].Text, want) {
+			t.Fatalf("expected %q in tool output: %+v", want, result)
+		}
+	}
+	untracked := f.save("contacts", map[string]any{
+		"company": f.company.Id, "public_id": 3002, "display_name": "Untracked Vendor",
+		"is_vendor": true, "is_active": true,
+	})
+	small := f.save("expenses", map[string]any{
+		"company": f.company.Id, "public_id": 3002, "payee_name": "Untracked Vendor", "payee_contact": untracked.Id,
+		"payment_account": bank.Id, "expense_date": "2026-01-02", "amount_cents": 999, "status": "posted",
+	})
+	f.save("expense_lines", map[string]any{
+		"company": f.company.Id, "public_id": 3002, "expense": small.Id, "account": royalties.Id, "amount_cents": 999,
+	})
+	args := map[string]any{"year": 2026, "vendors": "all", "accounts": "allowed", "thresholds": "ignore", "form": "misc"}
+	filtered := f.call(QAPath, key, "form1099-tool", args)
+	body := filtered.Content[0].Text
+	if filtered.IsError || !strings.Contains(body, "Untracked Vendor") || !strings.Contains(body, "MISC Box 2 $9.99") ||
+		!strings.Contains(body, "Files 1099-MISC No") || strings.Contains(body, "NEC") || strings.Contains(body, "Unassigned") {
+		t.Fatalf("unexpected filtered output: %+v", filtered)
+	}
+	args["thresholds"] = "use"
+	threshold := f.call(QAPath, key, "form1099-tool", args)
+	if text := threshold.Content[0].Text; threshold.IsError || !strings.Contains(text, "Royalty Vendor") || strings.Contains(text, "Untracked Vendor") {
+		t.Fatalf("expected below-threshold vendor to be filtered: %+v", threshold)
+	}
+	for _, field := range []string{"vendors", "accounts", "thresholds", "form"} {
+		invalid := f.call(QAPath, key, "form1099-tool", map[string]any{"year": 2026, field: "invalid"})
+		if !invalid.IsError || invalid.Content[0].Text != errInvalidArguments.Error() {
+			t.Errorf("expected invalid %s to be rejected: %+v", field, invalid)
+		}
+	}
+}

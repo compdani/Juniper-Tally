@@ -899,7 +899,7 @@ export const en = {
   contactsPageOf: 'Page {page} of {pages}',
   contactsRoleCustomer: 'Customer',
   contactsRoleVendor: 'Vendor',
-  contactsTrack1099: 'Track for 1099-NEC',
+  contactsTrack1099: 'Track for 1099',
   contactsJobTitle: 'Job title',
   contactsMobile: 'Mobile',
   contactsAccountNo: 'Account no.',

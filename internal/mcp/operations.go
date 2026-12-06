@@ -2,8 +2,11 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -137,30 +140,75 @@ func form1099(ctx context.Context, app core.App, tenant *access.AuthorizedTenant
 	if year < 1 || year > 9999 {
 		return "", errInvalidArguments
 	}
-	start := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
-	end := start.AddDate(1, 0, -1)
-	rows, err := reporting.Form1099Calculator(ctx, app, c.Id, start, end)
+	query := url.Values{"year": {strconv.Itoa(year)}}
+	for name, fallback := range map[string]string{"vendors": "tracked", "accounts": "all", "thresholds": "ignore", "form": "all"} {
+		value := fallback
+		if raw, supplied := args[name]; supplied {
+			if json.Unmarshal(raw, &value) != nil {
+				return "", errInvalidArguments
+			}
+			if strings.TrimSpace(value) == "" {
+				value = fallback
+			}
+		}
+		query.Set(name, value)
+	}
+	p, err := reporting.ParseParameters("reports.form-1099", query, c, companyToday(c))
+	if err != nil {
+		return "", errInvalidArguments
+	}
+	tables, err := reporting.Form1099(ctx, app, tenant, p)
 	if err != nil {
 		return "", err
 	}
-	if len(rows) == 0 {
-		return fmt.Sprintf("No vendors are flagged for 1099 tracking, so there are no Form 1099 totals to report for %d.", year), nil
-	}
-	threshold, published := reporting.Form1099Threshold(year)
-	out := []string{fmt.Sprintf("Form 1099-NEC (Box 1) vendor totals for %d (reporting threshold $%s):", year,
-		reporting.DocumentMoney(int64(threshold)))}
-	if !published {
-		out = append(out, fmt.Sprintf("Note: the IRS has not published the %d threshold yet, so this uses the latest published figure.", year))
-	}
-	out = append(out, "Card and payment-app payments are left out: the card company or app reports them on Form 1099-K.")
-	for _, row := range rows {
-		marker := "below threshold"
-		if row.Meets {
-			marker = "meets threshold"
+	table := tables[0]
+	if len(table.Rows) == 0 {
+		if p.Vendors == "tracked" && p.Thresholds == "ignore" {
+			return fmt.Sprintf("No vendors are flagged for 1099 tracking, so there are no Form 1099 totals to report for %d.", year), nil
 		}
-		out = append(out, fmt.Sprintf("- %s: %s (%s)", display(row.Name, "Unnamed vendor"), money(c, row.Total), marker))
+		return fmt.Sprintf("No vendors match these Form 1099 filters for %d.", year), nil
 	}
+	form := "1099-NEC and 1099-MISC"
+	switch p.Form {
+	case "nec":
+		form = "1099-NEC"
+	case "misc":
+		form = "1099-MISC"
+	}
+	out := []string{
+		fmt.Sprintf("Form %s vendor totals for %d", form, year),
+		fmt.Sprintf("Filing thresholds · %s", table.Totals["threshold_summary"]),
+		"Card and payment-app payments and refund checks are excluded.",
+	}
+	if p.Accounts == "all" {
+		out = append(out, "Unassigned amounts do not count toward filing thresholds.")
+	}
+	for _, row := range table.Rows {
+		vendor := fmt.Sprintf("- %s (contact ID %v)", row.Values["name"], row.Values["contact_id"])
+		if taxID, ok := row.Values["tax_number"].(string); ok {
+			vendor += " · Tax ID " + taxID
+		}
+		out = append(out, vendor+" · "+form1099ToolValues(c, table.Columns[2:], row.Values))
+	}
+	out = append(out, "Totals · "+form1099ToolValues(c, table.Columns[2:], table.Totals))
 	return lines(out)
+}
+
+func form1099ToolValues(company *core.Record, columns []reporting.Column, values map[string]any) string {
+	var details []string
+	for _, column := range columns {
+		switch value := values[column.Key].(type) {
+		case ledger.Cents:
+			details = append(details, column.Label+" "+money(company, value))
+		case bool:
+			answer := "No"
+			if value {
+				answer = "Yes"
+			}
+			details = append(details, column.Label+" "+answer)
+		}
+	}
+	return strings.Join(details, " · ")
 }
 
 func findContact(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, args arguments) (string, error) {

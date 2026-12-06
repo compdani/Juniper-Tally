@@ -72,6 +72,11 @@ export interface StaffReport {
     end?: string
     as_of?: string
     bucket?: string
+    year?: number
+    vendors?: 'tracked' | 'all'
+    accounts?: 'allowed' | 'all'
+    thresholds?: 'use' | 'ignore'
+    form?: 'nec' | 'misc' | 'all'
     page?: number
     per_page?: number
     prior?: { start?: string; end?: string; as_of?: string }

@@ -294,6 +294,27 @@ describe('ChartOfAccountsView', () => {
     }
   })
 
+  it.each([true, false])('uses the vendor 1099 tracking capability (%s) for expense accounts', async (enabled) => {
+    const fake = makeFake([])
+    fake.api.listAccounts = vi.fn(async () => ({ items: [], next_after: null, vendor_1099_tracking: enabled }))
+    const { wrapper } = await mountView(fake.api, fake.quickBooks)
+    await wrapper.get('[data-testid="new-account"]').trigger('click')
+    const select = '[data-testid="account-form1099-box"]'
+    await wrapper.get('#account-subtype').setValue('income')
+    expect(wrapper.find(select).exists()).toBe(false)
+    await wrapper.get('#account-subtype').setValue('other_expense')
+    expect(wrapper.find(select).exists()).toBe(enabled)
+    if (enabled) {
+      await wrapper.get(select).setValue('misc_2')
+      await wrapper.get('#account-code').setValue('6060')
+      await wrapper.get('#account-name').setValue('Royalties')
+      await wrapper.get('[data-testid="account-form"]').trigger('submit')
+      await flushPromises()
+      expect(fake.api.createAccount).toHaveBeenCalledWith('acme', expect.objectContaining({ form1099_box: 'misc_2' }))
+    }
+    wrapper.unmount()
+  })
+
   it('creates an account with the exact payload and refreshes the table', async () => {
     const fake = makeFake([account(1, '1000', 'Cash')])
     const { wrapper } = await mountView(fake.api, fake.quickBooks)

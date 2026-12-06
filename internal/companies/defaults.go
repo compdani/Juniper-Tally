@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/compdani/lineledger/internal/ledger"
 )
 
 // CountryUS is the only company jurisdiction in the US-only port.
@@ -86,6 +87,7 @@ type AccountSeed struct {
 	IsSystem    bool
 	Description string
 	ParentCode  string
+	Form1099Box string
 }
 
 // Type and NormalBalance derive the account type and normal balance from the
@@ -153,8 +155,8 @@ func USChart() []AccountSeed {
 		{Code: "6020", Name: "Insurance", Subtype: "expense"},
 		{Code: "6030", Name: "Meals & Entertainment", Subtype: "expense"},
 		{Code: "6040", Name: "Office Supplies", Subtype: "expense"},
-		{Code: "6050", Name: "Professional Fees", Subtype: "expense"},
-		{Code: "6060", Name: "Rent", Subtype: "expense"},
+		{Code: "6050", Name: "Professional Fees", Subtype: "expense", Form1099Box: ledger.Form1099NEC1},
+		{Code: "6060", Name: "Rent", Subtype: "expense", Form1099Box: ledger.Form1099MISC1},
 		{Code: "6070", Name: "Software & Subscriptions", Subtype: "expense"},
 		{Code: "6080", Name: "Telephone & Internet", Subtype: "expense"},
 		{Code: "6090", Name: "Travel", Subtype: "expense"},

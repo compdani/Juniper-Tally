@@ -25,7 +25,7 @@ const accountSelect = `
 	SELECT a.public_id AS id, parent.public_id AS parent_id, a.code, a.name, a.type, a.subtype,
 	       a.normal_balance, NULLIF(a.currency_code, '') AS currency_code,
 	       NULLIF(a.description, '') AS description, NULLIF(a.cash_flow_activity, '') AS cash_flow_activity,
-	       tax.public_id AS default_tax_code_id,
+	       tax.public_id AS default_tax_code_id, a.form1099_box,
 	       a.is_system, a.is_active, a.balance_cents, a.created
 	FROM accounts AS a
 	LEFT JOIN accounts AS parent ON parent.id = a.parent AND parent.company = a.company
@@ -42,6 +42,7 @@ type accountResource struct {
 	NormalBalance    string  `db:"normal_balance" json:"normal_balance"`
 	CurrencyCode     *string `db:"currency_code" json:"currency_code"`
 	ParentID         *int64  `db:"parent_id" json:"parent_id"`
+	Form1099Box      string  `db:"form1099_box" json:"form1099_box"`
 	DefaultTaxCodeID *int64  `db:"default_tax_code_id" json:"default_tax_code_id"`
 	Description      *string `db:"description" json:"description"`
 	CashFlowActivity *string `db:"cash_flow_activity" json:"cash_flow_activity"`
@@ -139,6 +140,7 @@ type accountInput struct {
 	ParentID         json.RawMessage `json:"parent_id"`
 	CurrencyCode     json.RawMessage `json:"currency_code"`
 	CashFlowActivity json.RawMessage `json:"cash_flow_activity"`
+	Form1099Box      *string         `json:"form1099_box"`
 	DefaultTaxCodeID json.RawMessage `json:"default_tax_code_id"`
 	taxPresent       bool
 	taxClear         bool
@@ -191,6 +193,7 @@ func persistAccount(e *core.RequestEvent, app core.App, tenant *access.Authorize
 		input.Active = accountBoolean(body.IsActive) == 1
 	}
 	input.ParentID, _ = parentID(body.ParentID)
+	input.Form1099Box = body.Form1099Box
 	if body.taxPresent {
 		input.DefaultTaxCodeSet = true
 		if !body.taxClear {
@@ -206,6 +209,8 @@ func persistAccount(e *core.RequestEvent, app core.App, tenant *access.Authorize
 			err = invalidField("code", "The code has already been taken.")
 		case errors.Is(err, ledger.ErrInvalidAccountDefaultTaxCode):
 			err = invalidField("default_tax_code_id", "The selected default tax code id is invalid.")
+		case errors.Is(err, ledger.ErrInvalidAccountForm1099Box):
+			err = invalidField("form1099_box", "Select a valid 1099 box for an expense account.")
 		case errors.Is(err, ledger.ErrInvalidAccount):
 			err = invalidAccountError(err)
 		}

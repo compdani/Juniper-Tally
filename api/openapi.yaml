@@ -1500,6 +1500,7 @@ components:
         currency_code: { type: [string, "null"], description: "Null for a home-currency account." }
         parent_id: { type: [integer, "null"] }
         default_tax_code_id: { type: [integer, "null"] }
+        form1099_box: { $ref: '#/components/schemas/AccountForm1099Box' }
         description: { type: [string, "null"] }
         cash_flow_activity: { type: [string, "null"], enum: [operating, investing, financing, null] }
         is_system: { type: boolean, description: "System accounts (control accounts) can be renamed but not otherwise changed or deleted." }
@@ -1533,6 +1534,10 @@ components:
         - cost_of_goods_sold
         - expense
         - other_expense
+    AccountForm1099Box:
+      type: string
+      enum: ["", nec_1, misc_1, misc_2, misc_3, misc_6, misc_10]
+      description: "The 1099 Summary box for an expense account. An empty string means Unassigned."
     AccountInput:
       type: object
       required: [code, name, subtype]
@@ -1544,6 +1549,9 @@ components:
         description: { type: [string, "null"] }
         cash_flow_activity: { type: [string, "null"], enum: [operating, investing, financing, null], description: "Section of the cash-flow statement this account reports under." }
         default_tax_code_id: { type: [integer, "null"], description: "Tax code pre-selected when this account is chosen on a line." }
+        form1099_box:
+          $ref: '#/components/schemas/AccountForm1099Box'
+          description: "Omit to preserve the mapping on an expense account. Send an empty string to clear it."
         currency_code: { type: [string, "null"], description: "Three-letter code of one of the company's enabled foreign currencies (case-insensitive). Null or omitted means the home currency." }
         is_active: { type: boolean }
 

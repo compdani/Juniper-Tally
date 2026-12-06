@@ -126,7 +126,7 @@ func yearEndPrompt(c *core.Record, year string) string {
 1. Read the company-profile resource (lineledger://company/profile) to identify the entity type and exact fiscal-year dates. Confirm the federal and state filing obligations with the user or their accountant.
 2. Confirm the fiscal year is complete and the books are ready to lock. Reconcile all bank and credit-card accounts through the fiscal year end.
 3. Call trial-balance-tool as of the fiscal year end and confirm total debits equal total credits.
-4. Call balance-sheet-tool and profit-and-loss-tool to review the year's financial statements. Review form1099-tool for vendor payments for the applicable calendar year and sales-tax-tool for outstanding sales tax liabilities.
+4. Call balance-sheet-tool and profit-and-loss-tool to review the year's financial statements. Review form1099-tool for 1099-NEC and 1099-MISC vendor payments for the applicable calendar year and sales-tax-tool for outstanding sales tax liabilities.
 
 Give a checklist with each item marked done or needs attention, and list anything to resolve before an accountant reviews the returns.`,
 		c.GetString("name"), fiscalYear)

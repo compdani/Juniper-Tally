@@ -254,6 +254,9 @@ func richCompany(t *testing.T) richFixture {
 
 func TestBackupRichRoundTrip(t *testing.T) {
 	source := richCompany(t)
+	rent := findRecord(t, source.app, "accounts", "company = {:c} && code = '6060'", dbx.Params{"c": source.company.Id})
+	rent.Set("form1099_box", "misc_2")
+	check(t, source.app.Save(rent))
 	filename, keys := writeExport(t, source.app, source.company.Id)
 	before := companySnapshot(t, source.app, source.company.Id)
 	otherBefore, _ := writeExport(t, source.app, source.other.Id)
@@ -281,6 +284,10 @@ func TestBackupRichRoundTrip(t *testing.T) {
 			restoredReports := financialSnapshot(t, dest, actor, must(t, rec, err))
 			if !reflect.DeepEqual(sourceReports, restoredReports) {
 				t.Fatalf("financial snapshot changed\nsource=%+v\nrestored=%+v", sourceReports, restoredReports)
+			}
+			restoredRent := findRecord(t, dest, "accounts", "company = {:c} && code = '6060'", dbx.Params{"c": created.ID})
+			if box := restoredRent.GetString("form1099_box"); box != "misc_2" {
+				t.Fatalf("restored rent 1099 box = %q", box)
 			}
 			restored := companySnapshot(t, dest, created.ID)
 			if !reflect.DeepEqual(before, restored) {

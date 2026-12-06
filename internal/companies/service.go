@@ -734,6 +734,7 @@ func seedChart(txApp core.App, companyID string, actor *access.Principal, rows [
 		record.Set("company", companyID)
 		record.Set("code", row.Code)
 		record.Set("name", row.Name)
+		record.Set("form1099_box", row.Form1099Box)
 		record.Set("type", row.Type())
 		record.Set("subtype", row.Subtype)
 		record.Set("normal_balance", row.NormalBalance())

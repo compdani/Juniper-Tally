@@ -47,15 +47,10 @@ func reportPrintTables(report Result) []Table {
 	case "reports.form-1099":
 		if len(report.Tables) > 0 {
 			t := report.Tables[0]
-			t.Columns = withoutColumns(t.Columns, "meets_threshold")
 			t.Rows = slices.Clone(t.Rows)
 			t.Totals = maps.Clone(t.Totals)
 			for i, row := range t.Rows {
 				row.Values = maps.Clone(row.Values)
-				if row.Values["meets_threshold"] == false {
-					threshold := DocumentMoney(int64(reportAmount(t.Totals["threshold_cents"])))
-					row.Values["name"] = fmt.Sprintf("%s (below $%s)", row.Values["name"], threshold)
-				}
 				if row.Values["tax_number"] == nil {
 					row.Values["tax_number"] = "—"
 				}

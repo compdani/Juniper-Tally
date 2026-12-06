@@ -203,11 +203,11 @@ func TestPrintedListsFollowTheBladeLayouts(t *testing.T) {
 	}
 
 	form := onlyTable(t, reportPrintTables(Result{Key: "reports.form-1099", Tables: []Table{{
-		Columns: []Column{{"name", "Vendor", Text}, {"tax_number", "Tax ID", Text}, {"meets_threshold", "Meets", Text}},
-		Rows:    []Row{{Values: map[string]any{"name": "Small", "meets_threshold": false}}, {Values: map[string]any{"name": "Big", "tax_number": "12-3", "meets_threshold": true}}},
-		Totals:  map[string]any{"threshold_cents": ledger.Cents(60000)},
+		Columns: []Column{{"name", "Vendor", Text}, {"tax_number", "Tax ID", Text}, {"misc_2", "MISC Box 2", Cents}, {"files_1099_misc", "Files 1099-MISC", Boolean}},
+		Rows:    []Row{{Values: map[string]any{"name": "Small", "misc_2": ledger.Cents(999), "files_1099_misc": false}}, {Values: map[string]any{"name": "Big", "tax_number": "12-3", "misc_2": ledger.Cents(1000), "files_1099_misc": true}}},
+		Totals:  map[string]any{"misc_2": ledger.Cents(1999)},
 	}}}))
-	assertPrintedLines(t, form, "|Small (below $600.00)|—", "|Big|12-3")
+	assertPrintedLines(t, form, "|Small|—|9.99|false", "|Big|12-3|10.00|true")
 
 	trial := onlyTable(t, reportPrintTables(Result{Key: "report-groups.trial-balance", Tables: []Table{
 		{Label: "One Co", Rows: []Row{accountRow("1000", "Bank", "debit", 500)}, Totals: map[string]any{"debit": ledger.Cents(500)}},

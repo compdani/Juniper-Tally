@@ -15,7 +15,7 @@ func TestUSStandardChartMatchesAmericanDefaults(t *testing.T) {
 	}
 	for i, want := range USChart() {
 		got := rows[i]
-		if got.Code != want.Code || got.Name != want.Name || got.Subtype != want.Subtype || got.IsSystem != want.IsSystem || got.Description != want.Description {
+		if got.Code != want.Code || got.Name != want.Name || got.Subtype != want.Subtype || got.IsSystem != want.IsSystem || got.Description != want.Description || got.Form1099Box != want.Form1099Box {
 			t.Fatalf("row %d = %+v, want %+v", i, got, want)
 		}
 		if !got.DefaultSelected {

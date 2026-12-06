@@ -111,6 +111,9 @@ func Catalog(app core.App, tenant *access.AuthorizedTenant, apiPrefix string, av
 			if !visibleReport(tenant, definition.Key, payroll) {
 				continue
 			}
+			if definition.Key == "reports.form-1099" {
+				definition.Description = "Calendar-year vendor payments by 1099-NEC and 1099-MISC box."
+			}
 			definition.URL = apiPrefix + definition.Path
 			if definition.CompanyScoped {
 				definition.URL = apiPrefix + "/companies/" + tenant.Company.GetString("slug") + definition.Path
@@ -233,7 +236,7 @@ func reportParameters(key string) []string {
 	case "reports.contact-statement":
 		return []string{"start", "end", "contact", "kind"}
 	case "reports.form-1099":
-		return []string{"year", "all"}
+		return []string{"year", "vendors", "accounts", "thresholds", "form"}
 	default:
 		return nil
 	}

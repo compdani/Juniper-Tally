@@ -10,6 +10,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/ledger"
 )
 
 // Chart modes offered by Laravel's setup wizard.
@@ -47,6 +48,7 @@ type ChartRow struct {
 	ParentCode      string `json:"parent_code,omitempty"`
 	IsSystem        bool   `json:"is_system"`
 	Locked          bool   `json:"locked"`
+	Form1099Box     string `json:"form1099_box,omitempty"`
 	DefaultSelected bool   `json:"default_selected"`
 }
 
@@ -193,6 +195,7 @@ func CopyChart(app core.App, companyID string) ([]ChartRow, error) {
 			Type:            AccountSeed{Subtype: record.GetString("subtype")}.Type(),
 			Description:     record.GetString("description"),
 			ParentCode:      parent,
+			Form1099Box:     record.GetString("form1099_box"),
 			IsSystem:        record.GetBool("is_system"),
 			Locked:          record.GetBool("is_system"),
 			DefaultSelected: true,
@@ -225,7 +228,7 @@ func SeedRows(rows []ChartRow) []AccountSeed {
 	for _, row := range rows {
 		out = append(out, AccountSeed{
 			Code: row.Code, Name: row.Name, Subtype: row.Subtype,
-			IsSystem: row.IsSystem, Description: row.Description, ParentCode: row.ParentCode,
+			IsSystem: row.IsSystem, Description: row.Description, ParentCode: row.ParentCode, Form1099Box: row.Form1099Box,
 		})
 	}
 	return out
@@ -589,10 +592,14 @@ func industryAccounts(industry string) []ChartRow {
 }
 
 func r(code, name, subtype string) ChartRow {
-	return ChartRow{
-		Code: code, Name: name, Subtype: subtype,
-		Type: AccountSeed{Subtype: subtype}.Type(),
+	row := ChartRow{Code: code, Name: name, Subtype: subtype, Type: AccountSeed{Subtype: subtype}.Type()}
+	switch name {
+	case "Subcontractor Costs", "Professional Fees", "Contract Labour & Outsourcing":
+		row.Form1099Box = ledger.Form1099NEC1
+	case "Rent", "Rent — Factory & Office", "Rent — Office", "Rent / Coworking", "Equipment Rental":
+		row.Form1099Box = ledger.Form1099MISC1
 	}
+	return row
 }
 
 func rows(values ...ChartRow) []ChartRow { return values }

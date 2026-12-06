@@ -291,7 +291,14 @@ watch(() => [route.fullPath, key.value] as const, async (_, __, onCleanup) => {
       definition.value = next
       identified = identity
     }
-    for (const name of definition.value.parameters) form.value[name] ??= ''
+    for (const name of definition.value.parameters) {
+      const { defaultValue } = reportFilter(report, name)
+      if (defaultValue !== undefined) form.value[name] = form.value[name]?.trim() || defaultValue
+      else form.value[name] ??= ''
+    }
+    if (report === 'reports.form-1099' && !query.thresholds?.trim() && ['1', 'true'].includes(query.all?.trim())) {
+      form.value.thresholds = 'ignore'
+    }
     const next = await api.run(slug, report, query, request.signal)
     if (!request.signal.aborted) {
       result.value = next
@@ -523,7 +530,10 @@ function isWrappingColumn(column: string, type?: string): boolean {
 }
 
 function extraTotals(table: ReportTable) {
-  return Object.entries(table.totals ?? {}).filter(([k]) => !table.columns.some((column) => column.key === k))
+  return Object.entries(table.totals ?? {}).filter(([k]) =>
+    !table.columns.some((column) => column.key === k) &&
+    (key.value !== 'reports.form-1099' || !['has_unassigned', 'threshold_published', 'threshold_summary'].includes(k)),
+  )
 }
 
 function totalText(name: string, value: ReportCell) {
@@ -805,7 +815,7 @@ const cashFlowReconcileWarning = computed(() => {
       <label v-for="field in fields" :key="field.name" class="grid gap-1 text-sm font-medium">
         <span>{{ field.label }}</span>
         <select v-if="field.options" v-model="form[field.name]" :name="field.name" class="ui-field min-w-[140px]" @change="applyFilters">
-          <option value="">Default</option>
+          <option v-if="field.defaultValue === undefined" value="">Default</option>
           <template v-if="field.choices">
             <option
               v-if="form[field.name] && !field.choices.some(choice => String(choice.id) === form[field.name])"
@@ -1025,6 +1035,15 @@ const cashFlowReconcileWarning = computed(() => {
     </template>
 
     <template v-else>
+      <template v-if="key === 'reports.form-1099' && result?.tables[0]">
+        <p class="mt-4 text-sm text-muted-foreground">Filing thresholds · {{ result.tables[0].totals?.threshold_summary }}</p>
+        <Notice
+          v-if="result.tables[0].totals?.has_unassigned"
+          kind="status"
+          class="mt-3"
+          message="Some payments are on accounts without a 1099 box and are not counted in any box. Set a 1099 box on those expense accounts in the Chart of Accounts."
+        />
+      </template>
       <section v-for="table in result?.tables ?? []" :key="table.key" class="mt-6">
         <h2 v-if="result && result.tables.length > 1" class="mb-2 text-lg font-semibold">{{ table.label || filterLabel(table.key) }}</h2>
         <div class="overflow-x-auto rounded-lg border border-border bg-card">

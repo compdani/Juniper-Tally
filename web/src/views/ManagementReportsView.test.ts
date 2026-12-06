@@ -21,7 +21,10 @@ const pkg: ReportPackage = {
     show_cover: true,
     show_logo: true,
     show_toc: true,
-    items: [{ report_key: 'reports.income-statement' }],
+    items: [
+      { report_key: 'reports.income-statement' },
+      { report_key: 'reports.form-1099', query: { all: ['1'], form: ['misc'] } },
+    ],
   },
   updated: '2026-01-01 00:00:00.000Z',
 }
@@ -40,6 +43,7 @@ function makeFake() {
         reports: [
           { key: 'reports.income-statement', label: 'Income Statement', description: '', path: '/reports/income-statement', companyScoped: true, available: true, printable: true },
           { key: 'reports.balance-sheet', label: 'Balance Sheet', description: '', path: '/reports/balance-sheet', companyScoped: true, available: true, printable: true },
+          { key: 'reports.form-1099', label: '1099 Summary', description: '', path: '/reports/1099-summary', companyScoped: true, available: true, printable: true },
           { key: 'reports.general-ledger', label: 'General Ledger', description: '', path: '/reports/general-ledger', companyScoped: true, available: true, printable: false },
         ],
       }],
@@ -119,7 +123,7 @@ describe('ManagementReportsView', () => {
     await flushPromises()
     expect(fake.api.update).toHaveBeenCalledWith('acme', 'p1', expect.objectContaining({
       name: 'Board pack',
-      settings: expect.objectContaining({ title: 'Directors pack' }),
+      settings: expect.objectContaining({ title: 'Directors pack', items: pkg.settings.items }),
     }))
   })
 

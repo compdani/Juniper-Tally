@@ -132,6 +132,88 @@ describe('staff reports', () => {
     wrapper.unmount()
   })
 
+  it('renders NEC and MISC box amounts, filing status and the Unassigned notice', async () => {
+    const router = await routeTo('/acme/reports/1099-summary?year=2026')
+    const api = fakeApi()
+    const amounts = [
+      ['nec_1', 'NEC Box 1'], ['misc_1', 'MISC Box 1'], ['misc_2', 'MISC Box 2'],
+      ['misc_3', 'MISC Box 3'], ['misc_6', 'MISC Box 6'], ['misc_10', 'MISC Box 10'],
+      ['unassigned', 'Unassigned'], ['total_cents', 'Total Paid'],
+    ]
+    const columns: StaffReport['tables'][number]['columns'] = [
+      { key: 'name', label: 'Vendor', type: 'text' },
+      { key: 'tax_number', label: 'Tax ID', type: 'text' },
+      ...amounts.map(([key, label]) => ({ key, label, type: 'cents' as const })),
+      { key: 'files_1099_nec', label: 'Files 1099-NEC', type: 'boolean' },
+      { key: 'files_1099_misc', label: 'Files 1099-MISC', type: 'boolean' },
+    ]
+    api.definition = vi.fn().mockResolvedValue({ label: '1099 Summary', parameters: ['year', 'vendors', 'accounts', 'thresholds', 'form'], printable: true })
+    api.run = vi.fn<StaffReportApi['run']>().mockImplementation(async (_company, _key, query) => ({
+      ...result, key: 'reports.form-1099', parameters: { year: 2026 },
+      tables: [{
+        key: 'vendors',
+        columns: columns.filter(({ key }) => {
+          if (key === 'unassigned') return query.accounts === 'all'
+          if (key === 'nec_1' || key === 'files_1099_nec') return query.form !== 'misc'
+          if (key.startsWith('misc_') || key === 'files_1099_misc') return query.form !== 'nec'
+          return true
+        }),
+        rows: [{
+          values: { name: 'Vendor A', misc_2: 1000, unassigned: 25, total_cents: 1025, files_1099_nec: false, files_1099_misc: true },
+          drills: { name: { path: '/api/lineledger/companies/acme/contacts/12' } },
+        }],
+        totals: { misc_2: 1000, unassigned: 25, total_cents: 1025, has_unassigned: true, threshold_summary: 'MISC Box 2 $10.00' },
+      }],
+    }))
+    const wrapper = mount(ReportViewer, {
+      props: { api, report: '1099-summary' },
+      global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } },
+    })
+    await flushPromises()
+    for (const [name, value, labels] of [
+      ['vendors', 'tracked', ['Only 1099 vendors', 'All vendors']],
+      ['accounts', 'allowed', ['All allowed accounts', 'All accounts']],
+      ['thresholds', 'use', ['Use thresholds', 'Ignore thresholds']],
+      ['form', 'all', ['NEC', 'MISC', 'NEC and MISC']],
+    ] as const) {
+      const select = wrapper.get<HTMLSelectElement>(`select[name="${name}"]`)
+      expect(select.element.value).toBe(value)
+      expect(select.findAll('option').map(option => option.text())).toEqual(labels)
+    }
+    expect(wrapper.text()).toContain('Some payments are on accounts without a 1099 box')
+    expect(wrapper.findAll('thead th').map(cell => cell.text())).not.toContain('Unassigned')
+
+    await wrapper.get('select[name="accounts"]').setValue('all')
+    await flushPromises()
+    expect(api.run).toHaveBeenLastCalledWith('acme', 'reports.form-1099', {
+      year: '2026', vendors: 'tracked', accounts: 'all', thresholds: 'use', form: 'all',
+    }, expect.any(AbortSignal))
+    expect(wrapper.findAll('thead th').map((cell) => cell.text())).toEqual([
+      'Vendor', 'Tax ID', ...amounts.map(([, label]) => label), 'Files 1099-NEC', 'Files 1099-MISC',
+    ])
+    expect(wrapper.findAll('tbody td').slice(-2).map((cell) => cell.text())).toEqual(['No', 'Yes'])
+    expect(wrapper.get('tfoot').text()).toContain('10.25')
+    expect(wrapper.get('tbody a').attributes('href')).toBe('/acme/contacts/12')
+    expect(wrapper.text()).toContain('Set a 1099 box on those expense accounts in the Chart of Accounts')
+
+    await wrapper.get('select[name="form"]').setValue('misc')
+    await flushPromises()
+    expect(router.currentRoute.value.query.form).toBe('misc')
+    expect(api.run).toHaveBeenLastCalledWith('acme', 'reports.form-1099', expect.objectContaining({ form: 'misc' }), expect.any(AbortSignal))
+    expect(wrapper.findAll('thead th').map(cell => cell.text())).toEqual([
+      'Vendor', 'Tax ID', ...amounts.slice(1).map(([, label]) => label), 'Files 1099-MISC',
+    ])
+
+    await router.push('/acme/reports/1099-summary?year=2026&all=1&form=nec')
+    await flushPromises()
+    expect(wrapper.get<HTMLSelectElement>('select[name="thresholds"]').element.value).toBe('ignore')
+    expect(wrapper.get<HTMLSelectElement>('select[name="form"]').element.value).toBe('nec')
+    expect(wrapper.findAll('thead th').map(cell => cell.text())).toEqual([
+      'Vendor', 'Tax ID', 'NEC Box 1', 'Total Paid', 'Files 1099-NEC',
+    ])
+    wrapper.unmount()
+  })
+
   it('assigns the selected unattributed AR lines and refreshes the filtered report', async () => {
     const router = await routeTo('/acme/reports/unattributed-ar?q=opening')
     const api = fakeApi()
