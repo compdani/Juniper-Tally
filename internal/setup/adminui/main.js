@@ -5,19 +5,42 @@
 (function () {
     const API = "/api/lineledger/setup";
 
+    // Help sits under the field box, like the dashboard's own pages.
+    function help(text) {
+        const value = () => (typeof text === "function" ? text() : text) || "";
+        return t.div(
+            {
+                className: () => "field-help" + (value() ? "" : " hidden"),
+                style: "overflow-wrap: anywhere",
+            },
+            value,
+        );
+    }
+
     function field(id, label, input, hint) {
         return t.div(
-            { className: "field" },
-            t.label({ htmlFor: id }, label),
-            input,
-            hint ? t.div({ className: "help-block" }, hint) : null,
+            { className: "m-b-sm" },
+            t.div({ className: "field" }, t.label({ htmlFor: id }, label), input),
+            hint ? help(hint) : null,
+        );
+    }
+
+    function toggle(id, label, checked, onchange, disabled, hint) {
+        return t.div(
+            { className: "m-b-sm" },
+            t.div(
+                { className: "field" },
+                t.input({ id, type: "checkbox", className: "switch", checked, disabled, onchange }),
+                t.label({ htmlFor: id }, label),
+            ),
+            hint ? help(hint) : null,
         );
     }
 
     function lockedHint(data, key) {
         return () => {
             const name = data.state?.locked?.[key];
-            return name ? "Set by " + name + " in the server environment." : "";
+            return name ? "Set by " + name + "." : "";
         };
     }
 
@@ -165,34 +188,29 @@
                 ),
                 t.div(
                     { className: "col-lg-12" },
-                    t.div(
-                        { className: "field" },
-                        t.input({
-                            id: "jt.smtp.enabled",
-                            type: "checkbox",
-                            className: "switch",
-                            checked: () => !!f().smtp.enabled,
-                            disabled: isLocked(data, "smtp.enabled"),
-                            onchange: (e) => (f().smtp.enabled = e.target.checked),
-                        }),
-                        t.label({ htmlFor: "jt.smtp.enabled" }, "Send mail through an SMTP server"),
-                        t.div({ className: "help-block" }, lockedHint(data, "smtp.enabled")),
+                    toggle(
+                        "jt.smtp.enabled",
+                        "Send mail through an SMTP server",
+                        () => !!f().smtp.enabled,
+                        (e) => (f().smtp.enabled = e.target.checked),
+                        isLocked(data, "smtp.enabled"),
+                        lockedHint(data, "smtp.enabled"),
                     ),
                 ),
                 t.div(
-                    { className: "col-lg-4" },
+                    { className: "col-lg-8" },
                     field("jt.smtp.host", "SMTP host", textInput(data, "jt.smtp.host", "smtp.host", () => f().smtp.host, (v) => (f().smtp.host = v)), lockedHint(data, "smtp.host")),
                 ),
                 t.div(
-                    { className: "col-lg-2" },
+                    { className: "col-lg-4" },
                     field("jt.smtp.port", "Port", textInput(data, "jt.smtp.port", "smtp.port", () => f().smtp.port, (v) => (f().smtp.port = v), "number", { min: 1, max: 65535 }), lockedHint(data, "smtp.port")),
                 ),
                 t.div(
-                    { className: "col-lg-3" },
+                    { className: "col-lg-6" },
                     field("jt.smtp.username", "Username", textInput(data, "jt.smtp.username", "smtp.username", () => f().smtp.username, (v) => (f().smtp.username = v), "text", { autocomplete: "off" }), lockedHint(data, "smtp.username")),
                 ),
                 t.div(
-                    { className: "col-lg-3" },
+                    { className: "col-lg-6" },
                     field(
                         "jt.smtp.password",
                         "Password",
@@ -215,8 +233,8 @@
                                 value: () => (f().smtp.tls ? "true" : "false"),
                                 onchange: (e) => (f().smtp.tls = e.target.value === "true"),
                             },
-                            t.option({ value: "false", selected: () => !f().smtp.tls }, "STARTTLS when offered (port 587)"),
-                            t.option({ value: "true", selected: () => !!f().smtp.tls }, "Implicit TLS (port 465)"),
+                            t.option({ value: "false", selected: () => !f().smtp.tls }, "STARTTLS (port 587)"),
+                            t.option({ value: "true", selected: () => !!f().smtp.tls }, "TLS (port 465)"),
                         ),
                         lockedHint(data, "smtp.tls"),
                     ),
@@ -301,18 +319,13 @@
                 ),
                 t.div(
                     { className: "col-lg-12" },
-                    t.div(
-                        { className: "field" },
-                        t.input({
-                            id: "jt.trustForwardedFor",
-                            type: "checkbox",
-                            className: "switch",
-                            checked: () => !!f().trustForwardedFor,
-                            disabled: isLocked(data, "trustForwardedFor"),
-                            onchange: (e) => (f().trustForwardedFor = e.target.checked),
-                        }),
-                        t.label({ htmlFor: "jt.trustForwardedFor" }, "Trust X-Forwarded-For (only behind a proxy that replaces it)"),
-                        t.div({ className: "help-block" }, lockedHint(data, "trustForwardedFor")),
+                    toggle(
+                        "jt.trustForwardedFor",
+                        "Trust X-Forwarded-For (only behind a proxy that replaces it)",
+                        () => !!f().trustForwardedFor,
+                        (e) => (f().trustForwardedFor = e.target.checked),
+                        isLocked(data, "trustForwardedFor"),
+                        lockedHint(data, "trustForwardedFor"),
                     ),
                 ),
             );
@@ -349,7 +362,8 @@
         const signInForm = () =>
             t.form(
                 {
-                    className: "block m-t-lg",
+                    className: "block",
+                    style: "margin-top: 40px; padding-top: 30px; border-top: 1px solid var(--baseAlt2Color, rgba(127,127,127,.25))",
                     inert: () => data.isSaving,
                     onsubmit: (e) => {
                         e.preventDefault();
@@ -358,32 +372,25 @@
                 },
                 t.h6(null, "Staff sign-in"),
                 t.div(
-                    { className: "field m-t-sm" },
-                    t.input({
-                        id: "jt.passkeys",
-                        type: "checkbox",
-                        className: "switch",
-                        checked: () => !!data.signIn?.passkeys,
-                        onchange: (e) => (data.signIn.passkeys = e.target.checked),
-                    }),
-                    t.label({ htmlFor: "jt.passkeys" }, "Passkeys"),
-                    t.div({ className: "help-block" }, "Staff can add a passkey after signing in and then sign in with it alone. A password sign-in still needs the emailed code."),
-                ),
-                t.div(
-                    { className: "field m-t-sm" },
-                    t.input({
-                        id: "jt.oauth2Server",
-                        type: "checkbox",
-                        className: "switch",
-                        checked: () => !!data.signIn?.oauth2Server,
-                        onchange: (e) => (data.signIn.oauth2Server = e.target.checked),
-                    }),
-                    t.label({ htmlFor: "jt.oauth2Server" }, "Sign in with Juniper Tally (OAuth2 / OpenID Connect server)"),
-                    t.div(
-                        { className: "help-block" },
-                        () => "Lets other apps you trust sign staff in. Issuer: " + (data.state?.signIn?.issuer || "") + ". ",
-                        () => (data.state?.signIn?.oauth2Clients || 0) + " app(s) registered. Add apps under Collections → users → Options → OAuth2 server. ",
-                        "AI and MCP clients keep using the separate scoped MCP sign-in.",
+                    { className: "m-t-sm" },
+                    toggle(
+                        "jt.passkeys",
+                        "Passkeys",
+                        () => !!data.signIn?.passkeys,
+                        (e) => (data.signIn.passkeys = e.target.checked),
+                        false,
+                        "Staff can add a passkey after signing in and then sign in with it alone. A password sign-in still needs the emailed code.",
+                    ),
+                    toggle(
+                        "jt.oauth2Server",
+                        "Sign in with Juniper Tally (OAuth2 / OpenID Connect server)",
+                        () => !!data.signIn?.oauth2Server,
+                        (e) => (data.signIn.oauth2Server = e.target.checked),
+                        false,
+                        () =>
+                            "Lets other apps you trust sign staff in. Issuer: " + (data.state?.signIn?.issuer || "") + ". " +
+                            (data.state?.signIn?.oauth2Clients || 0) + " app(s) registered; add apps under Collections → users → Options → OAuth2 server. " +
+                            "AI and MCP clients keep using the separate scoped MCP sign-in.",
                     ),
                 ),
                 t.div(
@@ -395,14 +402,15 @@
         const adminForm = () => {
             if (data.state?.siteAdmin?.exists) {
                 return t.div(
-                    { className: "block m-t-lg" },
+                    { className: "block", style: "margin-top: 40px; padding-top: 30px; border-top: 1px solid var(--baseAlt2Color, rgba(127,127,127,.25))" },
                     t.h6(null, "Site admin"),
                     t.p({ className: "txt-hint" }, "A site admin exists. Add more people from the site admin console inside Juniper Tally."),
                 );
             }
             return t.form(
                 {
-                    className: "block m-t-lg",
+                    className: "block",
+                    style: "margin-top: 40px; padding-top: 30px; border-top: 1px solid var(--baseAlt2Color, rgba(127,127,127,.25))",
                     inert: () => data.isSaving,
                     onsubmit: (e) => {
                         e.preventDefault();
