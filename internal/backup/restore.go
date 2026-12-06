@@ -349,7 +349,7 @@ func assignPublicIDs(ctx context.Context, tx core.App, table string, ids []int64
 		return err
 	}
 	rec.Set("value", high+int64(len(ids)))
-	return tx.SaveWithContext(ctx, rec)
+	return tx.Save(rec)
 }
 
 // remapRestoredValue translates enum values that Laravel-era or older Go

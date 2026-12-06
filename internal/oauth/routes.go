@@ -14,6 +14,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/audit"
@@ -35,11 +36,31 @@ const (
 // serves HEAD.
 var Methods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions}
 
+const (
+	rootMetadataPath            = "/.well-known/oauth-authorization-server"
+	mcpRootMetadataMiddlewareID = "lineledgerMCPAuthorizationMetadata"
+)
+
 func (s *Service) RegisterRoutes(r *router.Router[*core.RequestEvent]) {
 	group := r.Group("")
 	group.Unbind(apis.DefaultLoadAuthTokenMiddlewareId, apis.DefaultRejectUnknownTokenMiddlewareId,
 		apis.DefaultActivityLoggerMiddlewareId, apis.DefaultWWWRedirectMiddlewareId)
-	group.GET("/.well-known/oauth-authorization-server", s.endpoint(s.authorizationMetadata))
+	// The PocketBase fork always registers GET /.well-known/oauth-authorization-server
+	// for its own sign-in server's root discovery, which stays off for every
+	// collection here. MCP clients look for this server's metadata at that exact
+	// path, so it is answered before the fork's handler runs.
+	r.Bind(&hook.Handler[*core.RequestEvent]{
+		Id: mcpRootMetadataMiddlewareID,
+		// After the activity logger and panic recovery, before the token is
+		// loaded: the route group this replaced unbound token loading as well.
+		Priority: apis.DefaultPanicRecoverMiddlewarePriority + 1,
+		Func: func(e *core.RequestEvent) error {
+			if e.Request.Method != http.MethodGet || e.Request.URL.Path != rootMetadataPath {
+				return e.Next()
+			}
+			return s.endpoint(s.authorizationMetadata)(e)
+		},
+	})
 	group.GET("/.well-known/oauth-protected-resource", s.endpoint(s.resourceMetadata))
 	for _, path := range []string{QAPath, ActionsPath} {
 		group.GET(MetadataPath(path)+"/{company}", s.endpoint(s.resourceMetadata))
