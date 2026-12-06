@@ -323,6 +323,11 @@ func registerStaffSessionHooks(app core.App) {
 		if e.Record == nil || strings.TrimSpace(e.Token) == "" {
 			return e.ForbiddenError("Staff sign-in requires both factors.", nil)
 		}
+		if isHostedSignIn(e.RequestEvent) {
+			// The OAuth2 server's hosted page turns this sign-in into an
+			// authorization code; no staff session token is handed out.
+			return e.Next()
+		}
 		token, err := NewStaffSessionToken(e.Record)
 		if err != nil {
 			return e.InternalServerError("Couldn't start the session.", err)

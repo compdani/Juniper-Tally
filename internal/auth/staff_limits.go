@@ -114,6 +114,14 @@ func staffAuthLimits(e *core.RequestEvent, turnstile *TurnstilePolicy) error {
 		}
 		return limitStaffRegistration(e, users)
 	}
+	if len(parts) == 5 && parts[0] == "api" && parts[1] == "collections" &&
+		parts[3] == "oauth2-server" && parts[4] == "authorize" {
+		users, err := e.App.FindCachedCollectionByNameOrId(parts[2])
+		if err != nil || users.Name != CollectionUsers {
+			return e.Next()
+		}
+		return limitHostedStaffSignIn(e, users)
+	}
 	if len(parts) != 4 || parts[0] != "api" || parts[1] != "collections" {
 		return e.Next()
 	}
@@ -134,12 +142,7 @@ func staffAuthLimits(e *core.RequestEvent, turnstile *TurnstilePolicy) error {
 		if err := e.BindBody(&form); err != nil {
 			return e.BadRequestError("Invalid sign-in request.", err)
 		}
-		email := NormalizeEmail(form.Identity)
-		retry, err := takeStaffLimits(e.App, time.Now(),
-			staffLimit{staffBucket(users, "login-ip", email, e.RealIP()), 5, time.Minute},
-			staffLimit{staffBucket(users, "login-email", email), 10, time.Minute},
-		)
-		if err := staffLimitError(e, retry, err); err != nil {
+		if err := takeStaffPasswordLimits(e, users, form.Identity); err != nil {
 			return err
 		}
 	case "auth-with-otp":
@@ -153,6 +156,53 @@ func staffAuthLimits(e *core.RequestEvent, turnstile *TurnstilePolicy) error {
 		return staffMailboxRequest(e, users, true)
 	}
 	return e.Next()
+}
+
+func takeStaffPasswordLimits(e *core.RequestEvent, users *core.Collection, identity string) error {
+	email := NormalizeEmail(identity)
+	retry, err := takeStaffLimits(e.App, time.Now(),
+		staffLimit{staffBucket(users, "login-ip", email, e.RealIP()), 5, time.Minute},
+		staffLimit{staffBucket(users, "login-email", email), 10, time.Minute},
+	)
+	return staffLimitError(e, retry, err)
+}
+
+// limitHostedStaffSignIn gives the OAuth2 server's hosted sign-in page the
+// same durable budgets as the staff API routes, sharing their buckets: a
+// password attempt counts like auth-with-password and an emailed-code attempt
+// like auth-with-otp. Passkey assertions and the account chooser go through.
+func limitHostedStaffSignIn(e *core.RequestEvent, users *core.Collection) error {
+	var form struct {
+		Action         string `form:"action"`
+		Identity       string `form:"identity"`
+		Provider       string `form:"provider"`
+		PasskeySession string `form:"passkey_session"`
+		MFAID          string `form:"mfaId"`
+	}
+	if err := e.BindBody(&form); err != nil {
+		return e.BadRequestError("Invalid sign-in request.", err)
+	}
+	switch {
+	case form.Action == "continue" || form.Action == "signout" || form.Provider != "" || form.PasskeySession != "":
+		return e.Next()
+	case form.Action == "otp":
+		mfa, err := e.App.FindMFAById(form.MFAID)
+		if err != nil || mfa.CollectionRef() != users.Id {
+			// The page rejects an unknown verification step itself.
+			return e.Next()
+		}
+		retry, err := takeStaffLimits(e.App, time.Now(),
+			staffLimit{staffBucket(users, "login-otp", mfa.RecordRef()), 5, time.Minute})
+		if err := staffLimitError(e, retry, err); err != nil {
+			return err
+		}
+		return e.Next()
+	default:
+		if err := takeStaffPasswordLimits(e, users, form.Identity); err != nil {
+			return err
+		}
+		return e.Next()
+	}
 }
 
 // PocketBase's native OTP route hard-codes a per-IP three-minute bucket
