@@ -125,7 +125,7 @@ onMounted(load)
         </RouterLink>
       </div>
 
-      <UiModal v-if="showCreate" open :label="t('documentsNewFolder')" class="max-w-md" @close="showCreate = false">
+      <UiModal v-if="showCreate" open :label="t('documentsNewFolder')" size="sm" @close="showCreate = false">
         <div class="p-4" data-testid="new-folder-form">
           <h2 class="mb-2 font-medium">{{ t('documentsNewFolder') }}</h2>
           <p class="mb-3 text-sm text-muted-foreground">{{ t('documentsPrivateHint') }}</p>

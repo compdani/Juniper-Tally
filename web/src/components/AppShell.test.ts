@@ -335,6 +335,18 @@ describe('AppShell navigation and search', () => {
     expect(router.currentRoute.value.fullPath).toBe('/acme/dashboard')
   })
 
+  it('leaves Escape to an open dropdown instead of navigating back', async () => {
+    const { wrapper, router } = await mountShell(makeFake(), { calculator_mode: 'standard', escape_goes_back: true })
+    await router.push('/acme/reminders')
+    const panel = document.createElement('div')
+    panel.setAttribute('data-ui-dropdown-panel', '')
+    wrapper.get('main').element.appendChild(panel)
+    const back = vi.spyOn(router, 'back')
+    panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    expect(back).not.toHaveBeenCalled()
+  })
+
   it('reveals hidden links for this browser only, and puts them back', async () => {
     const fake = makeFake({ ...NAV, has_hidden: true })
     const { wrapper } = await mountShell(fake)

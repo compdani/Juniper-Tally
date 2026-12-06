@@ -1274,7 +1274,7 @@ async function recalculate(): Promise<void> {
           </button>
         </div>
 
-        <UiModal :open="postingOpen" :label="t('payrollPost')" class="max-w-lg" @close="closePosting">
+        <UiModal :open="postingOpen" :label="t('payrollPost')" size="md" @close="closePosting">
           <form
             v-if="postingOpen"
             class="space-y-3 p-5"
@@ -1304,7 +1304,7 @@ async function recalculate(): Promise<void> {
           </form>
         </UiModal>
 
-        <UiModal :open="chequesOpen" :label="t('payrollWriteCheques')" class="max-w-lg" @close="closeCheques">
+        <UiModal :open="chequesOpen" :label="t('payrollWriteCheques')" size="md" @close="closeCheques">
           <form
             v-if="chequesOpen"
             class="space-y-3 p-5"

@@ -227,6 +227,7 @@ function onShellKeydown(event: KeyboardEvent): void {
     else closeMobile()
     return
   }
+  if (document.querySelector('[data-ui-dropdown-panel], [data-ui-combo] [aria-expanded="true"]')) return
   if (!escapeGoesBack.value) return
   const target = event.target
   if (target instanceof HTMLInputElement && target.type === 'search' && target.value !== '') {
@@ -404,7 +405,7 @@ onMounted(loadNavigation)
     <aside
       id="staff-sidebar"
       ref="sidebar"
-      class="fixed inset-y-0 left-0 z-40 min-h-0 w-64 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:z-auto lg:flex lg:h-svh"
+      class="fixed inset-y-0 left-0 z-40 min-h-0 w-64 max-w-full flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:z-auto lg:flex lg:h-svh"
       :class="mobileOpen ? 'flex' : 'hidden'"
       :role="mobileOpen ? 'dialog' : undefined"
       :aria-modal="mobileOpen || undefined"
@@ -518,7 +519,7 @@ onMounted(loadNavigation)
       </main>
     </div>
 
-    <UiModal :open="searchOpen" :label="t('searchLabel')" class="max-w-4xl" @close="closeSearch">
+    <UiModal :open="searchOpen" :label="t('searchLabel')" size="4xl" @close="closeSearch">
       <div class="flex items-center gap-2 px-4 py-2">
         <UiIcon name="magnifying-glass" class="size-5 text-muted-foreground" />
         <label class="sr-only" for="global-search">{{ t('searchLabel') }}</label>

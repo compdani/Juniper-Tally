@@ -694,7 +694,7 @@ async function loadTaxCodes(): Promise<void> {
 
     <div v-else class="mt-6">
       <div class="space-y-4">
-        <UiModal v-if="formOpen" open :label="editing ? t('accountsFormEditTitle') : t('accountsFormCreateTitle')" class="max-w-xl" @close="closeForm">
+        <UiModal v-if="formOpen" open :label="editing ? t('accountsFormEditTitle') : t('accountsFormCreateTitle')" size="lg" @close="closeForm">
           <form
             class="bg-card p-5"
             data-testid="account-form"
@@ -995,7 +995,7 @@ async function loadTaxCodes(): Promise<void> {
         </div>
       </div>
 
-      <UiModal v-if="importOpen" open :label="t('accountsImportTitle')" class="max-w-2xl" @close="importOpen = false">
+      <UiModal v-if="importOpen" open :label="t('accountsImportTitle')" size="2xl" @close="importOpen = false">
         <section class="bg-card p-5" :aria-labelledby="'chart-import-heading'">
           <h2 id="chart-import-heading" class="text-lg font-semibold">{{ t('accountsImportTitle') }}</h2>
           <Notice v-if="errorText" kind="error" :message="errorText" class="my-2" />
@@ -1121,7 +1121,7 @@ async function loadTaxCodes(): Promise<void> {
       v-if="mergeSource"
       open
       :label="t('accountsMerge')"
-      class="max-w-lg"
+      size="md"
       data-testid="account-merge-dialog"
       @close="closeMerge"
     >

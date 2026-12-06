@@ -227,7 +227,7 @@ void load()
       </select>
     </div>
 
-    <UiModal :open="showForm" :label="t(editingRequestId ? 'timeOffEditRequest' : 'timeOffNewRequest')" class="max-w-2xl" @close="showForm = false">
+    <UiModal :open="showForm" :label="t(editingRequestId ? 'timeOffEditRequest' : 'timeOffNewRequest')" size="2xl" @close="showForm = false">
       <div v-if="showForm" class="p-5">
         <Notice v-if="errorText" kind="error" :message="errorText" class="mb-3" />
         <h2 class="text-lg font-semibold">{{ editingRequestId ? t('timeOffEditRequest') : t('timeOffNewRequest') }}</h2>
@@ -308,7 +308,7 @@ void load()
       </table>
     </div>
 
-    <UiModal :open="!!deciding" :label="t('timeOffReview')" class="max-w-2xl" @close="deciding = null">
+    <UiModal :open="!!deciding" :label="t('timeOffReview')" size="2xl" @close="deciding = null">
       <div v-if="deciding" class="p-5" data-testid="time-off-decision">
         <h2 class="text-lg font-semibold">{{ deciding.employee_name || employeeName(deciding.contact_id) }} · {{ deciding.policy_name || policyName(deciding.time_off_policy_id) }}</h2>
         <div class="mt-3 grid gap-3 text-sm sm:grid-cols-2">

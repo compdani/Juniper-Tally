@@ -801,7 +801,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySearch)
     <component
       :is="customerLayout ? UiModal : 'div'"
       v-if="formOpen"
-      v-bind="customerLayout ? { open: true, label: editing ? 'Edit customer' : 'New customer', class: 'max-w-3xl' } : {}"
+      v-bind="customerLayout ? { open: true, label: editing ? 'Edit customer' : 'New customer', size: '3xl' } : {}"
       @close="closeForm"
     >
       <form
@@ -1573,7 +1573,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySearch)
     />
 
     <UiModal v-if="mergeOpen" :open="true" :label="customerLayout ? 'Merge customer' : t('contactsMergeTitle')"
-      class="max-w-lg" @close="closeMerge"
+      size="md" @close="closeMerge"
     >
       <section data-testid="merge-panel" class="p-5 sm:p-6">
         <div class="flex items-start justify-between gap-3">

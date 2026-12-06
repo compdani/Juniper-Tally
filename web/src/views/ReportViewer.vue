@@ -811,48 +811,50 @@ const cashFlowReconcileWarning = computed(() => {
       </div>
     </div>
 
-    <form v-if="fields.length || canEditTitle" class="mt-5 flex flex-wrap items-end gap-3 border-b border-border pb-4" data-testid="report-filters" @submit.prevent="applyFilters">
-      <label v-for="field in fields" :key="field.name" class="grid gap-1 text-sm font-medium">
-        <span>{{ field.label }}</span>
-        <select v-if="field.options" v-model="form[field.name]" :name="field.name" class="ui-field min-w-[140px]" @change="applyFilters">
-          <option v-if="field.defaultValue === undefined" value="">Default</option>
-          <template v-if="field.choices">
-            <option
-              v-if="form[field.name] && !field.choices.some(choice => String(choice.id) === form[field.name])"
-              :value="form[field.name]"
-            >Current selection</option>
-            <option v-for="choice in field.choices" :key="choice.id" :value="String(choice.id)">{{ choice.label }}</option>
-          </template>
-          <option v-for="(label, value) in field.options" :key="value" :value="value">{{ label }}</option>
-        </select>
-        <input
-          v-else
-          v-model="form[field.name]"
-          :name="field.name"
-          :type="field.type ?? 'text'"
-          :min="field.min"
-          :step="field.step"
-          class="ui-field min-w-0"
-          @change="applyFilters"
-          @keydown.enter.prevent="applyFilters"
-        />
-      </label>
-      <label v-if="canEditTitle" class="grid gap-1 text-sm font-medium">
-        <span>Title</span>
-        <input
-          v-model="customTitle"
-          name="title"
-          type="text"
-          maxlength="120"
-          :placeholder="definition?.label ?? 'Report'"
-          class="ui-field min-w-[180px]"
-          data-testid="report-title-input"
-          @change="applyFilters"
-        />
-      </label>
+    <form v-if="fields.length || canEditTitle" class="mt-5 border-b border-border pb-4" data-testid="report-filters" @submit.prevent="applyFilters">
+      <div class="grid max-w-6xl grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] items-end gap-3">
+        <label v-for="field in fields" :key="field.name" class="grid min-w-0 gap-1 text-sm font-medium">
+          <span>{{ field.label }}</span>
+          <select v-if="field.options" v-model="form[field.name]" :name="field.name" class="ui-field" @change="applyFilters">
+            <option v-if="field.defaultValue === undefined" value="">Default</option>
+            <template v-if="field.choices">
+              <option
+                v-if="form[field.name] && !field.choices.some(choice => String(choice.id) === form[field.name])"
+                :value="form[field.name]"
+              >Current selection</option>
+              <option v-for="choice in field.choices" :key="choice.id" :value="String(choice.id)">{{ choice.label }}</option>
+            </template>
+            <option v-for="(label, value) in field.options" :key="value" :value="value">{{ label }}</option>
+          </select>
+          <input
+            v-else
+            v-model="form[field.name]"
+            :name="field.name"
+            :type="field.type ?? 'text'"
+            :min="field.min"
+            :step="field.step"
+            class="ui-field min-w-0"
+            @change="applyFilters"
+            @keydown.enter.prevent="applyFilters"
+          />
+        </label>
+        <label v-if="canEditTitle" class="grid min-w-0 gap-1 text-sm font-medium">
+          <span>Title</span>
+          <input
+            v-model="customTitle"
+            name="title"
+            type="text"
+            maxlength="120"
+            :placeholder="definition?.label ?? 'Report'"
+            class="ui-field"
+            data-testid="report-title-input"
+            @change="applyFilters"
+          />
+        </label>
+      </div>
     </form>
 
-    <UiModal :open="memorizeOpen" label="Memorize report" class="max-w-md" @close="closeMemorize">
+    <UiModal :open="memorizeOpen" label="Memorize report" size="sm" @close="closeMemorize">
       <form v-if="memorizeOpen" class="space-y-4 p-6" data-testid="memorize-form" @submit.prevent="saveMemorized">
         <div>
           <h2 class="text-lg font-semibold">Memorize report</h2>
@@ -881,7 +883,7 @@ const cashFlowReconcileWarning = computed(() => {
       </form>
     </UiModal>
 
-    <UiModal :open="deferralOpen" label="Recognize deferred contribution" class="max-w-md" @close="deferralOpen = false">
+    <UiModal :open="deferralOpen" label="Recognize deferred contribution" size="sm" @close="deferralOpen = false">
       <form v-if="deferralOpen && deferral" class="space-y-4 p-6" @submit.prevent="recognizeDeferred">
         <h2 class="text-lg font-semibold">Recognize deferred contribution</h2>
         <label class="grid gap-1 text-sm font-medium">
@@ -943,7 +945,7 @@ const cashFlowReconcileWarning = computed(() => {
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">Loading report…</p>
 
     <template v-else-if="unifiedStatement">
-      <div class="mt-6 overflow-x-auto rounded-lg border border-border bg-card" data-testid="statement-table">
+      <div class="ui-table-scroll mt-6 rounded-lg border border-border bg-card" data-testid="statement-table">
         <table class="ui-table w-full text-sm" :aria-label="effectiveTitle">
           <thead class="bg-muted">
             <tr>
@@ -1046,7 +1048,7 @@ const cashFlowReconcileWarning = computed(() => {
       </template>
       <section v-for="table in result?.tables ?? []" :key="table.key" class="mt-6">
         <h2 v-if="result && result.tables.length > 1" class="mb-2 text-lg font-semibold">{{ table.label || filterLabel(table.key) }}</h2>
-        <div class="overflow-x-auto rounded-lg border border-border bg-card">
+        <div class="ui-table-scroll rounded-lg border border-border bg-card">
           <table class="ui-table min-w-full text-sm" :aria-label="table.label || filterLabel(table.key)">
             <thead class="bg-muted text-left">
               <tr>

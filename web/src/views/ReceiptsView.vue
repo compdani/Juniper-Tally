@@ -682,7 +682,7 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
 
 
 
-      <UiModal v-if="refunding && options" :open="true" label="Refund to client" class="max-w-xl" @close="refunding = false">
+      <UiModal v-if="refunding && options" :open="true" label="Refund to client" size="lg" @close="refunding = false">
         <form data-testid="refund-form" class="space-y-4 p-5 sm:p-6" @submit.prevent="submitRefund">
           <h2 class="font-semibold">Refund to client</h2>
           <p v-if="receipt.stripe_source" class="rounded-md border border-border bg-muted p-3 text-sm" data-testid="refund-stripe-note">

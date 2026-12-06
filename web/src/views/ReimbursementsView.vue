@@ -632,7 +632,7 @@ async function submitPay(): Promise<void> {
           @click="confirming = 'delete'">Delete draft</button>
       </div>
 
-      <UiModal :open="paying" :label="'Pay reimbursement'" class="max-w-lg" @close="paying = false">
+      <UiModal :open="paying" :label="'Pay reimbursement'" size="md" @close="paying = false">
         <form v-if="paying && options" class="space-y-3 p-5" data-testid="reimbursement-pay-form" @submit.prevent="submitPay">
           <h2 class="font-semibold">Pay employee</h2>
           <Notice v-if="payError" kind="error" :message="payError" />

@@ -216,7 +216,7 @@ onMounted(load)
       <Notice v-if="status" kind="status" :message="status" />
     </div>
 
-    <UiModal v-if="formOpen" :open="true" :label="editing ? t('otherNamesEdit') : t('otherNamesNew')" class="max-w-lg" @close="closeForm">
+    <UiModal v-if="formOpen" :open="true" :label="editing ? t('otherNamesEdit') : t('otherNamesNew')" size="md" @close="closeForm">
     <form class="p-5 sm:p-6" data-testid="other-name-form" @submit.prevent="save">
       <h2 class="text-lg font-semibold">{{ editing ? t('otherNamesEdit') : t('otherNamesNew') }}</h2>
       <Notice v-if="formError" class="mt-3" kind="error" :message="formError" />
@@ -290,7 +290,7 @@ onMounted(load)
         </tbody>
       </table>
     </div>
-    <UiModal v-if="conversion" :open="true" label="Convert other name" class="max-w-md" @close="closeConversion">
+    <UiModal v-if="conversion" :open="true" label="Convert other name" size="sm" @close="closeConversion">
       <form class="space-y-4 p-5 sm:p-6" @submit.prevent="confirmConversion">
         <h2 class="text-lg font-semibold">Convert other name</h2>
         <p class="text-sm">{{ conversionPrompt }}</p>

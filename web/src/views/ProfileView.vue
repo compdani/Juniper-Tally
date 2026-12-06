@@ -213,7 +213,7 @@ async function onDeleteAccount(): Promise<void> {
         </section>
       </div>
 
-      <UiModal :open="confirmDelete" :label="t('profileDeleteHeading')" class="max-w-lg" @close="cancelDelete">
+      <UiModal :open="confirmDelete" :label="t('profileDeleteHeading')" size="md" @close="cancelDelete">
         <form v-if="confirmDelete" class="space-y-4 p-6" data-testid="profile-delete-form" @submit.prevent="onDeleteAccount">
           <div>
             <h2 class="text-lg font-semibold">{{ t('profileDeleteHeading') }}</h2>

@@ -1156,7 +1156,7 @@ onMounted(() => {
           </div>
         </div>
 
-        <UiModal :open="Boolean(editingMember)" :label="t('membersEdit')" class="max-w-lg" @close="cancelEditMember">
+        <UiModal :open="Boolean(editingMember)" :label="t('membersEdit')" size="md" @close="cancelEditMember">
           <form v-if="editingMember" class="space-y-4 p-6" :data-testid="'member-form-' + editingMember.user_id" @submit.prevent="saveMember(editingMember)">
             <div>
               <h3 class="text-lg font-semibold">{{ t('membersEdit') }}</h3>
@@ -1195,7 +1195,7 @@ onMounted(() => {
           </form>
         </UiModal>
 
-        <UiModal :open="Boolean(removingMember)" :label="t('membersRemove')" class="max-w-md" @close="confirmingRemoval = ''">
+        <UiModal :open="Boolean(removingMember)" :label="t('membersRemove')" size="sm" @close="confirmingRemoval = ''">
           <div v-if="removingMember" class="space-y-4 p-6 text-sm" :data-testid="'remove-confirm-' + removingMember.user_id">
             <h3 class="text-lg font-semibold">{{ t('membersRemove') }}</h3>
             <p class="text-muted-foreground">{{ t('membersRemoveConfirm', { name: removingMember.name }) }}</p>
@@ -1319,15 +1319,15 @@ onMounted(() => {
           </button>
         </form>
 
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div class="rounded-lg border border-border bg-card px-4 py-3">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div class="min-w-0 rounded-lg border border-border bg-card px-4 py-3">
             <p class="text-sm font-medium">{{ t('brandingLogo') }}</p>
             <img v-if="logoPreviews.logo" :src="logoPreviews.logo" alt="" class="mt-2 max-h-24" data-testid="branding-logo-preview" />
             <p v-else class="mt-2 text-xs text-muted-foreground">{{ t('brandingNoLogo') }}</p>
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
-              class="mt-2 block text-sm"
+              class="mt-2 block w-full text-sm"
               data-testid="branding-logo-file"
               @change="uploadLogo('logo', $event)"
             />
@@ -1335,14 +1335,14 @@ onMounted(() => {
               {{ t('brandingRemoveLogo') }}
             </button>
           </div>
-          <div class="rounded-lg border border-border bg-card px-4 py-3">
+          <div class="min-w-0 rounded-lg border border-border bg-card px-4 py-3">
             <p class="text-sm font-medium">{{ t('brandingDocumentLogo') }}</p>
             <img v-if="logoPreviews.document_logo" :src="logoPreviews.document_logo" alt="" class="mt-2 max-h-24" data-testid="branding-document-logo-preview" />
             <p v-else class="mt-2 text-xs text-muted-foreground">{{ t('brandingNoLogo') }}</p>
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
-              class="mt-2 block text-sm"
+              class="mt-2 block w-full text-sm"
               data-testid="branding-document-logo-file"
               @change="uploadLogo('document_logo', $event)"
             />

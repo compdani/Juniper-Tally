@@ -183,7 +183,7 @@ function press(key: typeof keypad[number]): void {
 </script>
 
 <template>
-  <UiModal :open="open" :label="t('calculator')" class="max-w-xs" @close="emit('close')">
+  <UiModal :open="open" :label="t('calculator')" size="xs" @close="emit('close')">
     <div v-if="open" class="space-y-3 p-4 outline-none" tabindex="0" autofocus data-testid="calculator-dialog" @keydown="keydown" @paste="paste">
       <div class="flex items-center justify-between">
         <h2 class="text-lg font-semibold">{{ t('calculator') }}</h2>

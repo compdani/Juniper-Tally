@@ -439,7 +439,7 @@ function removeItem(item: Item) {
           v-if="itemEdit && !workspace.finalized"
           open
           :label="(itemEdit.id ? 'Edit ' : 'Add ') + (cheque ? 'outstanding check' : 'deposit in transit')"
-          class="max-w-lg"
+          size="md"
           @close="closeItem"
         >
           <form class="grid gap-3 p-5 text-sm" @submit.prevent="saveItem">

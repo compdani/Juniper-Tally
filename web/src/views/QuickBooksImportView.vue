@@ -948,7 +948,7 @@ onBeforeUnmount(() => {
       <p v-if="!run.is_fresh" class="mt-2 text-sm text-muted-foreground">{{ t('quickbooksModeLocked') }}</p>
     </fieldset>
 
-    <UiModal :open="abandonConfirm" label="Abandon migration" @close="abandonConfirm = false">
+    <UiModal :open="abandonConfirm" label="Abandon migration" size="sm" @close="abandonConfirm = false">
       <div v-if="abandonConfirm" class="p-5">
         <h2 class="mb-2 text-lg font-semibold">Abandon migration</h2>
         <p class="text-sm font-medium">{{ setup.mode === 'full_history' ? 'Replayed transaction history will be removed.' : 'Already-imported data stays in the company.' }}</p>

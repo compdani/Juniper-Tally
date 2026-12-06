@@ -179,7 +179,7 @@ onMounted(load)
       </div>
     </div>
 
-    <UiModal :open="editorOpen" :label="editing ? 'Edit form style' : 'New form style'" class="max-w-lg" @close="close">
+    <UiModal :open="editorOpen" :label="editing ? 'Edit form style' : 'New form style'" size="md" @close="close">
     <form v-if="editorOpen" class="space-y-5 p-6" data-testid="form-style-editor" @submit.prevent="submit">
       <h2 class="text-lg font-semibold">{{ editing ? 'Edit form style' : 'New form style' }}</h2>
       <Notice v-if="error" kind="error" :message="error" />

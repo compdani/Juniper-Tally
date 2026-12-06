@@ -175,8 +175,11 @@ body {
 
 @layer base {
   :where(input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='range'], [type='color']), select, textarea) {
-    @apply min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground shadow-xs;
+    @apply min-w-0 max-w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground shadow-xs;
   }
+
+  :where(fieldset, label:has(input, select, textarea)) { min-inline-size: 0; }
+  :where(select) { text-overflow: ellipsis; }
 
   :where(input[type='checkbox'], input[type='radio']) {
     accent-color: var(--primary);
@@ -194,7 +197,8 @@ body {
 
 @layer components {
   .ui-button {
-    @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border border-transparent px-3 text-sm font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex min-h-9 max-w-full items-center justify-center gap-2 rounded-lg border border-transparent px-3 text-center text-sm font-medium break-words transition-colors disabled:pointer-events-none disabled:opacity-50;
+    & > svg { @apply shrink-0; }
   }
   .ui-button-primary { @apply border-black/10 bg-primary text-primary-foreground shadow-xs hover:brightness-95; }
   .ui-button-outline { @apply border-border bg-card text-foreground shadow-xs hover:bg-muted; }
@@ -202,23 +206,42 @@ body {
   .ui-button-danger { @apply bg-destructive text-destructive-foreground hover:brightness-95; }
   .ui-button-sm { @apply min-h-8 rounded-md px-3; }
   .ui-button-icon { @apply size-9 shrink-0 p-0; }
-  .ui-card { @apply rounded-xl border border-border; }
+  .ui-card { @apply min-w-0 rounded-xl border border-border break-words; }
+  .ui-table-scroll { @apply min-w-0 max-w-full overflow-x-auto; }
   .ui-table {
     @apply w-full text-left text-sm;
     & :is(th, td) { @apply border-b border-border px-3 py-2.5; }
-    & th { @apply font-semibold text-muted-foreground; }
+    & th {
+      @apply font-semibold text-muted-foreground;
+      overflow-wrap: normal;
+    }
+    & td { @apply wrap-anywhere; }
+    /* A scrolling wrapper lets long words widen the column instead of
+       squeezing every column to a few letters. */
+    .ui-table-scroll & td { @apply break-words; }
     & tbody tr:last-child td { @apply border-b-0; }
+  }
+  @media (width < 64rem) {
+    .ui-line-table {
+      &, & > :is(tbody, tfoot) { display: block; }
+      & > tfoot > tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+      }
+      & > tfoot > tr > td:last-child { display: none; }
+    }
   }
   .ui-sidebar-item {
     @apply flex min-h-8 w-full min-w-0 items-center gap-3 rounded-lg border border-transparent px-3 text-left text-sm font-medium text-zinc-500 hover:bg-muted hover:text-foreground dark:text-zinc-300;
     &[aria-current='page'] { @apply border-zinc-200 bg-card text-accent-content shadow-xs dark:border-border; }
   }
   .ui-menu-item {
-    @apply flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted focus-visible:bg-muted;
+    @apply flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm wrap-anywhere hover:bg-muted focus-visible:bg-muted;
+    & > svg { @apply shrink-0; }
   }
   .ui-avatar { @apply inline-grid size-8 shrink-0 place-items-center overflow-hidden rounded-md border border-zinc-300 bg-zinc-200 text-sm font-semibold text-zinc-800 dark:border-border dark:bg-muted dark:text-foreground; }
-  .ui-layout-grid { @apply grid min-w-0 gap-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8; }
-  .ui-field { @apply w-full rounded-lg border border-input bg-card text-foreground; }
+  .ui-layout-grid { @apply grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8; }
+  .ui-field { @apply w-full min-w-0 max-w-full rounded-lg border border-input bg-card text-foreground; }
   .ui-tab {
     @apply border-b-2 border-transparent px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground;
     &[aria-selected='true'], &[aria-current='page'] { @apply border-primary text-foreground; }

@@ -413,7 +413,7 @@ watch(() => props.slug, load)
         </table>
       </div>
 
-      <UiModal :open="Boolean(dayDate)" :label="dayHeading || t('employeeTimeHeading')" class="max-w-md" @close="closeDay">
+      <UiModal :open="Boolean(dayDate)" :label="dayHeading || t('employeeTimeHeading')" size="sm" @close="closeDay">
         <div v-if="dayDate" class="space-y-4 p-6" data-testid="employee-day-panel">
           <h2 class="text-lg font-semibold">{{ dayHeading }}</h2>
           <ul class="divide-y divide-border">
@@ -445,7 +445,7 @@ watch(() => props.slug, load)
         </div>
       </UiModal>
 
-      <UiModal :open="showForm" :label="editingId ? t('employeeTimeEdit') : t('employeeTimeLog')" class="max-w-lg" @close="closeForm">
+      <UiModal :open="showForm" :label="editingId ? t('employeeTimeEdit') : t('employeeTimeLog')" size="md" @close="closeForm">
         <div v-if="showForm" class="p-6" data-testid="employee-time-form">
           <h2 class="text-lg font-semibold">{{ editingId ? t('employeeTimeEdit') : t('employeeTimeLog') }}</h2>
           <form class="mt-4 flex flex-col gap-4" @submit.prevent="save">

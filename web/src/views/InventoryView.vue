@@ -1318,7 +1318,7 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
         {{ t('inventoryNoTrackedItems') }}
       </p>
 
-      <UiModal :open="adjustmentFormOpen" :label="t('inventoryAdjustmentFormHeading')" class="max-w-3xl" @close="closeAdjustmentForm">
+      <UiModal :open="adjustmentFormOpen" :label="t('inventoryAdjustmentFormHeading')" size="3xl" @close="closeAdjustmentForm">
         <form
           v-if="adjustmentFormOpen"
           class="p-5"
@@ -1481,7 +1481,7 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
         </form>
       </UiModal>
 
-      <UiModal :open="!!postTarget" :label="t('inventoryConfirmPost')" class="max-w-lg" @close="closePost">
+      <UiModal :open="!!postTarget" :label="t('inventoryConfirmPost')" size="md" @close="closePost">
         <form
           v-if="postTarget"
           class="p-5"

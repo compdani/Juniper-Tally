@@ -259,7 +259,7 @@ function dayTitle(date: string): string {
       </div>
     </div>
 
-    <UiModal :open="!!dayDate" :label="'Staff calendar day'" class="max-w-lg" @close="dayDate = null">
+    <UiModal :open="!!dayDate" :label="'Staff calendar day'" size="md" @close="dayDate = null">
       <div v-if="dayDate" class="p-5" data-testid="staff-day-list">
         <h2 class="text-lg font-semibold">{{ dayTitle(dayDate) }}</h2>
         <Notice v-if="errorText" kind="error" :message="errorText" class="mt-3" />

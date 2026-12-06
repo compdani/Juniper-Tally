@@ -476,7 +476,7 @@ onMounted(load)
       </table>
     </section>
 
-    <UiModal v-if="splitLine" open :label="t('reviewSplitTitle')" class="max-w-[760px]" @close="splitLine = null">
+    <UiModal v-if="splitLine" open :label="t('reviewSplitTitle')" size="3xl" @close="splitLine = null">
       <section class="p-4" data-testid="review-split-panel">
         <h2 class="text-lg font-semibold">{{ t('reviewSplitTitle') }} · {{ splitLine.description }}</h2>
         <div v-for="(row, index) in splitRows" :key="index" class="mt-2 grid gap-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto]">
@@ -504,7 +504,7 @@ onMounted(load)
       </section>
     </UiModal>
 
-    <UiModal v-if="payBillsLine" open :label="t('reviewPayBillsTitle')" class="max-w-[680px]" @close="payBillsLine = null">
+    <UiModal v-if="payBillsLine" open :label="t('reviewPayBillsTitle')" size="2xl" @close="payBillsLine = null">
       <section class="p-4" data-testid="review-pay-bills-panel">
         <h2 class="text-lg font-semibold">{{ t('reviewPayBillsTitle') }} · {{ payBillsLine.description }}</h2>
         <table class="ui-table mt-3">

@@ -12,5 +12,5 @@ const colors = {
 </script>
 
 <template>
-  <span class="inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium" :class="colors[tone]"><slot /></span>
+  <span class="inline-flex min-w-0 max-w-full items-center rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-normal wrap-anywhere" :class="colors[tone]"><slot /></span>
 </template>

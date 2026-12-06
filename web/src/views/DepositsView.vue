@@ -28,6 +28,7 @@ import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import { type ClassificationRow, type LocationRow, type ReferenceListsApi } from '@/reference/api'
 import UiBadge from '@/components/ui/UiBadge.vue'
+import UiActionMenu from '@/components/ui/UiActionMenu.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
@@ -759,13 +760,11 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           <div>
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="text-lg font-semibold">{{ t('depositsReceiptsHeading') }}</h2>
-              <details v-if="!receiptsLoading && sortedReceipts.length && api.exportDepositReceipts" class="relative">
-                <summary class="cursor-pointer rounded-md border border-border px-3 py-2 text-sm">{{ t('depositsReceiptsExport') }}</summary>
-                <div class="absolute right-0 z-10 rounded-md border border-border bg-card p-1 shadow">
-                  <button v-for="format in receiptExportFormats" :key="format.value" type="button" class="block w-full px-3 py-1 text-left text-sm hover:bg-muted"
-                    :disabled="exportingReceipts" @click="downloadReceiptExport(format.value)">{{ format.label }}</button>
-                </div>
-              </details>
+              <UiActionMenu v-if="!receiptsLoading && sortedReceipts.length && api.exportDepositReceipts"
+                :label="t('depositsReceiptsExport')" :caption="t('depositsReceiptsExport')" v-slot="{ close }">
+                <button v-for="format in receiptExportFormats" :key="format.value" type="button" class="ui-menu-item"
+                  :disabled="exportingReceipts" @click="close(); downloadReceiptExport(format.value)">{{ format.label }}</button>
+              </UiActionMenu>
             </div>
             <p class="mt-1 text-sm text-muted-foreground">{{ t('depositsReceiptsIntro') }}</p>
             <Notice v-if="receiptsError" kind="error" :message="receiptsError" class="mt-3" />

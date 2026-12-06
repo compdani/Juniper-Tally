@@ -206,7 +206,7 @@ void load()
     <Notice v-if="errorText && !showForm" class="mt-4" kind="error" :message="errorText" />
     <Notice v-if="statusText" class="mt-4" kind="status" :message="statusText" />
 
-    <UiModal :open="showForm" :label="t(editingId ? 'timeOffEditPolicy' : 'timeOffNewPolicy')" class="max-w-2xl" @close="showForm = false; void lock.release()">
+    <UiModal :open="showForm" :label="t(editingId ? 'timeOffEditPolicy' : 'timeOffNewPolicy')" size="2xl" @close="showForm = false; void lock.release()">
       <div v-if="showForm" class="p-5">
         <Notice v-if="errorText" kind="error" :message="errorText" class="mb-3" />
         <h2 class="text-lg font-semibold">{{ editingId ? t('timeOffEditPolicy') : t('timeOffNewPolicy') }}</h2>

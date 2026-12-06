@@ -405,7 +405,7 @@ watch([isEdit, editingId], load, { immediate: true })
       </ul>
       <p v-else class="mt-6 py-8 text-center text-sm text-muted-foreground">No combined report groups yet.</p>
 
-      <UiModal :open="creating" label="New combined report group" class="max-w-lg" @close="setCreateOpen(false)">
+      <UiModal :open="creating" label="New combined report group" size="md" @close="setCreateOpen(false)">
         <form v-if="creating" class="space-y-5 p-6" data-testid="report-group-form" @submit.prevent="save">
           <div>
             <h2 class="text-lg font-semibold">New combined report group</h2>
@@ -562,7 +562,7 @@ watch([isEdit, editingId], load, { immediate: true })
         </div>
       </div>
 
-      <UiModal :open="lineModalOpen" :label="editingLineIndex !== null ? 'Edit line' : 'New line'" class="max-w-lg" @close="lineModalOpen = false">
+      <UiModal :open="lineModalOpen" :label="editingLineIndex !== null ? 'Edit line' : 'New line'" size="md" @close="lineModalOpen = false">
         <form v-if="lineModalOpen" class="space-y-4 p-6" data-testid="line-form" @submit.prevent="saveLine">
           <h2 class="text-lg font-semibold">{{ editingLineIndex !== null ? 'Edit line' : 'New line' }}</h2>
           <Notice v-if="error" kind="error" :message="error" />

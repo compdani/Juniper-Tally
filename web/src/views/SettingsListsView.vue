@@ -736,7 +736,7 @@ onMounted(async () => {
       </button>
     </div>
 
-    <UiModal :open="editorOpen" :label="editorTitle" class="max-w-lg" @close="closeEditor">
+    <UiModal :open="editorOpen" :label="editorTitle" size="md" @close="closeEditor">
     <form
       v-if="editorOpen"
       class="space-y-5 p-6"

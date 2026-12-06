@@ -295,7 +295,7 @@ watch(company, (slug) => {
       </div>
     </template>
 
-    <UiModal :open="modalOpen" :label="editingId ? 'Edit package' : 'New package'" class="max-w-xl" @close="closeModal">
+    <UiModal :open="modalOpen" :label="editingId ? 'Edit package' : 'New package'" size="lg" @close="closeModal">
       <form v-if="modalOpen" class="space-y-4 p-6" data-testid="package-form" @submit.prevent="save">
         <div>
           <h2 class="text-lg font-semibold">{{ editingId ? 'Edit package' : 'New package' }}</h2>

@@ -506,7 +506,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyGrantsFilters)
 
 
 
-      <UiModal v-if="recognizing" :open="true" :label="t('grantsRecognize')" class="max-w-md" @close="recognizing = false">
+      <UiModal v-if="recognizing" :open="true" :label="t('grantsRecognize')" size="sm" @close="recognizing = false">
         <form class="space-y-4 p-5 sm:p-6" data-testid="grant-recognize-form" @submit.prevent="recognize">
         <h3 class="text-lg font-semibold">{{ t('grantsRecognizeTitle') }}</h3>
         <label class="block text-sm">

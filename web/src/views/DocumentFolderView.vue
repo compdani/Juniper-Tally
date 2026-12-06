@@ -323,7 +323,7 @@ onMounted(load)
         </div>
       </template>
 
-      <UiModal v-if="renameOpen" open :label="t('documentsRename')" class="max-w-md" @close="renameOpen = false">
+      <UiModal v-if="renameOpen" open :label="t('documentsRename')" size="sm" @close="renameOpen = false">
         <div class="p-4">
           <h2 class="mb-2 font-medium">{{ t('documentsRename') }}</h2>
           <Notice v-if="errorText" kind="error" :message="errorText" class="my-2" />
@@ -337,7 +337,7 @@ onMounted(load)
         </div>
       </UiModal>
 
-      <UiModal v-if="shareOpen" open :label="t('documentsShare')" class="max-w-md" @close="shareOpen = false">
+      <UiModal v-if="shareOpen" open :label="t('documentsShare')" size="sm" @close="shareOpen = false">
         <div class="p-4">
           <h2 class="mb-1 font-medium">{{ t('documentsShare') }}</h2>
           <Notice v-if="errorText" kind="error" :message="errorText" class="my-2" />
@@ -355,7 +355,7 @@ onMounted(load)
         </div>
       </UiModal>
 
-      <UiModal v-if="subfolderOpen" open :label="t('documentsNewSubfolder')" class="max-w-md" @close="subfolderOpen = false">
+      <UiModal v-if="subfolderOpen" open :label="t('documentsNewSubfolder')" size="sm" @close="subfolderOpen = false">
         <div class="p-4">
           <h2 class="mb-2 font-medium">{{ t('documentsNewSubfolder') }}</h2>
           <Notice v-if="errorText" kind="error" :message="errorText" class="my-2" />
@@ -369,7 +369,7 @@ onMounted(load)
         </div>
       </UiModal>
 
-      <UiModal v-if="fileEditOpen" open :label="t('documentsEditFile')" class="max-w-md" @close="fileEditOpen = false">
+      <UiModal v-if="fileEditOpen" open :label="t('documentsEditFile')" size="sm" @close="fileEditOpen = false">
         <div class="p-4">
           <h2 class="mb-2 font-medium">{{ t('documentsEditFile') }}</h2>
           <Notice v-if="errorText" kind="error" :message="errorText" class="my-2" />

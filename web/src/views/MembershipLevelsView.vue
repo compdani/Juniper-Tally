@@ -215,7 +215,7 @@ onBeforeUnmount(() => void lock.release())
         </table>
       </div>
 
-      <UiModal :open="editorOpen" :label="editing ? t('membershipLevelsEditTitle') : t('membershipLevelsCreateTitle')" class="max-w-lg" @close="closeEditor">
+      <UiModal :open="editorOpen" :label="editing ? t('membershipLevelsEditTitle') : t('membershipLevelsCreateTitle')" size="md" @close="closeEditor">
         <form v-if="editorOpen" class="space-y-4 p-6" data-testid="membership-level-form" @submit.prevent="save">
           <h2 class="text-lg font-semibold">{{ editing ? t('membershipLevelsEditTitle') : t('membershipLevelsCreateTitle') }}</h2>
           <Notice v-if="error" kind="error" :message="error" />

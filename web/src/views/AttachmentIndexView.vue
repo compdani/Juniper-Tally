@@ -217,7 +217,7 @@ onMounted(() => load(1))
         </div>
       </div>
 
-      <UiModal v-if="editing" open :label="t('attachmentEditDescription')" class="max-w-md" @close="editing = null">
+      <UiModal v-if="editing" open :label="t('attachmentEditDescription')" size="sm" @close="editing = null">
         <div class="p-4">
           <h2 class="mb-2 font-medium">{{ t('attachmentEditDescription') }}</h2>
           <Notice v-if="errorText" kind="error" :message="errorText" class="my-2" />

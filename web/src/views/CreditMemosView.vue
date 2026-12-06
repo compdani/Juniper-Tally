@@ -821,7 +821,7 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
 
 
 
-      <UiModal v-if="refunding && options" :open="true" label="Refund to client" class="max-w-xl" @close="refunding = false">
+      <UiModal v-if="refunding && options" :open="true" label="Refund to client" size="lg" @close="refunding = false">
         <form data-testid="refund-form" class="space-y-4 p-5 sm:p-6" @submit.prevent="submitRefund">
           <h2 class="font-semibold">Refund to client</h2>
           <Notice v-if="refundError" kind="error" :message="refundError" />

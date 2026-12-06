@@ -1,10 +1,33 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
+import { followPopup, positionPopup } from './anchoredPopup'
 
 const props = defineProps<{ open: boolean; above?: boolean; end?: boolean }>()
 const emit = defineEmits<{ toggle: []; close: [] }>()
 const root = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
+
+watch(panel, (element, _previous, onCleanup) => {
+  const anchor = root.value
+  if (!element || !anchor) return
+  const position = () => positionPopup(anchor, element, {
+    minWidth: 208,
+    maxHeight: 384,
+    above: props.above,
+    end: props.end,
+  })
+  element.showPopover?.()
+  position()
+  const stopFollowing = followPopup(element, position)
+  const closeOutside = (event: PointerEvent) => {
+    if (event.target instanceof Node && !anchor.contains(event.target)) emit('close')
+  }
+  document.addEventListener('pointerdown', closeOutside)
+  onCleanup(() => {
+    stopFollowing()
+    document.removeEventListener('pointerdown', closeOutside)
+  })
+}, { flush: 'post' })
 
 async function move(event: KeyboardEvent): Promise<void> {
   const direction = event.key === 'ArrowUp' ? -1 : 1
@@ -21,16 +44,25 @@ async function move(event: KeyboardEvent): Promise<void> {
 function onFocusOut(event: FocusEvent): void {
   if (event.relatedTarget && !root.value?.contains(event.relatedTarget as Node)) emit('close')
 }
+
+function onEscape(event: KeyboardEvent): void {
+  if (!props.open || event.defaultPrevented) return
+  event.preventDefault()
+  event.stopPropagation()
+  root.value?.querySelector<HTMLElement>('button, a[href]')?.focus()
+  emit('close')
+}
 </script>
 
 <template>
-  <div ref="root" class="relative min-w-0" @keydown.up.prevent="move" @keydown.down.prevent="move" @focusout="onFocusOut">
+  <div ref="root" class="relative min-w-0" @keydown.up.prevent="move" @keydown.down.prevent="move" @keydown.esc="onEscape" @focusout="onFocusOut">
     <slot name="trigger" :expanded="open" />
     <div
       v-if="open"
       ref="panel"
-      class="absolute z-40 w-full min-w-52 rounded-lg border border-border bg-card p-1.5 text-foreground shadow-lg"
-      :class="[above ? 'bottom-full mb-2' : 'top-full mt-2', end ? 'right-0' : 'left-0']"
+      popover="manual"
+      data-ui-dropdown-panel
+      class="fixed inset-auto z-40 m-0 overflow-auto overscroll-contain rounded-lg border border-border bg-card p-1.5 text-foreground shadow-lg wrap-anywhere"
     >
       <slot />
     </div>

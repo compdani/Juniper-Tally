@@ -201,8 +201,8 @@ async function wipe(): Promise<void> {
         </template>
       </section>
 
-      <UiModal :open="wipeOpen" :label="t('adminWipeTitle')" @close="closeWipe">
-        <div class="max-w-xl space-y-4 p-5 text-sm" data-testid="wipe-dialog">
+      <UiModal :open="wipeOpen" size="lg" :label="t('adminWipeTitle')" @close="closeWipe">
+        <div class="space-y-4 p-5 text-sm" data-testid="wipe-dialog">
           <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">{{ t('adminWipeStep', { step: wipeStep, steps: 3 }) }}</p>
           <template v-if="wipeStep === 1">
             <h3 class="text-base font-semibold text-destructive">{{ t('adminWipeWarnTitle', { name: company.name }) }}</h3>

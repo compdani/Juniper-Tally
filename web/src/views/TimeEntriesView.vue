@@ -308,7 +308,7 @@ void load()
       </button>
     </div>
 
-    <UiModal :open="showForm" :label="t(editingId ? 'timeEntryEdit' : 'timeEntriesNew')" class="max-w-2xl" @close="showForm = false">
+    <UiModal :open="showForm" :label="t(editingId ? 'timeEntryEdit' : 'timeEntriesNew')" size="2xl" @close="showForm = false">
       <div v-if="showForm" class="p-5">
         <Notice v-if="errorText" kind="error" :message="errorText" class="mb-3" />
         <h2 class="text-lg font-semibold">{{ editingId ? t('timeEntryEdit') : t('timeEntriesNew') }}</h2>

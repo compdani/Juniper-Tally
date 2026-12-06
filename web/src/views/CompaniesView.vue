@@ -119,7 +119,7 @@ async function switchTo(company: MembershipRow): Promise<void> {
     <Notice v-if="saved" class="mt-4" kind="status" :message="saved" />
     <p v-if="loading" class="mt-4 text-sm text-muted-foreground" role="status">{{ t('loading') }}</p>
 
-    <UiModal :open="showCreate && Boolean(options)" :label="t('settingsCreateCompany')" class="max-w-lg" @close="showCreate = false">
+    <UiModal :open="showCreate && Boolean(options)" :label="t('settingsCreateCompany')" size="md" @close="showCreate = false">
       <form v-if="showCreate && options" class="space-y-4 p-6" data-testid="create-company-form" @submit.prevent="createCompany">
         <h2 class="text-lg font-semibold">{{ t('settingsCreateCompany') }}</h2>
         <label class="grid gap-1 text-sm font-medium">

@@ -394,7 +394,7 @@ onMounted(() => {
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('bankRulesLoading') }}</p>
 
     <template v-else>
-      <UiModal v-if="formOpen" open :label="form.id ? t('bankRulesEdit') : t('bankRulesNew')" class="max-w-lg" @close="cancelForm">
+      <UiModal v-if="formOpen" open :label="form.id ? t('bankRulesEdit') : t('bankRulesNew')" size="md" @close="cancelForm">
         <form
           class="space-y-4 p-5"
           data-testid="bank-rule-form"

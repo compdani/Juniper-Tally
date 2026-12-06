@@ -296,7 +296,8 @@ describe('DepositsView', () => {
     await clickHeader('Ref')
     expect(order()).toEqual(['deposit-receipt-21', 'deposit-receipt-22', 'deposit-receipt-23'])
     expect(table.get('[data-testid="deposit-receipt-22"]').text()).toContain('CHK-6')
-    await wrapper.findAll('details button').find((button) => button.text() === 'CSV')!.trigger('click')
+    await wrapper.get('button[aria-label="Export"]').trigger('click')
+    await wrapper.findAll('[data-ui-dropdown-panel] button').find((button) => button.text() === 'CSV')!.trigger('click')
     expect(exportDepositReceipts).toHaveBeenCalledWith('acme', 'csv', expect.objectContaining({
       date: '2026-05-04',
       rows: [
@@ -448,7 +449,8 @@ describe('DepositsView', () => {
     await header('Amount').trigger('click')
     await header('Amount').trigger('click')
     expect(order()[0]).toBe('deposit-receipt-22')
-    await wrapper.findAll('details button').find((button) => button.text() === 'PDF')!.trigger('click')
+    await wrapper.get('button[aria-label="Export"]').trigger('click')
+    await wrapper.findAll('[data-ui-dropdown-panel] button').find((button) => button.text() === 'PDF')!.trigger('click')
     await flushPromises()
     expect(exportDepositReceipts).toHaveBeenCalledWith('acme', 'pdf', expect.objectContaining({ deposit_id: 3, bank_account_id: 1 }))
     expect(wrapper.text()).toContain('Reload the picker.')

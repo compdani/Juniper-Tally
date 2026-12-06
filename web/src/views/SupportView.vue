@@ -73,7 +73,7 @@ async function submit(): Promise<void> {
 
     <Notice v-if="error && !showForm" class="mt-4" kind="error" :message="error" />
 
-    <UiModal :open="showForm" label="New support ticket" class="max-w-lg" @close="showForm = false">
+    <UiModal :open="showForm" label="New support ticket" size="md" @close="showForm = false">
     <form v-if="showForm" class="space-y-5 p-6" data-testid="ticket-form" @submit.prevent="submit">
       <div>
         <h2 class="text-lg font-semibold">New support ticket</h2>

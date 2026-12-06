@@ -926,7 +926,7 @@ onMounted(loadInitial)
       data-testid="bill-form"
       @submit.prevent="postBillForm"
     >
-      <UiModal :open="duplicateWarning" :label="'Possible duplicate bill'" class="max-w-lg" @close="duplicateWarning = false">
+      <UiModal :open="duplicateWarning" :label="'Possible duplicate bill'" size="md" @close="duplicateWarning = false">
         <div
           v-if="duplicateWarning"
           class="p-5"
@@ -1047,8 +1047,8 @@ onMounted(loadInitial)
         </div>
       </div>
 
-      <div class="ui-card mt-6">
-        <table class="ui-table table-fixed text-sm [&_:is(th,td)]:px-2" @keydown.tab="tabToAddLine($event, addLine)">
+      <div class="ui-card ui-table-scroll mt-6">
+        <table class="ui-table ui-line-table text-sm lg:min-w-[56rem] lg:table-fixed [&_:is(th,td)]:px-2" @keydown.tab="tabToAddLine($event, addLine)">
           <caption class="sr-only">{{ t('documentLinesHeading') }}</caption>
           <thead class="hidden bg-muted lg:table-header-group">
             <tr>
@@ -1311,7 +1311,7 @@ onMounted(loadInitial)
       </div>
     </form>
 
-    <UiModal :open="!!pendingVoid" :label="'Void bill'" class="max-w-lg" @close="pendingVoid = null">
+    <UiModal :open="!!pendingVoid" :label="'Void bill'" size="md" @close="pendingVoid = null">
       <div v-if="pendingVoid" class="p-5" data-testid="bill-void-confirm">
         <p class="text-sm font-medium">
           {{ t('billsConfirmVoid', { no: billTitle(pendingVoid) }) }}
@@ -1338,7 +1338,7 @@ onMounted(loadInitial)
       </div>
     </UiModal>
 
-    <UiModal :open="!!paymentFor" :label="'Pay bill'" class="max-w-3xl" @close="closePayment">
+    <UiModal :open="!!paymentFor" :label="'Pay bill'" size="3xl" @close="closePayment">
       <form
         v-if="paymentFor"
         class="p-5"
@@ -1464,7 +1464,7 @@ onMounted(loadInitial)
     <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('billsLoading') }}</p>
 
     <section v-else-if="detail && billRecord && !formMode" class="mt-6 space-y-4">
-      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
+      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm wrap-anywhere sm:grid-cols-4">
         <div><dt class="text-muted-foreground">Vendor</dt><dd>{{ vendors.find((v) => v.id === billRecord?.contact_id)?.display_name || billRecord.contact_id }}</dd></div>
         <div><dt class="text-muted-foreground">Date</dt><dd>{{ billRecord.bill_date }}</dd></div>
         <div><dt class="text-muted-foreground">Due</dt><dd>{{ billRecord.due_date }}</dd></div>

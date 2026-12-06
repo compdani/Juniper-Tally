@@ -153,7 +153,7 @@ watch(() => [props.slug, props.contact.id], load)
 </script>
 
 <template>
-  <UiModal :open="true" :label="t('portalStaffTitle')" class="max-w-lg" @close="emit('close')">
+  <UiModal :open="true" :label="t('portalStaffTitle')" size="md" @close="emit('close')">
     <section data-testid="portal-staff-panel" class="p-5 sm:p-6">
       <div class="flex items-start justify-between gap-3">
         <div>

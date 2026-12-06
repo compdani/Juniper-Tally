@@ -772,7 +772,7 @@ onMounted(loadInitial)
     </form>
 
     <section v-else-if="isShow && detail" class="mt-6 space-y-4" data-testid="bill-payment-detail">
-      <UiModal :open="!!voidTarget" label="Void payment" class="max-w-lg" @close="voidTarget = null">
+      <UiModal :open="!!voidTarget" label="Void payment" size="md" @close="voidTarget = null">
         <div v-if="voidTarget" class="space-y-4 p-5">
           <h2 class="text-lg font-semibold">Void payment?</h2>
           <Notice v-if="errorText" kind="error" :message="errorText" />

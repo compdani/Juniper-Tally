@@ -547,7 +547,7 @@ watch(slug, async (company, _, onCleanup) => {
       </section>
     </div>
 
-    <UiModal v-if="emailOpen" :open="true" :label="t('statementEmail')" class="max-w-xl" @close="emailOpen = false">
+    <UiModal v-if="emailOpen" :open="true" :label="t('statementEmail')" size="lg" @close="emailOpen = false">
     <form class="p-5 sm:p-6" data-testid="statement-email" @submit.prevent="send">
       <h2 class="text-lg font-semibold">{{ t('statementEmail') }}</h2>
       <p class="mt-1 text-sm text-muted-foreground">They get a one-click link to view their statement online, with the PDF attached exactly as previewed.</p>

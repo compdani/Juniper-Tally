@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="Value extends string | number | null">
-import { computed, nextTick, ref, useAttrs, useId, watch, type CSSProperties } from 'vue'
+import { computed, nextTick, ref, useAttrs, useId, watch } from 'vue'
 import { rankOptions } from './comboSearch'
+import { followPopup, positionPopup } from './anchoredPopup'
 import UiIcon from './UiIcon.vue'
 import type { UiComboOption } from './comboOptions'
 
@@ -33,7 +34,6 @@ const listId = useId()
 const input = ref<HTMLInputElement>()
 const open = ref(false)
 const popup = ref<HTMLElement>()
-const popupStyle = ref<CSSProperties>({})
 const creating = ref(false)
 const isCreating = computed(() => creating.value || Boolean(newName.value))
 const query = ref('')
@@ -55,40 +55,20 @@ const choices = computed(() => [
 const canClear = computed(() => props.clearable && props.modelValue != null && props.modelValue !== '' && props.modelValue !== 0)
 
 function position(): void {
-  const bounds = input.value?.getBoundingClientRect()
-  if (!bounds) return
-  const below = window.innerHeight - bounds.bottom - 8
-  const above = bounds.top - 8
-  const placeAbove = below < 160 && above > below
-  const width = Math.min(Math.max(bounds.width, 128), window.innerWidth - 16)
-  popupStyle.value = {
-    left: `${Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8))}px`,
-    width: `${width}px`,
-    top: placeAbove ? undefined : `${bounds.bottom + 4}px`,
-    bottom: placeAbove ? `${window.innerHeight - bounds.top + 4}px` : undefined,
-    maxHeight: `${Math.max(0, Math.min(240, placeAbove ? above : below))}px`,
-  }
+  if (input.value && popup.value) positionPopup(input.value, popup.value, { minWidth: 128, maxHeight: 240 })
 }
 
-watch(open, (expanded, _previous, onCleanup) => {
-  if (!expanded) return
-  void nextTick(() => {
-    if (open.value && popup.value?.isConnected) popup.value.showPopover?.()
-  })
-  const followField = (event: Event) => {
-    if (event.target !== popup.value) position()
-  }
-  window.addEventListener('scroll', followField, true)
-  window.addEventListener('resize', position)
-  onCleanup(() => {
-    window.removeEventListener('scroll', followField, true)
-    window.removeEventListener('resize', position)
-  })
-})
+watch(popup, (element, _previous, onCleanup) => {
+  if (!element) return
+  element.showPopover?.()
+  position()
+  onCleanup(followPopup(element, position))
+}, { flush: 'post' })
+
+watch(choices, position, { flush: 'post' })
 
 function expand(): void {
   if (open.value || props.disabled) return
-  position()
   query.value = ''
   active.value = -1
   open.value = true
@@ -243,7 +223,6 @@ function toggle(): void {
       :aria-label="String(attrs['aria-label'] ?? placeholder)"
       popover="manual"
       class="fixed inset-auto z-50 m-0 overflow-auto rounded-lg border border-border bg-card p-1 text-foreground shadow-lg"
-      :style="popupStyle"
     >
       <li
         v-for="(choice, index) in choices"
@@ -255,7 +234,7 @@ function toggle(): void {
         :data-testid="!choice.option && newNameTestid ? `${newNameTestid}-start` : undefined"
         :aria-selected="choice.option ? choice.option.value === modelValue : false"
         :aria-disabled="choice.option?.disabled || undefined"
-        class="cursor-default rounded-md px-2 py-1.5 text-sm break-words"
+        class="cursor-default rounded-md px-2 py-1.5 text-sm wrap-anywhere"
         :class="{ 'bg-muted text-foreground': index === active, 'text-muted-foreground': choice.option?.disabled }"
         @pointermove="active = index"
         @pointerdown.prevent

@@ -574,7 +574,7 @@ const { scheduleSearch } = useSalesListSearch(applySalesReceiptSearch)
       </div>
       <p v-if="receipt.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ receipt.memo }}</p>
 
-      <UiModal v-if="confirming" :open="true" :label="confirming === 'void' ? 'Void sales receipt' : 'Delete draft sales receipt'" class="max-w-md" @close="confirming = null">
+      <UiModal v-if="confirming" :open="true" :label="confirming === 'void' ? 'Void sales receipt' : 'Delete draft sales receipt'" size="sm" @close="confirming = null">
         <div class="space-y-4 p-5 text-sm sm:p-6">
         <p>{{ confirming === 'void' ? 'Void this sales receipt and reverse its posting?' : 'Delete this draft sales receipt?' }}</p>
         <div class="flex gap-2">

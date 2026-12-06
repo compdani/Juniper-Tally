@@ -1088,7 +1088,7 @@ onMounted(() => {
         </div>
 
         <!-- Begin Reconciliation Form -->
-        <UiModal v-if="formMode === 'begin'" open :label="t('reconcileBeginHeading')" class="max-w-[640px]" @close="closeForm">
+        <UiModal v-if="formMode === 'begin'" open :label="t('reconcileBeginHeading')" size="xl" @close="closeForm">
           <form
             class="space-y-5 p-5"
             data-testid="begin-reconciliation-form"
@@ -1461,7 +1461,7 @@ onMounted(() => {
         </div>
 
         <!-- Edit Details Form -->
-        <UiModal v-if="formMode === 'edit'" open :label="t('reconcileEditHeading')" class="max-w-[640px]" @close="closeForm">
+        <UiModal v-if="formMode === 'edit'" open :label="t('reconcileEditHeading')" size="xl" @close="closeForm">
           <form
             class="space-y-5 p-5"
             data-testid="edit-reconciliation-form"

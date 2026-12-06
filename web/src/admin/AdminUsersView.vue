@@ -209,7 +209,7 @@ async function disable(user: AdminUser): Promise<void> {
       <button type="button" class="ui-button ui-button-outline ui-button-sm" :disabled="page * perPage >= total" @click="page++; load()">{{ t('adminNext') }}</button>
     </div>
 
-    <UiModal :open="Boolean(editing)" :label="t('adminEditUser')" class="max-w-lg" @close="closeEdit">
+    <UiModal :open="Boolean(editing)" :label="t('adminEditUser')" size="md" @close="closeEdit">
       <form v-if="editing" class="space-y-4 p-6" data-testid="user-form" @submit.prevent="saveEdit">
         <h2 class="text-lg font-semibold">{{ t('adminEditUser') }}</h2>
         <label class="grid gap-1 text-sm font-medium">{{ t('name') }}

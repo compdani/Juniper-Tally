@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref } from 'vue'
 import UiDropdown from './UiDropdown.vue'
 import UiIcon from './UiIcon.vue'
 
@@ -13,14 +13,6 @@ function close(restoreFocus = false): void {
   if (restoreFocus) trigger.value?.focus()
 }
 
-watch(open, (visible, _previous, onCleanup) => {
-  if (!visible) return
-  const closeOutside = (event: PointerEvent) => {
-    if (!trigger.value?.parentElement?.contains(event.target as Node)) close()
-  }
-  document.addEventListener('pointerdown', closeOutside)
-  onCleanup(() => document.removeEventListener('pointerdown', closeOutside))
-})
 </script>
 
 <template>

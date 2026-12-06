@@ -1150,7 +1150,7 @@ onMounted(loadInitial)
       </div>
     </form>
 
-    <UiModal :open="saveTemplateOpen" label="Save as template" class="max-w-md" @close="saveTemplateOpen = false">
+    <UiModal :open="saveTemplateOpen" label="Save as template" size="sm" @close="saveTemplateOpen = false">
       <form v-if="saveTemplateOpen" class="space-y-4 p-5" @submit.prevent="saveAsTemplate">
         <h2 class="text-lg font-semibold">{{ t('journalSaveTemplate') }}</h2>
         <p class="text-sm text-muted-foreground">Save the current lines as a reusable template for future journal entries.</p>

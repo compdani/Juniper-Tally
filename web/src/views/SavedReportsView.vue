@@ -673,7 +673,7 @@ watch(company, load, { immediate: true })
         </div>
         <p v-else class="mt-3 text-sm text-muted-foreground">No email schedules yet.</p>
 
-        <UiModal :open="scheduleModalOpen" :label="scheduleForm.id ? 'Edit email schedule' : 'Email schedule'" class="max-w-md" @close="closeSchedule">
+        <UiModal :open="scheduleModalOpen" :label="scheduleForm.id ? 'Edit email schedule' : 'Email schedule'" size="sm" @close="closeSchedule">
           <form v-if="scheduleModalOpen" class="space-y-4 p-6" data-testid="schedule-form" @submit.prevent="saveSchedule">
             <div>
               <h3 class="text-lg font-semibold">{{ scheduleForm.id ? 'Edit email schedule' : 'Email schedule' }}</h3>

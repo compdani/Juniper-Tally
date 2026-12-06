@@ -991,8 +991,7 @@ onBeforeUnmount(() => {
 <template>
   <AppShell>
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
-      <div>
-
+      <div class="min-w-0 wrap-anywhere">
         <h1 class="text-2xl leading-tight font-semibold tracking-tight">
           <template v-if="mode === 'create'">{{ t('expensesNewTitle') }}</template>
           <template v-else-if="mode === 'edit'">{{ t('expensesEditTitle') }}</template>
@@ -1293,8 +1292,8 @@ onBeforeUnmount(() => {
         <input v-model="memo" data-testid="expense-memo" class="mt-1 ui-field px-3 py-2 font-normal" type="text" autocomplete="off" />
       </label>
 
-      <div class="ui-card">
-        <table class="ui-table table-fixed" @keydown.tab="tabToAddLine($event, addLine)">
+      <div class="ui-card ui-table-scroll">
+        <table class="ui-table ui-line-table lg:min-w-[44rem] lg:table-fixed" @keydown.tab="tabToAddLine($event, addLine)">
           <thead class="hidden bg-muted lg:table-header-group">
             <tr>
               <th class="w-[18%] px-2 py-2 text-left font-medium">{{ t('documentLineAccount') }}</th>
@@ -1555,7 +1554,7 @@ onBeforeUnmount(() => {
       <AttachmentsPanel :slug="slug" document-type="expense" :document-id="detail.id" />
     </section>
 
-    <UiModal :open="!!pendingDelete" label="Delete expense" class="max-w-lg" @close="pendingDelete = false">
+    <UiModal :open="!!pendingDelete" label="Delete expense" size="md" @close="pendingDelete = false">
       <div v-if="pendingDelete" class="p-5" data-testid="confirm-delete">
         <p>{{ t('expensesConfirmDelete') }}</p>
         <div class="mt-3 flex gap-2">
@@ -1569,7 +1568,7 @@ onBeforeUnmount(() => {
       </div>
     </UiModal>
 
-    <UiModal :open="!!pendingVoid" label="Void expense" class="max-w-lg" @close="pendingVoid = false">
+    <UiModal :open="!!pendingVoid" label="Void expense" size="md" @close="pendingVoid = false">
       <div v-if="pendingVoid" class="p-5" data-testid="confirm-void">
         <p>{{ t('expensesConfirmVoid') }}</p>
         <label class="mt-3 block text-sm font-medium">
@@ -1591,7 +1590,7 @@ onBeforeUnmount(() => {
       </div>
     </UiModal>
 
-    <UiModal :open="!!pendingWarning" label="Confirm expense" class="max-w-lg" @close="pendingWarning = null">
+    <UiModal :open="!!pendingWarning" label="Confirm expense" size="md" @close="pendingWarning = null">
       <div v-if="pendingWarning" class="p-5" data-testid="confirm-warning">
         <p>{{ t('expensesConfirmWarning') }}</p>
         <div class="mt-3 flex gap-2">

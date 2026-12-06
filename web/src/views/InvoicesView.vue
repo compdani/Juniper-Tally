@@ -1222,7 +1222,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
     </form>
 
     <section v-else-if="invoice" class="mt-5 space-y-4">
-      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
+      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm wrap-anywhere sm:grid-cols-4">
         <div><dt class="text-muted-foreground">Customer</dt><dd>{{ invoice.contact_name || invoice.contact_id }}</dd></div>
         <div><dt class="text-muted-foreground">Date</dt><dd>{{ invoice.invoice_date }}</dd></div>
         <div><dt class="text-muted-foreground">Due</dt><dd>{{ invoice.due_date }}</dd></div>
@@ -1336,7 +1336,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
 
 
 
-      <UiModal v-if="paying && options" :open="true" label="Receive payment" class="max-w-xl" @close="paying = false">
+      <UiModal v-if="paying && options" :open="true" label="Receive payment" size="lg" @close="paying = false">
         <form class="space-y-4 p-5 sm:p-6" @submit.prevent="submitPayment">
         <h2 class="font-semibold">Receive payment</h2>
         <Notice v-if="payError" kind="error" :message="payError" />
@@ -1369,7 +1369,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
       </form>
       </UiModal>
 
-      <UiModal v-if="refunding && options" :open="true" label="Refund to client" class="max-w-xl" @close="refunding = false">
+      <UiModal v-if="refunding && options" :open="true" label="Refund to client" size="lg" @close="refunding = false">
         <form data-testid="refund-form" class="space-y-4 p-5 sm:p-6" @submit.prevent="submitRefund">
             <h2 class="font-semibold">Refund to client</h2>
             <p v-if="invoice.overpayments?.find(payment => payment.receipt_id === refundSource)?.stripe_source" class="rounded-md border border-border bg-muted p-3 text-sm" data-testid="refund-stripe-note">
@@ -1428,7 +1428,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
         </div>
       </div>
 
-      <UiModal v-if="sendOpen" :open="true" label="Send invoice to client" class="max-w-lg" @close="sendOpen = false">
+      <UiModal v-if="sendOpen" :open="true" label="Send invoice to client" size="md" @close="sendOpen = false">
       <form class="space-y-4 p-5 sm:p-6" data-testid="send-invoice-form" @submit.prevent="sendInvoice">
         <h2 class="font-semibold">Send invoice to client</h2>
         <p class="text-sm text-muted-foreground">They get a portal link and the invoice PDF attached.</p>
