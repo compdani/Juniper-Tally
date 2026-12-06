@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { clientFor } from '@/auth/clients'
 import { OTP_LENGTH } from '@/auth/constants'
+import { confirmStepUpWithPasskey, listPasskeys, passkeysSupported } from '@/auth/passkey'
 import { cachedMe, validateSession } from '@/auth/session'
 import AuthLayout from '@/components/AuthLayout.vue'
 import Notice from '@/components/Notice.vue'
@@ -22,6 +23,8 @@ const sending = ref(false)
 const confirming = ref(false)
 const sent = ref(false)
 const error = ref('')
+const hasPasskey = ref(false)
+const usingPasskey = ref(false)
 
 onMounted(async () => {
   try {
@@ -31,6 +34,13 @@ onMounted(async () => {
     }
   } catch {
     error.value = t('settingsStepUpFailed')
+  }
+  if (passkeysSupported()) {
+    try {
+      hasPasskey.value = (await listPasskeys(clientFor('staff'))).length > 0
+    } catch {
+      hasPasskey.value = false
+    }
   }
   if (!email.value) {
     try {
@@ -67,6 +77,22 @@ async function sendCode(): Promise<void> {
   }
 }
 
+async function confirmWithPasskey(): Promise<void> {
+  if (usingPasskey.value) return
+  usingPasskey.value = true
+  error.value = ''
+  try {
+    await confirmStepUpWithPasskey(clientFor('staff'))
+    await leave()
+  } catch (err) {
+    if (!(err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'AbortError'))) {
+      error.value = t('settingsStepUpPasskeyFailed')
+    }
+  } finally {
+    usingPasskey.value = false
+  }
+}
+
 async function confirm(): Promise<void> {
   if (!otpId.value || !code.value || confirming.value) return
   confirming.value = true
@@ -94,6 +120,17 @@ async function confirm(): Promise<void> {
       <p class="text-sm text-muted-foreground">{{ t('settingsStepUpIntro') }}</p>
       <Notice v-if="error" kind="error" :message="error" />
       <p v-if="sent" class="text-sm">{{ t('settingsStepUpSent', { email }) }}</p>
+
+      <button
+        v-if="hasPasskey"
+        type="button"
+        class="ui-button ui-button-primary w-full"
+        data-testid="step-up-passkey"
+        :disabled="usingPasskey"
+        @click="confirmWithPasskey"
+      >
+        {{ usingPasskey ? t('working') : t('settingsStepUpPasskey') }}
+      </button>
 
       <button
         type="button"
