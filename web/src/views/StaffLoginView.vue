@@ -8,6 +8,15 @@ import { requestStaffVerification } from '@/auth/lifecycle'
 import { staffDestination } from '@/auth/me'
 import { rememberMe, validateSession } from '@/auth/session'
 import { tokenAcceptable } from '@/auth/session-store'
+import {
+  defaultPasskeyName,
+  dismissPasskeyOffer,
+  listPasskeys,
+  passkeyOfferDismissed,
+  passkeysSupported,
+  registerPasskey,
+  signInWithPasskey,
+} from '@/auth/passkey'
 import { completeStaffSignIn, resendStaffOtp, startStaffSignIn } from '@/auth/staff'
 import type { AuthFailure, Me, StaffChallenge } from '@/auth/types'
 import Notice from '@/components/Notice.vue'
@@ -22,7 +31,10 @@ const route = useRoute()
 const router = useRouter()
 const client = clientFor('staff')
 
-const step = ref<'password' | 'otp'>('password')
+const step = ref<'password' | 'otp' | 'passkey-offer'>('password')
+const canUsePasskeys = passkeysSupported()
+const signedIn = ref<Me | null>(null)
+const offerError = ref('')
 const email = ref('')
 const password = ref('')
 const verificationRequestToken = ref('')
@@ -130,7 +142,65 @@ async function onCode(): Promise<void> {
   }
   rememberMe(result.me)
   stopTimer()
+  if (await shouldOfferPasskey(result.me)) {
+    signedIn.value = result.me
+    step.value = 'passkey-offer'
+    return
+  }
   await proceed(result.me)
+}
+
+async function shouldOfferPasskey(me: Me): Promise<boolean> {
+  if (!canUsePasskeys || passkeyOfferDismissed(me.id)) {
+    return false
+  }
+  try {
+    return (await listPasskeys(client)).length === 0
+  } catch {
+    return false
+  }
+}
+
+async function onPasskey(): Promise<void> {
+  failure.value = null
+  info.value = ''
+  pending.value = true
+  const result = await signInWithPasskey(client)
+  pending.value = false
+  if (!result.ok) {
+    failure.value = result.failure
+    return
+  }
+  rememberMe(result.me)
+  await proceed(result.me)
+}
+
+async function onOfferAdd(): Promise<void> {
+  if (!signedIn.value) {
+    return
+  }
+  offerError.value = ''
+  pending.value = true
+  try {
+    await registerPasskey(client, defaultPasskeyName())
+  } catch (err) {
+    pending.value = false
+    if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+      return
+    }
+    offerError.value = t('passkeyAddFailed')
+    return
+  }
+  pending.value = false
+  await proceed(signedIn.value)
+}
+
+async function onOfferSkip(): Promise<void> {
+  if (!signedIn.value) {
+    return
+  }
+  dismissPasskeyOffer(signedIn.value.id)
+  await proceed(signedIn.value)
 }
 
 async function onResend(): Promise<void> {
@@ -246,6 +316,14 @@ onBeforeUnmount(stopTimer)
       <button class="ui-button ui-button-primary w-full" type="submit" :disabled="pending" data-test="staff-login-submit">
         {{ pending ? t('working') : 'Log in' }}
       </button>
+      <template v-if="canUsePasskeys">
+        <div class="flex items-center gap-3 text-xs text-muted-foreground">
+          <span class="h-px flex-1 bg-border" />{{ t('passkeyOr') }}<span class="h-px flex-1 bg-border" />
+        </div>
+        <button class="ui-button ui-button-outline w-full" type="button" :disabled="pending" data-test="staff-login-passkey" @click="onPasskey">
+          {{ t('passkeySignIn') }}
+        </button>
+      </template>
       <button class="text-sm text-primary underline-offset-2 hover:underline disabled:opacity-60" type="button" v-if="verificationRequestToken" :disabled="pending || !email" @click="onVerification">
         {{ t('sendVerification') }}
       </button>
@@ -254,6 +332,20 @@ onBeforeUnmount(stopTimer)
         <RouterLink class="text-primary underline-offset-2 hover:underline" to="/register" data-test="staff-register-link">Sign up</RouterLink>
       </p>
     </form>
+
+    <div v-else-if="step === 'passkey-offer'" class="flex flex-col gap-6" data-test="passkey-offer">
+      <div class="text-center">
+        <h1 class="text-xl font-semibold">{{ t('passkeyOfferTitle') }}</h1>
+        <p class="mt-2 text-sm text-muted-foreground">{{ t('passkeyOfferIntro') }}</p>
+      </div>
+      <Notice kind="error" :message="offerError" />
+      <button class="ui-button ui-button-primary w-full" type="button" :disabled="pending" data-test="passkey-offer-add" @click="onOfferAdd">
+        {{ pending ? t('working') : t('passkeyOfferAdd') }}
+      </button>
+      <button class="text-sm text-primary underline-offset-2 hover:underline disabled:opacity-60" type="button" :disabled="pending" data-test="passkey-offer-skip" @click="onOfferSkip">
+        {{ t('passkeyOfferSkip') }}
+      </button>
+    </div>
 
     <form v-else class="flex flex-col gap-6" @submit.prevent="onCode">
       <div class="text-center">

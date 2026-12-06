@@ -17,10 +17,14 @@ deployment secret manager or protected files. Include the same `--dir` and
 1. On the staging host, provision a fresh persistent volume, canonical HTTPS,
    protected SMTP credentials, and a settings
    encryption key. Follow [production bootstrap](../deploy/pocketbase/README.md#3-production-bootstrap).
-2. With the service stopped, run `lineledger migrate up`, validate and apply
-   `lineledger ops bootstrap`, and provision the initial staff account with
-   `lineledger admin:provision`. The initial staff site admin and the native
-   PocketBase operator superuser are separate accounts.
+2. Start the service, open the one-time superuser installer link it logs, and
+   create the PocketBase operator account. In the dashboard, open
+   **Settings → Extensions → Juniper Tally**: confirm the values set by
+   `LINELEDGER_*` variables (applied on every start), fill in the rest, send
+   the test sign-in code email, and create the first staff site admin. The CLI
+   path (`lineledger ops bootstrap`, `lineledger admin:provision`) still works.
+   The initial staff site admin and the native PocketBase operator superuser
+   are separate accounts.
 3. Start the service. Check `/api/lineledger/health/live`,
    `/api/lineledger/health/ready`, and `/api/health`. Confirm that anonymous
    `/api/lineledger/me` returns `401`. Verify any configured native superuser IP

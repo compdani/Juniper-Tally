@@ -13,6 +13,17 @@ settings used by LineLedger (migration plan work item 15). It owns:
 It does not register HTTP routes, modify native routes, add or remove cron jobs,
 start the cron scheduler, or change the PocketBase production release gate.
 
+## Startup and the dashboard page
+
+`serve` applies the `LINELEDGER_*` setting variables below on every start,
+through `ApplyEnvAtStartup`, but only for the variables that are present.
+Values saved elsewhere stay. The PocketBase dashboard page **Settings →
+Extensions → Juniper Tally** (`internal/setup`) edits the same settings through
+`ConfigFromSettings` + `OverlayEnv` + `Apply`, so a variable always wins and its
+field shows as read-only there. Before this, only `ops bootstrap` read the
+variables, and a server started with SMTP variables kept PocketBase's empty
+mail settings.
+
 ## Executable wiring
 
 The exact registration signature is:

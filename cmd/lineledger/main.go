@@ -30,6 +30,7 @@ import (
 	"github.com/compdani/lineledger/internal/project"
 	"github.com/compdani/lineledger/internal/proof"
 	"github.com/compdani/lineledger/internal/scheduler"
+	"github.com/compdani/lineledger/internal/setup"
 	"github.com/compdani/lineledger/internal/stripe"
 	"github.com/compdani/lineledger/internal/web"
 	"github.com/compdani/lineledger/internal/webassets"
@@ -69,6 +70,7 @@ func run() error {
 	backupOperations := backup.NewOperations(app, policy, backupTrust)
 	registerBackupCLI(app, backupOperations, backupTrust)
 	admin.RegisterCLI(app)
+	setup.Register(app, os.LookupEnv)
 
 	payments := stripe.New(stripe.EnvConfig(), nil, policy)
 	maintenanceService := maintenance.New(app, maintenance.Settings{
@@ -130,6 +132,13 @@ func run() error {
 		}
 	}()
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		// LINELEDGER_* setting variables used to reach the native settings
+		// only through `ops bootstrap`; apply them on every start.
+		if report, applied, err := ops.ApplyEnvAtStartup(se.App, os.LookupEnv); err != nil {
+			return err
+		} else if applied {
+			se.App.Logger().Info("Applied LINELEDGER_* settings from the environment", "smtp", report.SMTPEnabled, "url", report.PublicURL)
+		}
 		if err := access.ValidateSchema(se.App); err != nil {
 			return fmt.Errorf("validate collection access policy: %w", err)
 		}

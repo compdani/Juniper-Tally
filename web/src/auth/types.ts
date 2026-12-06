@@ -41,6 +41,8 @@ export type FailureCode =
   | 'audience_mismatch'
   | 'session_invalid'
   | 'network'
+  | 'passkey_failed'
+  | 'passkey_cancelled'
   | 'unexpected'
 
 export interface AuthFailure {

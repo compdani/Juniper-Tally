@@ -224,7 +224,7 @@ func (s *Operations) Stage(ctx context.Context, app core.App, input io.Reader, u
 	rec.Set("archive_sha256", hex.EncodeToString(digest.Sum(nil)))
 	rec.Set("preview", preview)
 	rec.Set("expires_at", time.Now().Add(retention))
-	if err := app.SaveWithContext(ctx, rec); err != nil {
+	if err := app.Save(rec); err != nil {
 		return Status{}, err
 	}
 	persisted = true

@@ -28,6 +28,7 @@ const (
 	securitySessionsPath   = APIPrefix + "/settings/security/sessions"
 	twoFactorStatusPath    = APIPrefix + "/auth/two-factor/status"
 	twoFactorConfirmPath   = APIPrefix + "/auth/two-factor/confirm"
+	twoFactorPasskeyPath   = APIPrefix + "/auth/two-factor/passkey"
 )
 
 // RegisterPersonalSettingsRoutes mounts the appearance, sidebar, legal and
@@ -78,6 +79,9 @@ func RegisterPersonalSettingsRoutes(r *router.Router[*core.RequestEvent], policy
 
 	r.POST(twoFactorConfirmPath, func(e *core.RequestEvent) error {
 		return confirmTwoFactor(e, policy)
+	})
+	r.POST(twoFactorPasskeyPath, func(e *core.RequestEvent) error {
+		return confirmTwoFactorWithPasskey(e, policy)
 	})
 }
 
@@ -670,6 +674,42 @@ func confirmTwoFactor(e *core.RequestEvent, policy *access.Access) error {
 			return e.JSON(http.StatusUnprocessableEntity, map[string]any{
 				"message": "The given data was invalid.",
 				"errors":  map[string][]string{"code": {"The provided two-factor authentication code was invalid."}},
+			})
+		}
+		return access.ToAPIError(e, err)
+	}
+	return e.NoContent(http.StatusNoContent)
+}
+
+// confirmTwoFactorWithPasskey takes the token of a passkey sign-in the browser
+// made moments ago and counts it as this session's two-factor step-up.
+func confirmTwoFactorWithPasskey(e *core.RequestEvent, policy *access.Access) error {
+	e.Response.Header().Set("Cache-Control", "no-store")
+	actor, err := policy.AuthenticateRequest(e.App, e)
+	if err != nil {
+		return access.ToAPIError(e, err)
+	}
+	if _, err := policy.AuthorizeStaffOnboarding(e.App, actor); err != nil {
+		return access.ToAPIError(e, err)
+	}
+	if err := auth.LimitStaffTwoFactorConfirmation(e, actor.ActorID); err != nil {
+		return err
+	}
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := decodeStrictJSON(e, &body); err != nil {
+		return err
+	}
+	user, err := e.App.FindRecordById(auth.CollectionUsers, actor.ActorID)
+	if err != nil {
+		return e.UnauthorizedError("Authentication is required.", nil)
+	}
+	if err := auth.ConfirmStaffTwoFactorWithPasskey(e.App, user, bearerToken(e), body.Token); err != nil {
+		if errors.Is(err, auth.ErrTwoFactorInvalid) {
+			return e.JSON(http.StatusUnprocessableEntity, map[string]any{
+				"message": "The given data was invalid.",
+				"errors":  map[string][]string{"passkey": {"The passkey could not confirm this session."}},
 			})
 		}
 		return access.ToAPIError(e, err)

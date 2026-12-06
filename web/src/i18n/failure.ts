@@ -27,6 +27,10 @@ export function failureMessageKey(code: FailureCode): MessageKey {
       return 'sessionInvalid'
     case 'network':
       return 'network'
+    case 'passkey_failed':
+      return 'passkeyFailed'
+    case 'passkey_cancelled':
+      return 'passkeyCancelled'
     case 'unexpected':
       return 'unexpected'
   }

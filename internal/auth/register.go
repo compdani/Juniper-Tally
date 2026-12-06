@@ -60,6 +60,7 @@ func RegisterWithOptions(app core.App, opts Options) {
 	registerOTPAuthHooks(app)
 	registerAuthRefreshHooks(app)
 	registerStaffSessionHooks(app)
+	registerPasskeyHooks(app)
 	registerSignupHooks(app, opts)
 	registerAccountLifecycleHooks(app)
 	registerDeactivationHook(app)
@@ -115,7 +116,9 @@ func registerPasswordAuthHooks(app core.App, opts Options) {
 	// Staff password authentication is strictly the first MFA factor.
 	// Superusers are intentionally excluded.
 	app.OnRecordAuthWithPasswordRequest(CollectionUsers).BindFunc(func(e *core.RecordAuthWithPasswordRequestEvent) error {
-		if err := opts.Turnstile.Check(e.Request.Context(), TurnstileLogin, e.RequestEvent); err != nil {
+		// The OAuth2 server's hosted page has no challenge widget; it is held to
+		// the same durable per-address limits instead (limitHostedStaffSignIn).
+		if err := checkLoginTurnstile(opts.Turnstile, e.RequestEvent); err != nil {
 			recordSecurityEvent(e.App, e.RequestEvent, securityEventInput{
 				Event:           EventLoginFailed,
 				ActorCollection: CollectionUsers,
@@ -171,6 +174,18 @@ func registerPasswordAuthHooks(app core.App, opts Options) {
 
 		return err
 	})
+}
+
+// isHostedSignIn reports a sign-in made on the OAuth2 server's hosted page.
+func isHostedSignIn(e *core.RequestEvent) bool {
+	return e != nil && e.Request != nil && strings.HasSuffix(e.Request.URL.Path, "/oauth2-server/authorize")
+}
+
+func checkLoginTurnstile(turnstile *TurnstilePolicy, e *core.RequestEvent) error {
+	if isHostedSignIn(e) {
+		return nil
+	}
+	return turnstile.Check(e.Request.Context(), TurnstileLogin, e)
 }
 
 func registerOTPRequestHooks(app core.App) {

@@ -305,18 +305,28 @@ func registerStaffSessionHooks(app core.App) {
 	app.OnRecordAuthRequest(CollectionUsers).BindFunc(func(e *core.RecordAuthRequestEvent) error {
 		switch e.AuthMethod {
 		case core.MFAMethodPassword:
-			if !e.Collection.MFA.Enabled || e.Collection.MFA.Rule != "" {
+			if !StaffMFAConfigured(e.Collection) {
 				return e.ForbiddenError("Staff sign-in requires both factors.", nil)
 			}
 			return e.Next()
 		case core.MFAMethodOTP:
 			// The OTP request hook already verified the password-first
 			// challenge and reserved both factors for single use.
+		case core.MFAMethodPasskey:
+			// A verified passkey stands in for both factors.
+			if err := completeStaffPasskeySignIn(e); err != nil {
+				return err
+			}
 		default:
 			return e.ForbiddenError("Staff sign-in requires both factors.", nil)
 		}
 		if e.Record == nil || strings.TrimSpace(e.Token) == "" {
 			return e.ForbiddenError("Staff sign-in requires both factors.", nil)
+		}
+		if isHostedSignIn(e.RequestEvent) {
+			// The OAuth2 server's hosted page turns this sign-in into an
+			// authorization code; no staff session token is handed out.
+			return e.Next()
 		}
 		token, err := NewStaffSessionToken(e.Record)
 		if err != nil {
@@ -325,6 +335,11 @@ func registerStaffSessionHooks(app core.App) {
 		e.Token = token
 		if err := RecordStaffSession(e.App, e.Record.Id, e.Token, e.Request.UserAgent(), e.RealIP()); err != nil {
 			return e.InternalServerError("Couldn't record the sign-in.", err)
+		}
+		if e.AuthMethod == core.MFAMethodPasskey {
+			if err := afterStaffPasskeySignIn(e); err != nil {
+				return e.InternalServerError("Couldn't record the sign-in.", err)
+			}
 		}
 		return e.Next()
 	})
