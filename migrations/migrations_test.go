@@ -42,8 +42,14 @@ func TestBaselineFreshInstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply app migrations on fresh DB: %v", err)
 	}
-	if !slices.Equal(applied, []string{"1795700000_baseline.go"}) {
-		t.Fatalf("applied migrations = %v, want a single baseline", applied)
+	if !slices.Equal(applied, []string{"1795700000_baseline.go", "1795700002_staff_passkeys.go"}) {
+		t.Fatalf("applied migrations = %v, want baseline and staff passkey migrations", applied)
+	}
+	if users, err := app.FindCollectionByNameOrId("users"); err != nil {
+		t.Fatalf("find users: %v", err)
+	} else if !users.Passkey.Enabled || !users.MFA.Enabled || users.MFA.Rule != `@request.context != "passkey"` {
+		t.Fatalf("users passkey=%v mfa=%v rule=%q, want passkeys on and the code skipped only for passkeys",
+			users.Passkey.Enabled, users.MFA.Enabled, users.MFA.Rule)
 	}
 	for _, check := range []struct {
 		collection, field string
@@ -143,8 +149,8 @@ func TestBaselineFreshInstall(t *testing.T) {
 		t.Fatalf("unexpected users auth methods: password=%v otp=%v mfa=%v oauth2=%v",
 			users.PasswordAuth.Enabled, users.OTP.Enabled, users.MFA.Enabled, users.OAuth2.Enabled)
 	}
-	if users.MFA.Rule != "" {
-		t.Fatalf("staff MFA must be unconditional, got rule %q", users.MFA.Rule)
+	if users.MFA.Rule != `@request.context != "passkey"` {
+		t.Fatalf("staff MFA must apply to every sign-in but a passkey, got rule %q", users.MFA.Rule)
 	}
 	if users.OTP.Duration != 300 || users.MFA.Duration != 300 || users.OTP.Length != 8 {
 		t.Fatalf("unexpected staff OTP/MFA windows: otp=%ds/%d mfa=%ds",
@@ -418,10 +424,13 @@ func TestBaselineFreshInstall(t *testing.T) {
 		t.Fatalf("declarative users.CreateRule allowed signup while registrations_enabled=false: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
+	if _, err := runner.Down(1); err != nil {
+		t.Fatalf("roll back staff passkey migration: %v", err)
+	}
 	if _, err := runner.Down(1); err == nil || !strings.Contains(err.Error(), "baseline cannot be rolled back") {
 		t.Fatalf("baseline rollback error = %v", err)
 	}
-	if reapplied, err := runner.Up(); err != nil || len(reapplied) != 0 {
+	if reapplied, err := runner.Up(); err != nil || !slices.Equal(reapplied, []string{"1795700002_staff_passkeys.go"}) {
 		t.Fatalf("migration history changed after rejected rollback: %v, %v", reapplied, err)
 	}
 }

@@ -159,7 +159,7 @@ func staffAuthLimits(e *core.RequestEvent, turnstile *TurnstilePolicy) error {
 // before invoking its auth hook. Staff use the durable one-minute account
 // limit here. Portal collections still go through PocketBase's native route.
 func completeStaffOTP(e *core.RequestEvent, users *core.Collection) error {
-	if !users.OTP.Enabled || !users.MFA.Enabled || users.MFA.Rule != "" {
+	if !users.OTP.Enabled || !StaffMFAConfigured(users) {
 		return e.ForbiddenError("Staff sign-in requires both factors.", nil)
 	}
 	mfaID, mismatch := extractMFAID(e)

@@ -60,6 +60,7 @@ func RegisterWithOptions(app core.App, opts Options) {
 	registerOTPAuthHooks(app)
 	registerAuthRefreshHooks(app)
 	registerStaffSessionHooks(app)
+	registerPasskeyHooks(app)
 	registerSignupHooks(app, opts)
 	registerAccountLifecycleHooks(app)
 	registerDeactivationHook(app)
