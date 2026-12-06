@@ -183,7 +183,9 @@ const form = reactive<AccountFormState>({
 })
 
 const formType = computed(() => ACCOUNT_SUBTYPES.find((row) => row.value === form.subtype)?.type)
-const show1099Box = computed(() => vendor1099Tracking.value && formType.value === 'expense')
+const show1099Box = computed(() => vendor1099Tracking.value && !!formType.value &&
+  formType.value !== 'income' && formType.value !== 'equity' &&
+  !['bank', 'credit_card', 'accounts_receivable', 'accounts_payable', 'undeposited_funds'].includes(form.subtype))
 const showCurrency = computed(() => multicurrency.value && ['bank', 'credit_card'].includes(form.subtype))
 const foreignCurrency = computed(() => showCurrency.value && form.currencyCode !== '')
 const showTransfers = computed(() => !['bank', 'accounts_receivable', 'accounts_payable'].includes(form.subtype))

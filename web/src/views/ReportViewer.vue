@@ -1043,7 +1043,9 @@ const cashFlowReconcileWarning = computed(() => {
           v-if="result.tables[0].totals?.has_unassigned"
           kind="status"
           class="mt-3"
-          message="Some payments are on accounts without a 1099 box and are not counted in any box. Set a 1099 box on those expense accounts in the Chart of Accounts."
+          :message="result.parameters.accounts === 'all'
+            ? 'Payments without a 1099 box count toward the 1099-NEC threshold until you assign their accounts a box.'
+            : 'Payments without a 1099 box are excluded. Set a 1099 box on their accounts in the Chart of Accounts to include them.'"
         />
       </template>
       <section v-for="table in result?.tables ?? []" :key="table.key" class="mt-6">

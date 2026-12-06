@@ -415,7 +415,7 @@ func (norm *normalizedAccount) filterOptions(company, account *core.Record, hasA
 		(norm.subtype != "bank" && norm.subtype != "credit_card") {
 		norm.currencyCode = nil
 	}
-	if effectiveType != "expense" && account != nil && account.GetString("form1099_box") != "" {
+	if !accountSubtypeAllowsForm1099Box(effectiveSubtype) && account != nil && account.GetString("form1099_box") != "" {
 		empty := ""
 		norm.form1099Box = &empty
 	}
@@ -511,8 +511,8 @@ func normalizeAccountInput(input AccountInput) (normalizedAccount, error) {
 		}
 	}
 	if input.Form1099Box != nil && *input.Form1099Box != "" {
-		if accountType != "expense" {
-			return normalizedAccount{}, fmt.Errorf("%w: a 1099 box requires an expense account", ErrInvalidAccountForm1099Box)
+		if !accountSubtypeAllowsForm1099Box(subtype) {
+			return normalizedAccount{}, fmt.Errorf("%w: account subtype %q cannot carry a 1099 box", ErrInvalidAccountForm1099Box, subtype)
 		}
 		switch *input.Form1099Box {
 		case Form1099NEC1, Form1099MISC1, Form1099MISC2, Form1099MISC3, Form1099MISC6, Form1099MISC10:
@@ -556,6 +556,17 @@ func normalizeAccountInput(input AccountInput) (normalizedAccount, error) {
 		defaultTaxSet:      input.DefaultTaxCodeSet,
 		defaultTaxPublicID: input.DefaultTaxCodeID,
 	}, nil
+}
+
+func accountSubtypeAllowsForm1099Box(subtype string) bool {
+	switch subtype {
+	case "bank", "credit_card", "accounts_receivable", "accounts_payable", "undeposited_funds",
+		"equity", "retained_earnings", "unrestricted_net_assets", "restricted_net_assets", "endowment_net_assets",
+		"income", "other_income":
+		return false
+	default:
+		return true
+	}
 }
 
 // accountClassForSubtype mirrors App\Enums\AccountSubtype::type and

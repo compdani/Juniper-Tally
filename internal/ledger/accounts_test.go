@@ -538,7 +538,11 @@ func TestSaveAccountForm1099Box(t *testing.T) {
 	env := newAccountEnv(t)
 	svc := ledger.NewService(env.app, env.access)
 	box := ledger.Form1099MISC1
-	for _, subtype := range []string{"income", "bank"} {
+	for _, subtype := range []string{
+		"bank", "accounts_receivable", "accounts_payable", "credit_card", "undeposited_funds",
+		"equity", "retained_earnings", "unrestricted_net_assets", "restricted_net_assets", "endowment_net_assets",
+		"income", "other_income",
+	} {
 		if _, err := svc.SaveAccount(t.Context(), env.actor, env.company.Id, ledger.AccountInput{
 			Code: "6000", Name: "Rent", Subtype: subtype, Active: true, Form1099Box: &box,
 		}); !errors.Is(err, ledger.ErrInvalidAccountForm1099Box) {
@@ -567,5 +571,15 @@ func TestSaveAccountForm1099Box(t *testing.T) {
 	saved, err = svc.SaveAccount(t.Context(), env.actor, env.company.Id, input)
 	if err != nil || saved.Form1099Box != "" {
 		t.Fatalf("clear box = %+v, %v", saved, err)
+	}
+	input.ExpectedUpdated, input.Form1099Box, input.Subtype = saved.Updated, &box, "inventory"
+	saved, err = svc.SaveAccount(t.Context(), env.actor, env.company.Id, input)
+	if err != nil || saved.Subtype != "inventory" || saved.Form1099Box != box {
+		t.Fatalf("map inventory account = %+v, %v", saved, err)
+	}
+	input.ExpectedUpdated, input.Form1099Box, input.Subtype = saved.Updated, nil, "bank"
+	saved, err = svc.SaveAccount(t.Context(), env.actor, env.company.Id, input)
+	if err != nil || saved.Subtype != "bank" || saved.Form1099Box != "" {
+		t.Fatalf("retype to bank = %+v, %v", saved, err)
 	}
 }

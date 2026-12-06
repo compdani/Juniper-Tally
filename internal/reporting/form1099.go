@@ -127,7 +127,7 @@ const form1099PaymentLines = `
 		LEFT JOIN bills b ON b.id = ap.bill AND b.company = ap.company AND b.status IN ('posted', 'partial', 'paid') AND b.deleted_at = ''
 		LEFT JOIN bill_lines l ON l.bill = b.id AND l.company = b.company
 		LEFT JOIN items i ON i.id = l.item AND i.company = l.company
-		LEFT JOIN accounts a ON a.company = l.company AND a.type = 'expense'
+		LEFT JOIN accounts a ON a.company = l.company
 			AND a.id = COALESCE(NULLIF(l.account, ''), i.expense_account)
 		UNION ALL
 		SELECT v.public_id, 'check', c.id, c.amount_cents, 0, '', 0,
@@ -136,7 +136,7 @@ const form1099PaymentLines = `
 		JOIN vendors v ON v.id = c.payee_contact
 		LEFT JOIN accounts funding ON funding.id = c.bank_account AND funding.company = c.company
 		LEFT JOIN cheque_lines l ON l.cheque = c.id AND l.company = c.company
-		LEFT JOIN accounts a ON a.id = l.account AND a.company = l.company AND a.type = 'expense'
+		LEFT JOIN accounts a ON a.id = l.account AND a.company = l.company
 		WHERE c.company = {:company} AND c.status = 'posted' AND c.deleted_at = ''
 			AND c.cheque_date BETWEEN {:start} AND {:end} AND c.credit_memo = '' AND c.refunded_receipt = ''
 			AND COALESCE(funding.subtype, '') != 'credit_card'
@@ -149,7 +149,7 @@ const form1099PaymentLines = `
 		LEFT JOIN accounts funding ON funding.id = e.payment_account AND funding.company = e.company
 		LEFT JOIN payment_methods m ON m.id = e.payment_method AND m.company = e.company
 		LEFT JOIN expense_lines l ON l.expense = e.id AND l.company = e.company
-		LEFT JOIN accounts a ON a.id = l.account AND a.company = l.company AND a.type = 'expense'
+		LEFT JOIN accounts a ON a.id = l.account AND a.company = l.company
 		WHERE e.company = {:company} AND e.status = 'posted' AND e.deleted_at = ''
 			AND e.expense_date BETWEEN {:start} AND {:end}
 			AND COALESCE(funding.subtype, '') != 'credit_card' AND COALESCE(m.is_card, FALSE) = FALSE
@@ -166,10 +166,10 @@ const form1099PaymentLines = `
 `
 
 func Form1099Calculator(ctx context.Context, app core.App, company string, start, end time.Time) ([]Form1099Row, error) {
-	return form1099Calculator(ctx, app, company, start, end, false)
+	return form1099Calculator(ctx, app, company, start, end, false, false)
 }
 
-func form1099Calculator(ctx context.Context, app core.App, company string, start, end time.Time, allVendors bool) ([]Form1099Row, error) {
+func form1099Calculator(ctx context.Context, app core.App, company string, start, end time.Time, allVendors, allAccounts bool) ([]Form1099Row, error) {
 	if start.Year() != end.Year() || end.Before(start) {
 		return nil, fmt.Errorf("%w: a 1099 period must be within one calendar year", ledger.ErrInvalidDate)
 	}
@@ -199,17 +199,20 @@ func form1099Calculator(ctx context.Context, app core.App, company string, start
 		}
 		lines = lines[count:]
 	}
+	necThreshold, _ := Form1099Threshold(start.Year())
 	for i := range rows {
-		for box, amount := range rows[i].Boxes {
-			if box == form1099Unassigned {
+		row := &rows[i]
+		necAmount := row.Boxes[ledger.Form1099NEC1]
+		if allAccounts {
+			necAmount += row.Boxes[form1099Unassigned]
+		}
+		row.FilesNEC = necAmount >= necThreshold
+		for box, amount := range row.Boxes {
+			if box == form1099Unassigned || box == ledger.Form1099NEC1 {
 				continue
 			}
 			threshold, _ := form1099BoxThreshold(box, start.Year())
-			if box == ledger.Form1099NEC1 {
-				rows[i].FilesNEC = amount >= threshold
-			} else {
-				rows[i].FilesMISC = rows[i].FilesMISC || amount >= threshold
-			}
+			row.FilesMISC = row.FilesMISC || amount >= threshold
 		}
 	}
 	return rows, nil
@@ -358,7 +361,7 @@ func Form1099(ctx context.Context, app core.App, tenant *access.AuthorizedTenant
 		return nil, err
 	}
 	start := time.Date(p.Year, time.January, 1, 0, 0, 0, 0, time.UTC)
-	rows, err := form1099Calculator(ctx, app, tenant.Company.Id, start, start.AddDate(1, 0, -1), p.Vendors == "all")
+	rows, err := form1099Calculator(ctx, app, tenant.Company.Id, start, start.AddDate(1, 0, -1), p.Vendors == "all", p.Accounts == "all")
 	if err != nil {
 		return nil, err
 	}

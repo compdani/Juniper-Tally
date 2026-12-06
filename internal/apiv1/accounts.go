@@ -210,7 +210,7 @@ func persistAccount(e *core.RequestEvent, app core.App, tenant *access.Authorize
 		case errors.Is(err, ledger.ErrInvalidAccountDefaultTaxCode):
 			err = invalidField("default_tax_code_id", "The selected default tax code id is invalid.")
 		case errors.Is(err, ledger.ErrInvalidAccountForm1099Box):
-			err = invalidField("form1099_box", "Select a valid 1099 box for an expense account.")
+			err = invalidField("form1099_box", "Select a valid 1099 box for an eligible account subtype.")
 		case errors.Is(err, ledger.ErrInvalidAccount):
 			err = invalidAccountError(err)
 		}

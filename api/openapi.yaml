@@ -1537,7 +1537,7 @@ components:
     AccountForm1099Box:
       type: string
       enum: ["", nec_1, misc_1, misc_2, misc_3, misc_6, misc_10]
-      description: "The 1099 Summary box for an expense account. An empty string means Unassigned."
+      description: "The 1099 Summary box. An empty string means Unassigned. Bank, credit card, accounts receivable, accounts payable, undeposited funds, equity and income account subtypes cannot carry a box."
     AccountInput:
       type: object
       required: [code, name, subtype]
@@ -1551,7 +1551,7 @@ components:
         default_tax_code_id: { type: [integer, "null"], description: "Tax code pre-selected when this account is chosen on a line." }
         form1099_box:
           $ref: '#/components/schemas/AccountForm1099Box'
-          description: "Omit to preserve the mapping on an expense account. Send an empty string to clear it."
+          description: "Omit to preserve the mapping on an eligible account subtype. Send an empty string to clear it."
         currency_code: { type: [string, "null"], description: "Three-letter code of one of the company's enabled foreign currencies (case-insensitive). Null or omitted means the home currency." }
         is_active: { type: boolean }
 

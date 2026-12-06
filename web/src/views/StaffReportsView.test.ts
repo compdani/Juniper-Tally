@@ -149,7 +149,7 @@ describe('staff reports', () => {
     ]
     api.definition = vi.fn().mockResolvedValue({ label: '1099 Summary', parameters: ['year', 'vendors', 'accounts', 'thresholds', 'form'], printable: true })
     api.run = vi.fn<StaffReportApi['run']>().mockImplementation(async (_company, _key, query) => ({
-      ...result, key: 'reports.form-1099', parameters: { year: 2026 },
+      ...result, key: 'reports.form-1099', parameters: { year: 2026, accounts: query.accounts === 'all' ? 'all' : 'allowed' },
       tables: [{
         key: 'vendors',
         columns: columns.filter(({ key }) => {
@@ -180,7 +180,7 @@ describe('staff reports', () => {
       expect(select.element.value).toBe(value)
       expect(select.findAll('option').map(option => option.text())).toEqual(labels)
     }
-    expect(wrapper.text()).toContain('Some payments are on accounts without a 1099 box')
+    expect(wrapper.text()).toContain('Payments without a 1099 box are excluded. Set a 1099 box on their accounts in the Chart of Accounts to include them.')
     expect(wrapper.findAll('thead th').map(cell => cell.text())).not.toContain('Unassigned')
 
     await wrapper.get('select[name="accounts"]').setValue('all')
@@ -194,7 +194,7 @@ describe('staff reports', () => {
     expect(wrapper.findAll('tbody td').slice(-2).map((cell) => cell.text())).toEqual(['No', 'Yes'])
     expect(wrapper.get('tfoot').text()).toContain('10.25')
     expect(wrapper.get('tbody a').attributes('href')).toBe('/acme/contacts/12')
-    expect(wrapper.text()).toContain('Set a 1099 box on those expense accounts in the Chart of Accounts')
+    expect(wrapper.text()).toContain('Payments without a 1099 box count toward the 1099-NEC threshold until you assign their accounts a box.')
 
     await wrapper.get('select[name="form"]').setValue('misc')
     await flushPromises()

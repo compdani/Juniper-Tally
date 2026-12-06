@@ -181,7 +181,7 @@ func form1099(ctx context.Context, app core.App, tenant *access.AuthorizedTenant
 		"Card and payment-app payments and refund checks are excluded.",
 	}
 	if p.Accounts == "all" {
-		out = append(out, "Unassigned amounts do not count toward filing thresholds.")
+		out = append(out, "Unassigned amounts count toward the 1099-NEC filing threshold in All accounts mode.")
 	}
 	for _, row := range table.Rows {
 		vendor := fmt.Sprintf("- %s (contact ID %v)", row.Values["name"], row.Values["contact_id"])

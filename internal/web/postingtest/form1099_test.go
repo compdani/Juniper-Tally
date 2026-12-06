@@ -120,8 +120,8 @@ func TestStaffForm1099LegacyPaymentsAreUnassigned(t *testing.T) {
 			all := read("&all=1&accounts=all")
 			var total float64
 			for _, want := range expected.Rows {
+				want["files_1099_nec"], want["files_1099_misc"] = want["meets_threshold"], false
 				delete(want, "meets_threshold")
-				want["files_1099_nec"], want["files_1099_misc"] = false, false
 				want["unassigned"] = want["total_cents"]
 				total += want["total_cents"].(float64)
 				for _, box := range []string{"nec_1", "misc_1", "misc_2", "misc_3", "misc_6", "misc_10"} {
@@ -187,6 +187,82 @@ func TestStaffVendor1099TrackingContactAPI(t *testing.T) {
 	}
 }
 
+func TestStaffForm1099InventoryChecks(t *testing.T) {
+	env := newReportTest(t)
+	actor, service := reportPrincipal(t, env)
+	input := ledger.AccountInput{Code: "121", Name: "Inventory", Subtype: "inventory", Active: true}
+	account, err := service.SaveAccount(t.Context(), actor, env.company.Id, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := env.app.FindFirstRecordByData(ledger.CollectionAccounts, "code", input.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func(collection string, fields map[string]any) *core.Record {
+		t.Helper()
+		fields["company"] = env.company.Id
+		return saveJournalRouteRecord(t, env.app, collection, fields)
+	}
+	bank := save("accounts", map[string]any{
+		"public_id": 101, "code": "100", "name": "Bank", "type": "asset", "subtype": "bank", "normal_balance": "debit",
+	})
+	const name = "Tom's A/C Service"
+	vendor := save("contacts", map[string]any{
+		"public_id": 1, "display_name": name, "is_vendor": true, "track_1099": true,
+	})
+	for i, amount := range []int{250000, 100000} {
+		check := save("cheques", map[string]any{
+			"public_id": i + 1, "payee_contact": vendor.Id, "bank_account": bank.Id,
+			"cheque_no": fmt.Sprint(i + 1), "cheque_date": fmt.Sprintf("2025-02-0%d", i+1),
+			"status": "posted", "amount_cents": amount,
+		})
+		save("cheque_lines", map[string]any{
+			"public_id": i + 1, "cheque": check.Id, "line_order": 1, "account": inventory.Id, "amount_cents": amount,
+		})
+	}
+	const query = "year=2025&vendors=tracked&thresholds=use"
+	read := func(filters string) reporting.Table {
+		t.Helper()
+		var result reporting.Result
+		if err := json.Unmarshal(env.get(t, "/1099-summary?"+query+filters, http.StatusOK), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Tables[0]
+	}
+	all := read("&accounts=all&form=all")
+	if len(all.Rows) != 1 || all.Totals["count"] != float64(1) || all.Totals["unassigned"] != float64(350000) {
+		t.Fatalf("all accounts: %+v", all)
+	}
+	if row := all.Rows[0].Values; row["name"] != name || row["unassigned"] != float64(350000) ||
+		row["total_cents"] != float64(350000) || row["nec_1"] != float64(0) ||
+		row["files_1099_nec"] != true || row["files_1099_misc"] != false {
+		t.Fatalf("unmapped check payments: %v", row)
+	}
+	for _, filters := range []string{"&accounts=allowed&form=all", "&accounts=all&form=misc"} {
+		if table := read(filters); len(table.Rows) != 0 || table.Totals["has_unassigned"] != true {
+			t.Fatalf("expected unmapped payments to be filtered with %s: %+v", filters, table)
+		}
+	}
+	pdf := env.get(t, "/print/reports.form-1099?"+query+"&accounts=all&form=all", http.StatusOK)
+	if printed := form1099PDFText(t, pdf); !strings.Contains(printed, "Payments without a 1099 box count toward the 1099-NEC threshold") {
+		t.Fatal("All accounts PDF is missing the 1099-NEC notice")
+	}
+
+	box := ledger.Form1099NEC1
+	input.ID, input.ExpectedUpdated, input.Form1099Box = account.ID, account.Updated, &box
+	if saved, err := service.SaveAccount(t.Context(), actor, env.company.Id, input); err != nil || saved.Form1099Box != box {
+		t.Fatalf("map inventory to NEC Box 1: %+v, %v", saved, err)
+	}
+	mapped := read("&accounts=allowed&form=all")
+	if len(mapped.Rows) != 1 || mapped.Totals["has_unassigned"] != false || mapped.Totals["nec_1"] != float64(350000) {
+		t.Fatalf("allowed accounts after mapping: %+v", mapped)
+	}
+	if row := mapped.Rows[0].Values; row["name"] != name || row["nec_1"] != float64(350000) || row["files_1099_nec"] != true {
+		t.Fatalf("mapped check payments: %v", row)
+	}
+}
+
 func TestStaffForm1099BoxAllocation(t *testing.T) {
 	env := newReportTest(t)
 	ids := make(map[string]int)
@@ -210,7 +286,7 @@ func TestStaffForm1099BoxAllocation(t *testing.T) {
 	bank := account("1000", "bank", "asset", "")
 	card := account("2100", "credit_card", "liability", "")
 	nec := account("6000", "expense", "expense", ledger.Form1099NEC1)
-	rents := account("6001", "cost_of_goods_sold", "expense", ledger.Form1099MISC1)
+	rents := account("1250", "current_asset", "asset", ledger.Form1099MISC1)
 	royalties := account("6002", "other_expense", "expense", ledger.Form1099MISC2)
 	unassigned := account("6003", "expense", "expense", "")
 	payee := vendor("Split payments")
@@ -218,11 +294,23 @@ func TestStaffForm1099BoxAllocation(t *testing.T) {
 		"contact": payee, "bill_type": "vendor", "bill_no": "B1", "bill_date": "2025-12-20",
 		"due_date": "2026-01-20", "status": "paid", "total_cents": 202,
 	})
+	item := save("items", map[string]any{"name": "Rent", "type": "service", "expense_account": rents})
 	for i, id := range []string{nec, rents} {
-		save("bill_lines", map[string]any{
+		line := map[string]any{
 			"bill": bill.Id, "account": id, "line_order": i + 1, "quantity": "1",
 			"unit_price_cents": 101, "line_subtotal_cents": 101, "line_total_cents": 101,
-		})
+		}
+		if id == rents {
+			line["item"] = item.Id
+		}
+		record := save("bill_lines", line)
+		if id == rents {
+			// Imported item lines can lack the account required by current writes.
+			record.Set("account", "")
+			if err := env.app.SaveNoValidate(record); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	for _, day := range []string{"2026-01-10", "2026-01-20"} {
 		payment := save("bill_payments", map[string]any{
@@ -323,7 +411,7 @@ func TestStaffForm1099BoxAllocation(t *testing.T) {
 		"nec_1": float64(253), "misc_1": float64(251), "unassigned": float64(100), "total_cents": float64(604),
 		"files_1099_nec": false, "files_1099_misc": false,
 	})
-	assertFields("Unassigned only", map[string]any{"unassigned": float64(250000), "files_1099_nec": false, "files_1099_misc": false})
+	assertFields("Unassigned only", map[string]any{"unassigned": float64(250000), "files_1099_nec": true, "files_1099_misc": false})
 	assertFields("Royalty at threshold", map[string]any{"misc_2": float64(1000), "files_1099_misc": true})
 	assertFields("Royalty below threshold", map[string]any{"misc_2": float64(999), "files_1099_misc": false})
 	assertFields("NEC threshold by year", map[string]any{"nec_1": float64(60000), "files_1099_nec": false})
@@ -415,6 +503,16 @@ func TestStaffForm1099BoxAllocation(t *testing.T) {
 		t.Fatalf("unexpected XLSX export: %v, %v", sheet, err)
 	}
 	pdf := env.get(t, "/print/reports.form-1099?"+query, http.StatusOK)
+	printed := form1099PDFText(t, pdf)
+	if !strings.Contains(printed, "1099-MISC") || !strings.Contains(printed, "Untracked paid") ||
+		strings.Contains(printed, "1099-NEC") || strings.Contains(printed, "UNASSIGNED") ||
+		!strings.Contains(printed, "Payments without a 1099 box are excluded.") {
+		t.Fatal("PDF did not honor the selected filters")
+	}
+}
+
+func form1099PDFText(t *testing.T, pdf []byte) string {
+	t.Helper()
 	var content []byte
 	for _, chunk := range bytes.Split(pdf, []byte("\nstream\n"))[1:] {
 		stream, _, _ := bytes.Cut(chunk, []byte("\nendstream"))
@@ -429,12 +527,7 @@ func TestStaffForm1099BoxAllocation(t *testing.T) {
 		}
 		content = append(content, data...)
 	}
-	printed := string(bytes.ReplaceAll(content, []byte{0}, nil))
-	if !strings.Contains(printed, "1099-MISC") || !strings.Contains(printed, "Untracked paid") ||
-		strings.Contains(printed, "1099-NEC") || strings.Contains(printed, "UNASSIGNED") ||
-		!strings.Contains(printed, "Some payments") {
-		t.Fatal("PDF did not honor the selected filters")
-	}
+	return string(bytes.ReplaceAll(content, []byte{0}, nil))
 }
 
 func TestStaffForm1099SavedFilters(t *testing.T) {

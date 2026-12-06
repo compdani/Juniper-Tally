@@ -403,7 +403,11 @@ func renderReportTables(pdf *fpdf.Fpdf, width float64, report Result) error {
 		pdf.SetTextColor(107, 114, 128)
 		pdf.MultiCell(width, 4, "Includes posted bill payments, checks and pay-now expenses during the calendar year. Excludes card and payment-app payments and refund checks.", "", "L", false)
 		if len(report.Tables) > 0 && report.Tables[0].Totals["has_unassigned"] == true {
-			pdf.MultiCell(width, 4, "Some payments are on accounts without a 1099 box and are not counted in any box. Set a 1099 box on those expense accounts in the Chart of Accounts.", "", "L", false)
+			notice := "Payments without a 1099 box are excluded. Set a 1099 box on their accounts in the Chart of Accounts to include them."
+			if report.Parameters.Accounts == "all" {
+				notice = "Payments without a 1099 box count toward the 1099-NEC threshold until you assign their accounts a box."
+			}
+			pdf.MultiCell(width, 4, notice, "", "L", false)
 		}
 	}
 	return pdf.Error()

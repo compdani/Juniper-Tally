@@ -232,3 +232,46 @@ func TestForm1099ToolReportsBoxes(t *testing.T) {
 		}
 	}
 }
+
+func TestForm1099ToolUnassignedCheckPayments(t *testing.T) {
+	f := newTestMCP(t)
+	key := f.credential(1, []string{"purchases:read"}, time.Time{}, time.Time{})
+	const name = "Tom's A/C Service"
+	vendor := f.save("contacts", map[string]any{
+		"company": f.company.Id, "public_id": 3001, "display_name": name, "is_vendor": true, "track_1099": true,
+	})
+	bank := f.save("accounts", map[string]any{
+		"company": f.company.Id, "public_id": 3001, "code": "100", "name": "Bank",
+		"type": "asset", "subtype": "bank", "normal_balance": "debit",
+	})
+	inventory := f.save("accounts", map[string]any{
+		"company": f.company.Id, "public_id": 3002, "code": "121", "name": "Inventory",
+		"type": "asset", "subtype": "inventory", "normal_balance": "debit",
+	})
+	check := f.save("cheques", map[string]any{
+		"company": f.company.Id, "public_id": 3001, "cheque_no": "101", "cheque_date": "2025-01-02",
+		"payee_contact": vendor.Id, "bank_account": bank.Id, "amount_cents": 350000, "status": "posted",
+	})
+	f.save("cheque_lines", map[string]any{
+		"company": f.company.Id, "public_id": 3001, "cheque": check.Id, "account": inventory.Id, "amount_cents": 350000,
+	})
+	args := map[string]any{"year": 2025, "thresholds": "use"}
+	result := f.call(QAPath, key, "form1099-tool", args)
+	for _, want := range []string{
+		name, "NEC Box 1 $0.00", "Unassigned $3,500.00", "Files 1099-NEC Yes", "Files 1099-MISC No",
+		"Unassigned amounts count toward the 1099-NEC filing threshold",
+	} {
+		if result.IsError || !strings.Contains(result.Content[0].Text, want) {
+			t.Fatalf("expected %q in tool output: %+v", want, result)
+		}
+	}
+	for _, filters := range []map[string]any{
+		{"year": 2025, "thresholds": "use", "accounts": "allowed"},
+		{"year": 2025, "thresholds": "use", "form": "misc"},
+	} {
+		result := f.call(QAPath, key, "form1099-tool", filters)
+		if result.IsError || !strings.Contains(result.Content[0].Text, "No vendors match") {
+			t.Fatalf("expected no vendors with %v: %+v", filters, result)
+		}
+	}
+}
