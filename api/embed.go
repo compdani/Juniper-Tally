@@ -6,8 +6,7 @@ package api
 
 import _ "embed"
 
-// OpenAPIYAML is api/openapi.yaml at build time. old/resources/api keeps the
-// Laravel copy for parity checks.
+// OpenAPIYAML is api/openapi.yaml at build time.
 //
 // Callers must treat the slice as read-only; it aliases the embedded build
 // artifact.

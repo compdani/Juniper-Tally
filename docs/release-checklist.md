@@ -1,0 +1,26 @@
+# Juniper Tally release checklist
+
+Record the commit, image digest, environment, and verification results for each
+release candidate.
+
+- [ ] Run the Go and Vue tests, Go vet, and the Vue production build.
+      [CI workflow](../.github/workflows/tests.yml)
+- [ ] Build the release image and exercise a fresh installation. Verify
+      canonical HTTPS, operator access, the settings and payroll keys, mail
+      delivery, staff sign-in and recovery, and protected downloads.
+      [Deployment guide](../deploy/pocketbase/README.md)
+- [ ] Exercise a production-shaped scheduler start, tick, and clean shutdown.
+      Check worker recovery and replay before enabling provider integrations.
+- [ ] Restore the data directory, external files, and keys on an isolated host.
+      Check readiness, ledger integrity, audit hashes, protected files, and a
+      separately restored company bundle. Measure against a one-hour recovery
+      point and a four-hour recovery time.
+      [Backup and restore runbook](operator-runbooks.md#4-full-instance-backup-and-restore)
+- [ ] Rehearse the first-company import using actual QuickBooks exports and
+      the chosen conversion mode. Reconcile the books to zero unexplained
+      differences and prove a posting pause of two hours or less. Record
+      accounting reconciliation and operator sign-off before opening posting.
+      [QuickBooks import guide](quickbooks-import.md)
+
+The original Laravel comparison, migration design, and test evidence are
+available in the [pre-cleanup Git snapshot](https://github.com/compdani/Juniper-Tally/tree/fb64db80e135e407b330c422f318d79602a1fe46/migration).

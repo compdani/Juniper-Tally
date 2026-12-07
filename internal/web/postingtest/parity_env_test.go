@@ -20,10 +20,9 @@ import (
 	_ "github.com/compdani/lineledger/migrations"
 )
 
-// parityEnv is the shared live server for migration/parity-manifest row
-// proofs. It mounts the staff API routes the Vue screens call (not every
-// admin/document route) so each row subtest can exercise routing, auth,
-// validation, transactions and JSON exactly as the browser does.
+// parityEnv provides a shared live server for staff workflow regression tests.
+// It mounts the staff API routes called by Vue so tests exercise routing,
+// authorization, validation, transactions, and JSON responses.
 type parityEnv struct {
 	t       *testing.T
 	app     core.App

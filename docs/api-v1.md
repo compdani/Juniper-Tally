@@ -26,8 +26,8 @@ issue a replacement, update the consumer, then revoke the old key. Recreate
 credentials for a fresh PocketBase installation.
 
 The sections below are the Laravel 1.4.4 compatibility reference. Its UI
-instructions and version notes apply to that release. See the [parity fixes](../migration/lane-notes/parity-fixes-7.md)
-and [MCP setup](pocketbase-mcp.md) for PocketBase-specific behavior.
+instructions and version notes apply to that release. Follow the
+[MCP guide](pocketbase-mcp.md) for Juniper Tally connector setup.
 
 ## What's new in 1.2.0 for integrators
 

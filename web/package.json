@@ -3,9 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run copy-docs && vite",
-    "copy-docs": "node scripts/copy-docs.mjs",
-    "prebuild": "npm run copy-docs",
+    "dev": "vite",
     "build": "vue-tsc --noEmit -p tsconfig.json && vite build",
     "test": "vitest run",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json"

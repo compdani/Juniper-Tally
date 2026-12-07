@@ -229,7 +229,6 @@ PocketBase `serve` process environment. For Compose, inject them through a
 private deployment override or the deployment secret manager. All three are
 required to offer portal payments. Hosted Checkout uses the platform's secret
 key server-side and uses the company's connected account for the charge.
-`STRIPE_KEY` is for the Laravel Payment Element.
 
 Register `https://<canonical-origin>/stripe/connect/callback` as the OAuth
 redirect URI and `https://<canonical-origin>/stripe/webhook` as a **connected
@@ -274,7 +273,7 @@ On the deployment host, verify:
 - access logs contain no `Authorization`, cookie, SMTP credential, OTP ID, MFA
   ID, or file token.
 
-Do not enable the first production company until work item 16's fresh-VM
+Do not enable the first production company until the clean-host
 install, restore, identity, and mail-recovery rehearsal passes.
 
 ## Remaining deployment verification
@@ -285,5 +284,5 @@ timed restore with managed keys and off-host backups. The local example and
 the automated tests exercise the implementation. Production acceptance
 requires evidence from the actual deployment environment.
 
-See the [release checklist](../../docs/pocketbase-parity-checklist.md)
+See the [release checklist](../../docs/release-checklist.md)
 for the scheduler gate, first-company rehearsal and approvals.

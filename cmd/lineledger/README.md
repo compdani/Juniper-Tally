@@ -1,8 +1,7 @@
 # cmd/lineledger
 
-This Go entry point runs the Juniper Tally PocketBase candidate. It serves the
-Vue workspace alongside PocketBase's native APIs, app routes, scheduler, and
-durable workers. See the [migration status](../../docs/pocketbase-parity-checklist.md)
+This Go entry point runs Juniper Tally. It serves the Vue workspace alongside
+PocketBase's native APIs, app routes, scheduler, and durable workers. See the [release checklist](../../docs/release-checklist.md)
 and [production deployment guide](../../deploy/pocketbase/README.md).
 
 ## Local setup
@@ -62,9 +61,7 @@ placeholder.
 
 ## Core routes
 
-These are the entry points to check a running instance. Every app route, with
-its Laravel counterpart, is listed in the
-[parity manifest](../../migration/parity-manifest.yaml).
+These are the entry points to check a running instance.
 
 | Route | Purpose | State |
 |---|---|---|

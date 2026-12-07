@@ -26,31 +26,15 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
-        with:
-          php-version: '8.5'
-          tools: composer:v2
-
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version-file: web/.nvmrc
 
-      # Audits the locked Composer dependencies for known security advisories
-      # without a full install. Abandoned packages are reported but don't fail
-      # the build — they're a maintenance signal, not a vulnerability.
-      - name: Composer audit
-        working-directory: old
-        run: composer audit --locked --abandoned=report
-
-      # Fails the build on high or critical advisories in the npm tree.
       - name: npm audit
-        working-directory: old
+        working-directory: web
         run: npm audit --audit-level=high
 
-  # Secret scanning over the full git history. composer/npm audit cover advisories
-  # in current deps; this covers credentials committed at any point.
   secrets:
     runs-on: ubuntu-latest
     steps:
@@ -70,32 +54,6 @@ jobs:
           echo "${SHA256}  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks
           ./gitleaks git --redact --no-banner --exit-code 1 .
-
-  # PHP static analysis for security patterns. Non-blocking day one: findings are
-  # uploaded to the code-scanning tab and triaged there (dismissals persist), so
-  # a day-one backlog doesn't block PRs. Tighten to PR-introduced-only later with
-  # --baseline-commit once the backlog is triaged.
-  sast:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write # upload SARIF to the code-scanning tab
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-
-      - name: Install Semgrep
-        run: python3 -m pip install --user semgrep==1.172.0
-
-      - name: Semgrep scan
-        run: ~/.local/bin/semgrep scan --config p/php --config p/security-audit --sarif --output semgrep.sarif --metrics=off
-        continue-on-error: true
-
-      - name: Upload SARIF
-        if: always()
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
-        with:
-          sarif_file: semgrep.sarif
 
   # Blocks a PR that introduces a new vulnerable or disallowed-license dependency.
   # Complements the audits: they scan current lockfiles post-merge/weekly, this

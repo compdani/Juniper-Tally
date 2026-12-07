@@ -7,7 +7,7 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
-// One test per row of the earning-branch table in migration/lane-notes/parity-fixes-3.md.
+// Cover each earning calculation branch.
 // Each worked example is in cents and traces app/Services/Payroll/CalculatePayRun.php.
 
 func TestPayrollRegularEarningsFollowPayBasis(t *testing.T) {

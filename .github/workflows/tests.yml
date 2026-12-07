@@ -2,88 +2,81 @@ name: tests
 
 on:
   push:
-    branches:
-      - main
-      - next
+    branches: [main, next]
   pull_request:
-    branches:
-      - main
-      - next
+    branches: [main, next]
+  workflow_dispatch:
 
-# Least privilege: the test job only reads the tree.
 permissions:
   contents: read
 
 jobs:
-  ci:
+  web:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        php-version: ['8.5']
-    # The Laravel app lives in old/ and stays runnable as the parity reference.
+    timeout-minutes: 10
     defaults:
       run:
-        working-directory: old
-
+        working-directory: web
     steps:
-      - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-
-      - name: Setup PHP
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          php-version: ${{ matrix.php-version }}
-          tools: composer:v2
-          coverage: xdebug
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
 
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each shard carries the race detector, so coverage is unchanged.
+        # ledger and the HTTP posting suite are the slowest binaries; apiv1
+        # boots one migrated fixture per case; everything else shares the last
+        # runner. A migrated data directory is built once per test binary and
+        # copied per case, so a shard does not pay the migration cost per test.
+        shard: [ledger, http, api, rest]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          node-version: '22'
-
-      - name: Install Node Dependencies
-        run: npm i
-
-      - name: Run JS Unit Tests
-        run: npm test
-
-      - name: Install Dependencies
-        run: composer install --no-interaction --prefer-dist --optimize-autoloader
-
-      - name: Copy Environment File
-        run: cp .env.example .env
-
-      - name: Generate Application Key
-        run: php artisan key:generate
-
-      - name: Check migration route parity and schema contract
-        env:
-          APP_ENV: testing
+          go-version-file: go.mod
+      - name: Verify Go backend
         run: |
-          python3 -m venv "$RUNNER_TEMP/parity-venv"
-          "$RUNNER_TEMP/parity-venv/bin/python" -m pip install --disable-pip-version-check 'pyyaml==6.0.2'
-          php artisan route:list --json > "$RUNNER_TEMP/lineledger-routes.json"
-          "$RUNNER_TEMP/parity-venv/bin/python" ../migration/check_parity_manifest.py --root .. --runtime-routes "$RUNNER_TEMP/lineledger-routes.json"
-          php ../migration/oracles/bin/schema-catalog.php > "$RUNNER_TEMP/lineledger-schema.json"
-          "$RUNNER_TEMP/parity-venv/bin/python" ../migration/check_schema_map.py --catalog "$RUNNER_TEMP/lineledger-schema.json"
+          case "${{ matrix.shard }}" in
+            ledger)
+              packages="./internal/ledger"
+              unformatted=$(gofmt -l api cmd internal migrations)
+              if [ -n "$unformatted" ]; then
+                printf '%s\n' "$unformatted"
+                exit 1
+              fi
+              go vet ./...
+              ;;
+            http)
+              packages="./internal/web/..."
+              ;;
+            api)
+              packages="./internal/apiv1"
+              ;;
+            rest)
+              packages=$(go list ./... | grep -v -e '^github.com/compdani/lineledger/internal/ledger$' \
+                -e '^github.com/compdani/lineledger/internal/web' \
+                -e '^github.com/compdani/lineledger/internal/apiv1$')
+              ;;
+          esac
+          go test -race -timeout=35m $packages -count=1
 
-      - name: Report parity manifest status counts
-        run: |
-          "$RUNNER_TEMP/parity-venv/bin/python" ../migration/check_parity_manifest.py --root .. \
-            --manifest migration/parity-manifest.yaml \
-            | tee "$RUNNER_TEMP/parity-summary.txt"
-          {
-            echo '### Parity manifest status counts'
-            echo '```'
-            grep -E '^(Rows:|Coverage:)' "$RUNNER_TEMP/parity-summary.txt" || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Build Assets
-        run: npm run build
-
-      - name: Run Tests
-        env:
-          DB_CONNECTION: sqlite
-          DB_DATABASE: ':memory:'
-        run: ./vendor/bin/pest
+  vulnerabilities:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./cmd/lineledger

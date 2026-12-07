@@ -1,5 +1,3 @@
-// Generated from old/resources/views/pages/docs by migration/build_docs.py.
-// PocketBase-specific guidance is maintained in that generator.
 export type DocBlock =
   | { type: 'heading'; text: string }
   | { type: 'subheading'; text: string }
@@ -7682,7 +7680,7 @@ export const docPages: DocPage[] =
     "subheading": "Open Payroll → Employee setup to enter the employee’s pay frequency, rate, vacation policy and recurring items. An employee tax ID is encrypted when saved.",
     "paragraphs": [
       "Open Payroll → Employee setup to enter the employee’s pay frequency, rate, vacation policy and recurring items. An employee tax ID is encrypted when saved.",
-      "Create a pay run, select employees, enter their hours or regular pay, and review the draft. Net pay is gross pay less explicit deductions. Automatic US withholding is planned after parity.",
+      "Create a pay run, select employees, enter their hours or regular pay, and review the draft. Net pay is gross pay less explicit deductions. Enter US withholding as explicit deductions.",
       "Post the pay run to record wages, contributions, deductions and net pay clearing. Payroll checks pay down clearing. Void issued checks before voiding the run."
     ],
     "blocks": [
@@ -7700,7 +7698,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Create a pay run, select employees, enter their hours or regular pay, and review the draft. Net pay is gross pay less explicit deductions. Automatic US withholding is planned after parity."
+        "text": "Create a pay run, select employees, enter their hours or regular pay, and review the draft. Net pay is gross pay less explicit deductions. Enter US withholding as explicit deductions."
       },
       {
         "type": "heading",

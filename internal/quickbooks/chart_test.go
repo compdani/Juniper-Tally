@@ -22,7 +22,7 @@ func (r failingReader) Read([]byte) (int, error) {
 func fixture(t *testing.T, relative string) *os.File {
 	t.Helper()
 
-	path := filepath.Join("..", "..", "migration", "oracles", "fixtures", "quickbooks", relative)
+	path := filepath.Join("..", "..", "testdata", "quickbooks", relative)
 	file, err := os.Open(path)
 	if err != nil {
 		t.Fatalf("open fixture %s: %v", path, err)

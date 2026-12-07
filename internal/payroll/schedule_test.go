@@ -33,9 +33,9 @@ type payrollDateGolden struct {
 
 // TestPayFrequencyDatesMatchLaravelOracle compares the port's schedule
 // arithmetic with values produced by Laravel's PayFrequency enum and the
-// pay-run form's computePeriod() (migration/oracles/bin/payroll-dates.php).
+// payroll date calculations used by the original pay-run form.
 func TestPayFrequencyDatesMatchLaravelOracle(t *testing.T) {
-	content, err := os.ReadFile("../../migration/oracles/golden/payroll-time.json")
+	content, err := os.ReadFile("../../testdata/golden/payroll-time.json")
 	if err != nil {
 		t.Fatal(err)
 	}

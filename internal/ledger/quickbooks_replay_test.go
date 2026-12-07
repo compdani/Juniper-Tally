@@ -17,7 +17,7 @@ import (
 
 func openQuickBooksFixture(t *testing.T, parts ...string) []byte {
 	t.Helper()
-	all := append([]string{"..", "..", "migration", "oracles", "fixtures", "quickbooks"}, parts...)
+	all := append([]string{"..", "..", "testdata", "quickbooks"}, parts...)
 	data, err := os.ReadFile(filepath.Join(all...))
 	if err != nil {
 		t.Fatalf("read fixture %v: %v", parts, err)
@@ -106,7 +106,7 @@ func TestQuickBooksReplayJournalCSVMatchesGoldenOracle(t *testing.T) {
 	}
 
 	// Compare every summary field directly against the committed Laravel golden snapshot.
-	goldenPath := filepath.Join("..", "..", "migration", "oracles", "golden", "quickbooks-full-history-journal-csv.json")
+	goldenPath := filepath.Join("..", "..", "testdata", "golden", "quickbooks-full-history-journal-csv.json")
 	goldenBytes, err := os.ReadFile(goldenPath)
 	if err != nil {
 		t.Fatalf("read golden snapshot: %v", err)
@@ -361,7 +361,7 @@ func TestQuickBooksReplayIIFMatchesGoldenOracle(t *testing.T) {
 		t.Fatalf("IIF main result = %+v", mainRes)
 	}
 
-	goldenPath := filepath.Join("..", "..", "migration", "oracles", "golden", "quickbooks-full-history-iif.json")
+	goldenPath := filepath.Join("..", "..", "testdata", "golden", "quickbooks-full-history-iif.json")
 	goldenBytes, err := os.ReadFile(goldenPath)
 	if err != nil {
 		t.Fatalf("read IIF golden snapshot: %v", err)

@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"regexp"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
@@ -164,24 +162,12 @@ func TestRoutesRespectPocketBaseReservations(t *testing.T) {
 		}
 	})
 
-	t.Run("every documentation and welcome page receives the SPA shell", func(t *testing.T) {
-		source, err := os.ReadFile("../../old/routes/docs.php")
-		if err != nil {
-			t.Fatal(err)
-		}
-		matches := regexp.MustCompile(`Route::livewire\('([^']+)'`).FindAllStringSubmatch(string(source), -1)
-		if len(matches) != 36 {
-			t.Fatalf("routes/docs.php declares %d documentation pages, want 36", len(matches))
-		}
-		for _, match := range matches {
-			rec := do(http.MethodGet, "/"+match[1])
+	t.Run("documentation and welcome receive the SPA shell", func(t *testing.T) {
+		for _, path := range []string{"/docs", "/docs/getting-started", "/docs/self-hosting", "/welcome"} {
+			rec := do(http.MethodGet, path)
 			if rec.Code != http.StatusOK || rec.Body.String() != testIndexHTML {
-				t.Fatalf("GET /%s = %d %q, want SPA index", match[1], rec.Code, rec.Body.String())
+				t.Fatalf("GET %s = %d %q, want SPA index", path, rec.Code, rec.Body.String())
 			}
-		}
-		rec := do(http.MethodGet, "/welcome")
-		if rec.Code != http.StatusOK || rec.Body.String() != testIndexHTML {
-			t.Fatalf("GET /welcome = %d %q, want SPA index", rec.Code, rec.Body.String())
 		}
 	})
 

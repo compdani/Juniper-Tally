@@ -158,7 +158,11 @@ func TestQuickBooksBackupOpenItems(t *testing.T) {
 		t.Fatalf("receivable items: %+v", receivables.Items)
 	}
 	stale := receivables
-	stale.Approval = "0" + stale.Approval[1:]
+	prefix := "0"
+	if stale.Approval[0] == '0' {
+		prefix = "1"
+	}
+	stale.Approval = prefix + stale.Approval[1:]
 	commit("receivables", stale, http.StatusConflict)
 	wrongCompany := receivables
 	wrongCompany.Destination = "Another Company"

@@ -36,9 +36,6 @@ RUN npm ci --no-audit --no-fund
 COPY web/tsconfig.json web/vite.config.ts web/index.html ./
 COPY web/public ./public
 COPY web/src ./src
-# The frontend's prebuild step copies the help screenshots from the repo.
-COPY web/scripts/copy-docs.mjs ./scripts/copy-docs.mjs
-COPY old/public/docs/screenshots /src/old/public/docs/screenshots
 ARG SOURCE_URL=https://github.com/compdani/lineledger
 # Vue type checking can exceed Node's default heap in container builders.
 RUN NODE_OPTIONS=--max-old-space-size=2048 \

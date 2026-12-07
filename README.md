@@ -5,9 +5,8 @@ app built with Go, PocketBase/SQLite, and Vue. One Go process serves the web
 app and API and runs scheduled work and background jobs. Each organization has
 its own books, chart of accounts, and team.
 
-The PocketBase migration candidate runs locally. The
-[release checklist](docs/pocketbase-parity-checklist.md) tracks staging
-verification, production acceptance, and the first-company cutover.
+The [release checklist](docs/release-checklist.md) covers staging verification,
+production acceptance, and the first-company cutover.
 
 ## Install and set up
 
@@ -73,21 +72,24 @@ fresh volume.
 | `api/` | The OpenAPI contract embedded by the REST API |
 | `web/` | The Vue app, built into `web/dist` and served by the binary |
 | `deploy/pocketbase/` | Container image, entry point and compose file |
-| `docs/` | Operator, API, MCP and migration guides |
-| `migration/` | Parity manifest, checkers, oracles and evidence |
-| `old/` | The original Laravel app, kept as the parity reference ([details](old/README.md)) |
+| `docs/` | Operator runbooks, API and MCP guides, QuickBooks import, and release verification |
+| `testdata/` | Shared regression fixtures for accounting and QuickBooks imports |
 
 ## Project guides
 
 - [Development and tests](cmd/lineledger/README.md)
 - [Operator runbooks](docs/operator-runbooks.md)
-- [QuickBooks opening balances and full-history import](docs/pocketbase-migration-plan.md#phase-5--import-and-reconcile-quickbooks)
+- [QuickBooks opening balances and full-history import](docs/quickbooks-import.md)
 - [REST API](docs/api-v1.md#api-keys-on-pocketbase) and [MCP setup](docs/pocketbase-mcp.md)
-- [Migration plan](docs/pocketbase-migration-plan.md) and [release checklist](docs/pocketbase-parity-checklist.md)
+- [Release checklist](docs/release-checklist.md)
 - [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), and [Security policy](SECURITY.md)
 
-## License and attribution
+## Forking and attribution
 
-Juniper Tally is a personal fork of LineLedger. See the
-[project notice](NOTICE.md) for attribution and corresponding source, and the
-[GNU Affero General Public License v3](LICENSE) for license and warranty terms.
+You are free to fork and modify Juniper Tally under the
+[GNU Affero General Public License v3](LICENSE). Maintainer time is limited to
+issues that affect the maintainer's business operations, and pull requests
+carry no guarantee of review or merge. [Contribution policy](CONTRIBUTING.md)
+
+Juniper Tally is a personal fork of LineLedger.
+[Attribution and corresponding source](NOTICE.md)

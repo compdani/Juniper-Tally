@@ -107,7 +107,7 @@ func TestQuickBooksReplayAndTrialBalanceRoutes(t *testing.T) {
 
 	fixture := func(parts ...string) []byte {
 		t.Helper()
-		all := append([]string{"..", "..", "..", "migration", "oracles", "fixtures", "quickbooks"}, parts...)
+		all := append([]string{"..", "..", "..", "testdata", "quickbooks"}, parts...)
 		b, err := os.ReadFile(filepath.Join(all...))
 		if err != nil {
 			t.Fatal(err)

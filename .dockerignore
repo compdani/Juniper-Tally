@@ -1,5 +1,4 @@
 # Build context for deploy/pocketbase/Dockerfile (context: repository root).
-# The Laravel image builds from old/ with old/.dockerignore.
 .git
 .github
 .claude
@@ -18,20 +17,11 @@
 node_modules
 web/node_modules
 web/dist
-web/public/docs
 pb_data
 **/pb_data
 /lineledger
 __pycache__
 
-# The Laravel app is not part of the Go image. Only the docs screenshots that
-# web/scripts/copy-docs.mjs copies into the SPA are needed.
-old/*
-!old/public
-old/public/*
-!old/public/docs
-old/public/docs/*
-!old/public/docs/screenshots
-
-# Parity tooling and evidence
-migration
+# Local artifacts and test fixtures
+old
+testdata

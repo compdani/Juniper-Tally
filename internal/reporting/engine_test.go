@@ -1,27 +1,12 @@
 package reporting
 
 import (
-	"bytes"
 	"net/url"
-	"os/exec"
 	"testing"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
-
-func TestCatalogMatchesLaravel(t *testing.T) {
-	if _, err := exec.LookPath("php"); err != nil {
-		t.Skip("PHP is required to execute Laravel's catalog definitions")
-	}
-	got, err := exec.Command("php", "../../migration/oracles/bin/export-report-catalog.php").CombinedOutput()
-	if err != nil {
-		t.Fatalf("Laravel catalog: %v\n%s", err, got)
-	}
-	if !bytes.Equal(got, catalogJSON) {
-		t.Fatal("catalog.json differs from the US subset of Laravel ReportCatalog; run go generate ./internal/reporting")
-	}
-}
 
 func TestReportParameters(t *testing.T) {
 	companies := core.NewBaseCollection("companies")

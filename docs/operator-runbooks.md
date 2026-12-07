@@ -32,7 +32,7 @@ deployment secret manager or protected files. Include the same `--dir` and
    customer and employee portal users from the relevant contact workflows
    when the company is ready for them.
 6. Record the image digest, configuration revision, Dashboard settings summary, and
-   rehearsal results. [Release checklist](pocketbase-parity-checklist.md)
+   rehearsal results. [Release checklist](release-checklist.md)
 
 ### First deployment on Railway
 
@@ -174,7 +174,7 @@ settings, set `LINELEDGER_SMTP_ENABLED=true` and redeploy to apply the values.
 4. Spot-check trial balances, AR/AP aging, bank reconciliation and the
    download of protected files. Record the recovery point and time.
    The first-release recovery targets are one hour and four hours,
-   respectively. [Release thresholds](../migration/release-evidence.md#release-checks)
+   respectively. [Release thresholds](release-checklist.md)
 
 ## 5. Check printing
 
@@ -234,7 +234,7 @@ in Company settings. Confirm the mode before committing steps. Abandoning
 opening-balance mode retains work already committed; abandoning full history
 rolls back its replayed transactions and reconstructed documents. A finalized
 run is a completed cutover record. Keep the source exports and reconcile any
-new import before opening posting. [First-company plan](pocketbase-migration-plan.md#phase-5--import-and-reconcile-quickbooks)
+new import before opening posting. [First-company plan](quickbooks-import.md)
 
 ## 8. PocketBase upgrades
 
@@ -260,9 +260,9 @@ new import before opening posting. [First-company plan](pocketbase-migration-pla
 
 ## 9. Bank statement PDF import (pdftotext)
 
-PDF statements are read with poppler's `pdftotext -layout -nopgbrk`, exactly
-like the Laravel application. The production image installs `poppler-utils`, so
-normally there is nothing to configure. Verify it inside the container:
+PDF statement import uses Poppler's `pdftotext -layout -nopgbrk`. The
+production image includes `poppler-utils`. Check the installed version
+inside the container:
 
 ```sh
 docker exec <container> pdftotext -v
@@ -285,6 +285,5 @@ field (`bank_statement_imports.file`). PocketBase never serves it from
 `/api/files`; staff download it through
 `GET /api/lineledger/companies/{slug}/bank-statement-imports/{id}/original`
 after the normal banking-section authorization check. The bytes are never
-written to logs. Password-protected Excel workbooks are refused, matching the
-Laravel reader (OpenSpout does not decrypt), and a supplied password is never
-stored.
+written to logs. Export an unencrypted copy before importing a
+password-protected Excel workbook.

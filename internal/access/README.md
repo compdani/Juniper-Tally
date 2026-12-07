@@ -112,5 +112,5 @@ attachments and other files use live reauthorization at the Go download
 boundary. v1 key, MCP OAuth, integration webhook and worker principals have
 dedicated adapters and authorization checks.
 
-See the [release checklist](../../docs/pocketbase-parity-checklist.md) for
+See the [release checklist](../../docs/release-checklist.md) for
 remaining deployment and role-matrix evidence.

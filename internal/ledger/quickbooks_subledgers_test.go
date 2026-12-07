@@ -109,7 +109,7 @@ func TestQuickBooksOpeningBalanceFullPipelineMatchesGoldenOracle(t *testing.T) {
 		t.Fatalf("trial balance = %+v, errors=%v, err=%v", tbRes.Summary, tbRes.Errors, err)
 	}
 
-	goldenPath := filepath.Join("..", "..", "migration", "oracles", "golden", "quickbooks-opening-balance.json")
+	goldenPath := filepath.Join("..", "..", "testdata", "golden", "quickbooks-opening-balance.json")
 	goldenBytes, err := os.ReadFile(goldenPath)
 	if err != nil {
 		t.Fatalf("read golden snapshot: %v", err)

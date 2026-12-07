@@ -40,7 +40,7 @@ func parseChartString(t *testing.T, csv string) quickbooks.Chart {
 
 func parseChartFixture(t *testing.T, relative string) quickbooks.Chart {
 	t.Helper()
-	path := filepath.Join("..", "..", "migration", "oracles", "fixtures", "quickbooks", relative)
+	path := filepath.Join("..", "..", "testdata", "quickbooks", relative)
 	f, err := os.Open(path)
 	if err != nil {
 		t.Fatalf("open fixture %s: %v", path, err)

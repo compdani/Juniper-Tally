@@ -58,7 +58,7 @@ func phpPutCSV(buf *bytes.Buffer, fields []string) {
 }
 
 // buildLargeQuickBooksCSV reproduces ScenarioRunner::buildLargeQuickBooksCsv
-// from migration/oracles/src/ScenarioRunner.php byte-for-byte.
+// used to create the expected large-import snapshot.
 func buildLargeQuickBooksCSV() (journalCSV, accountListingCSV []byte) {
 	accounts := []struct {
 		label string
@@ -328,7 +328,7 @@ func stageUploadRecord(t *testing.T, app core.App, companyID, runID, step, filen
 func TestQuickBooksLargeImport2001TransactionsMatchesGoldenOracle(t *testing.T) {
 	journalCSV, chartCSV := buildLargeQuickBooksCSV()
 
-	goldenPath := filepath.Join("..", "..", "migration", "oracles", "golden", "quickbooks-large-import.json")
+	goldenPath := filepath.Join("..", "..", "testdata", "golden", "quickbooks-large-import.json")
 	goldenBytes, err := os.ReadFile(goldenPath)
 	if err != nil {
 		t.Fatalf("read golden snapshot: %v", err)

@@ -12,7 +12,6 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
-//go:generate sh -c "php ../../migration/oracles/bin/export-report-catalog.php > catalog.json"
 //go:embed catalog.json
 var catalogJSON []byte
 

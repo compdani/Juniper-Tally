@@ -14,7 +14,7 @@ import (
 )
 
 func TestRepresentativeLedgerMatchesGoldenOracle(t *testing.T) {
-	goldenPath := filepath.Join("..", "..", "migration", "oracles", "golden", "representative-ledger.json")
+	goldenPath := filepath.Join("..", "..", "testdata", "golden", "representative-ledger.json")
 	raw, err := os.ReadFile(goldenPath)
 	if err != nil {
 		t.Fatalf("read golden snapshot: %v", err)

@@ -118,7 +118,7 @@ func (env reportTest) getCompany(t *testing.T, path string, want int) []byte {
 
 func readReportOracle(t *testing.T, name string, target any) {
 	t.Helper()
-	content, err := os.ReadFile("../../../migration/oracles/golden/" + name + ".json")
+	content, err := os.ReadFile("../../../testdata/golden/" + name + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}

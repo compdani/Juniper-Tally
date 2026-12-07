@@ -116,7 +116,7 @@ func TestQuickBooksSubledgerRoutesOpeningPipelineAuthAndDuplicateRollback(t *tes
 
 	readFixture := func(name string) []byte {
 		t.Helper()
-		b, err := os.ReadFile(filepath.Join("..", "..", "..", "migration", "oracles", "fixtures", "quickbooks", "opening-balance", name))
+		b, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "quickbooks", "opening-balance", name))
 		if err != nil {
 			t.Fatalf("read fixture %s: %v", name, err)
 		}
