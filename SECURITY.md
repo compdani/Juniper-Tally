@@ -1,77 +1,52 @@
-# Security Policy
-
-LineLedger handles financial and accounting data, so we take security reports
-seriously and appreciate responsible disclosure.
+# Juniper Tally Security Policy
 
 ## Reporting a vulnerability
 
-**Please do not report security vulnerabilities through public GitHub issues,
-pull requests, or discussions.** Public disclosure before a fix is available puts
-users at risk.
+Contact the Juniper Tally maintainer by private message. Mention Juniper Tally
+and ask for a private channel for the details. Keep vulnerability details out
+of public issues, pull requests, and comments.
+[Maintainer contact on LinkedIn](https://www.linkedin.com/in/dani-urrutia)
 
-Instead, report privately by either:
+In your private report, include:
 
-- Using GitHub's **[Private vulnerability reporting](../../security/advisories/new)**
-  (the "Report a vulnerability" button under the repository's *Security* tab), or
-- Emailing hello@lineledger.ca.
+- The affected version or commit, component, and deployment method.
+- What happened, who could be affected, and the access needed to trigger it.
+- Reproduction steps from an isolated test instance, using synthetic or
+  redacted data.
+- Any suggested fix or mitigation.
 
-Please include as much as you can:
-
-- A description of the vulnerability and its potential impact.
-- Steps to reproduce, or a proof of concept.
-- Affected version, component, or endpoint.
-- Any suggested remediation, if you have one.
+Remove credentials, personal information, and real financial records from
+logs, screenshots, and other attachments.
 
 ## What to expect
 
-- We will acknowledge your report within **3 business days**.
-- We will investigate, keep you updated on our assessment, and let you know when
-  a fix is released.
-- We aim to triage valid reports promptly and to resolve serious issues as quickly
-  as we reasonably can, coordinating a disclosure timeline with you.
-- We're grateful to security researchers who report responsibly and are happy to
-  credit you in the release notes for the fix, unless you'd prefer to remain
-  anonymous.
+The maintainer aims to acknowledge and triage reports promptly and coordinate
+disclosure with the reporter. Please allow time to investigate and prepare a
+fix. Include your preference for credit or anonymity.
+
+## Scope and supported versions
+
+The policy covers the Juniper Tally Go and Vue source and deployment files
+in this repository. Check the current `main` branch if practical and give
+the exact commit in your report. Security fixes target the current Juniper
+Tally code.
+
+Report upstream LineLedger findings to the upstream project. Report
+vulnerabilities in PocketBase, other dependencies, or third-party services to
+their respective maintainers.
+[Upstream LineLedger security policy](https://github.com/lineledger/lineledger/security/policy)
+
+Run tests on a local or isolated instance you control. Live deployments, other
+users' data, denial-of-service testing, social engineering, and physical attacks
+are outside this policy's scope.
 
 ## Safe harbor
 
-**Local Foundry Inc.**, which maintains LineLedger, considers security
-research and vulnerability disclosure conducted in good faith and in accordance with
-this policy to be authorized. We will not pursue or support legal action against you
-for such research, provided that you:
-
-- Make a good-faith effort to avoid privacy violations, data destruction, and
-  interruption or degradation of the service while testing.
-- Only interact with accounts you own or have explicit permission to access, and
-  do not access, modify, or exfiltrate other users' data.
-- Give us a reasonable opportunity to resolve the issue before any public
-  disclosure.
-- Do not exploit the issue beyond the minimum necessary to demonstrate it.
-
-If you are unsure whether a specific test is acceptable, ask us first at
-hello@lineledger.ca.
-
-## Scope
-
-**In scope:**
-
-- The LineLedger source code in this repository.
-
-LineLedger is self-hosted software; there is no official hosted service.
-
-**Supported versions:** security fixes are issued for the **latest release** only.
-The current upstream Laravel release is listed in [CHANGELOG.md](old/CHANGELOG.md); if you're self-hosting
-an older version, upgrade before reporting a bug that may already be fixed.
-Juniper Tally on PocketBase is a migration candidate. Identify the commit and
-runtime in a private report so the applicable code can be found.
-
-**Out of scope:**
-
-- Third-party dependencies — please report those to their respective maintainers.
-- Third-party services we rely on (for example our payment processor and
-  infrastructure providers) — report those to the relevant vendor.
-- Running LineLedger deployments, including the public demo (`demo.lineledger.com`,
-  `.ca` and `.co.uk`) and self-hosted instances. If you find a flaw while using one,
-  report it as a flaw in the source code; don't test against the deployment.
-- Findings that require physical access, social engineering of our staff, or
-  denial-of-service testing.
+The Juniper Tally maintainer considers good-faith security research that
+follows this policy authorized within the scope above and will not pursue or
+support legal action for that research. Use only accounts and test instances
+you own or have explicit permission to access. Avoid accessing or modifying
+anyone else's data, disrupting service, or going beyond what is needed to
+confirm the issue. Give the maintainer a reasonable opportunity to address
+the issue before public disclosure. If the scope is unclear, ask privately
+before testing.

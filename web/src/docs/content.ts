@@ -8314,8 +8314,8 @@ export const docPages: DocPage[] =
       "Posted Accounts Receivable lines that are not tied to a customer — usually the residue of an import or a manual journal entry. The report lets you select those lines and assign them to a customer in bulk, so receivables that were sitting against the control account without a name get attributed correctly and show up on the right statement.",
       "Per-agency tax collected on your sales versus the input tax credits you claimed on purchases, for a chosen period. Each row shows the agency, its payable account, tax collected on sales, tax paid (ITC), and the net owing — what you remit to the agency. A negative net owing means the agency owes you a refund. Select a Collected on sales or Paid (ITC) figure to open the line-by-line breakdown behind it. This report is the source of truth when filing a sales-tax return.",
       "The Sales Tax report feeds the Tax returns workflow — its collected, paid, and net-owing figures are exactly the numbers you file. When you file a period, a tax return captures it as a permanent record, and the lines and dates of bills and invoices touching that period become read-only to protect the filed numbers. See\n Tax returns for how to file a period, record remittances, and reopen a filing.",
-      "For US organizations, Juniper Tally's 1099 Summary totals posted bill payments, checks and pay-now expenses by vendor and calendar year. On the vendor record, select Track for 1099 and enter the Tax ID. In the Chart of Accounts, set the 1099 box for each applicable account, including inventory and fixed assets. Bank, credit card, accounts receivable, accounts payable, undeposited funds, equity and income accounts cannot carry a 1099 box. The report allocates payments by line account to NEC Box 1 (nonemployee compensation) or MISC Boxes 1 (rents), 2 (royalties), 3 (other income), 6 (medical and health care payments) and 10 (gross proceeds paid to an attorney). Vendors defaults to Only 1099 vendors. Choose All vendors to include active vendors with qualifying payments regardless of their tracking flag. Accounts defaults to All allowed accounts, which excludes payments without a 1099 box. Choose All accounts to show Unassigned in Total Paid and count it toward the NEC filing threshold until you map the accounts. Thresholds defaults to Use thresholds, which shows vendors who meet a filing threshold for the selected form. Choose Ignore thresholds to review amounts below those thresholds. Form defaults to NEC and MISC. Choose NEC or MISC to limit the boxes, filing status, and totals to that form. MISC filing status uses the amounts assigned to MISC boxes. Export to CSV, Excel or PDF.",
-      "The 2026 thresholds are $2,000 for NEC Box 1 and MISC Boxes 1, 3 and 6 (previously $600), $10 for royalties and $600 for attorney gross proceeds. Juniper Tally marks thresholds as provisional for years beyond those published by the IRS. Refund checks and payments from credit card accounts or payment methods marked Card or payment app are excluded. Mark applicable payment methods under Settings → Lists → Payment methods.",
+      "For US organizations, the 1099 Summary totals what you paid each vendor you flagged for 1099 tracking over a calendar year — counting posted bill payments, checks, and pay-now expenses, but not refunds or card payments. Vendors under the year’s IRS reporting threshold are hidden by default, with a toggle to show everyone. The threshold follows the year the payments were made in: $600 for payments made before 2026, $2,000 for payments made in 2026, and from 2027 an amount the IRS adjusts for inflation. Amounts report as nonemployee compensation (1099-NEC Box 1). Export to CSV, Excel, or PDF. To use it, flag the vendor and record their Tax ID on the vendor record.",
+      "Card and payment-app payments are left out because the card company or app reports them to the IRS on Form 1099-K, so they don’t belong on a 1099-NEC. That covers a bill payment or expense paid from a credit card account, and one made with a payment method marked Card or payment app, such as a debit card or PayPal paid from your bank account. Credit card is marked for you; mark any other card or app method under Settings → Lists → Payment methods. Checks, ACH and wire payments always count.",
       "These reports slice your activity by who, what, and which seller, so you can spot your best customers, your top-selling items, and where the money goes. They live in the Sales, Purchases, and Inventory groups.",
       "On Sales by Rep, each rep’s name is a link. Select it to open that rep’s own report for the same period. The View control offers two layouts: Accounts & documents (the default) groups the rep’s invoices and credit memos under each revenue account with a subtotal per account and a link on every Doc #; Accounts only collapses that to one row per revenue account, ordered by account code so it reads like a mini Income Statement. The Accounts only view also accepts the Compare control, adding Prior, Change, and % Change columns you can show or hide with Columns. Only invoices and credit memos carry a rep, so sales receipts are not included, and the drill-down’s total always ties back to the rep’s row on the summary. Select All reps to return.",
       "When your organization is set up as a non-profit, a Non-profit group appears with statements that follow the accounting standards for not-for-profit organizations (ASNPO) — presenting net assets by class rather than owner’s equity:",
@@ -8829,11 +8829,11 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "For US organizations, Juniper Tally's 1099 Summary totals posted bill payments, checks and pay-now expenses by vendor and calendar year. On the vendor record, select Track for 1099 and enter the Tax ID. In the Chart of Accounts, set the 1099 box for each applicable account, including inventory and fixed assets. Bank, credit card, accounts receivable, accounts payable, undeposited funds, equity and income accounts cannot carry a 1099 box. The report allocates payments by line account to NEC Box 1 (nonemployee compensation) or MISC Boxes 1 (rents), 2 (royalties), 3 (other income), 6 (medical and health care payments) and 10 (gross proceeds paid to an attorney). Vendors defaults to Only 1099 vendors. Choose All vendors to include active vendors with qualifying payments regardless of their tracking flag. Accounts defaults to All allowed accounts, which excludes payments without a 1099 box. Choose All accounts to show Unassigned in Total Paid and count it toward the NEC filing threshold until you map the accounts. Thresholds defaults to Use thresholds, which shows vendors who meet a filing threshold for the selected form. Choose Ignore thresholds to review amounts below those thresholds. Form defaults to NEC and MISC. Choose NEC or MISC to limit the boxes, filing status, and totals to that form. MISC filing status uses the amounts assigned to MISC boxes. Export to CSV, Excel or PDF."
+        "text": "For US organizations, the 1099 Summary totals what you paid each vendor you flagged for 1099 tracking over a calendar year — counting posted bill payments, checks, and pay-now expenses, but not refunds or card payments. Vendors under the year’s IRS reporting threshold are hidden by default, with a toggle to show everyone. The threshold follows the year the payments were made in: $600 for payments made before 2026, $2,000 for payments made in 2026, and from 2027 an amount the IRS adjusts for inflation. Amounts report as nonemployee compensation (1099-NEC Box 1). Export to CSV, Excel, or PDF. To use it, flag the vendor and record their Tax ID on the vendor record."
       },
       {
         "type": "paragraph",
-        "text": "The 2026 thresholds are $2,000 for NEC Box 1 and MISC Boxes 1, 3 and 6 (previously $600), $10 for royalties and $600 for attorney gross proceeds. Juniper Tally marks thresholds as provisional for years beyond those published by the IRS. Refund checks and payments from credit card accounts or payment methods marked Card or payment app are excluded. Mark applicable payment methods under Settings → Lists → Payment methods."
+        "text": "Card and payment-app payments are left out because the card company or app reports them to the IRS on Form 1099-K, so they don’t belong on a 1099-NEC. That covers a bill payment or expense paid from a credit card account, and one made with a payment method marked Card or payment app, such as a debit card or PayPal paid from your bank account. Credit card is marked for you; mark any other card or app method under Settings → Lists → Payment methods. Checks, ACH and wire payments always count."
       },
       {
         "type": "heading",
@@ -9543,10 +9543,12 @@ export const docPages: DocPage[] =
     "slug": "self-hosting",
     "title": "Self-hosting & upgrades",
     "heading": "Self-hosting & upgrades",
-    "subheading": "The candidate uses one Go service for the Vue workspace, native APIs, scheduler and durable workers. The production image embeds the Vue build. Run one writable instance on one persistent PocketBase volume.",
+    "subheading": "Juniper Tally uses one Go service for the Vue workspace, native APIs, scheduler and durable workers. The production image embeds the Vue build. Run one writable instance on one persistent PocketBase volume.",
     "paragraphs": [
-      "The candidate uses one Go service for the Vue workspace, native APIs, scheduler and durable workers. The production image embeds the Vue build. Run one writable instance on one persistent PocketBase volume.",
-      "Apply migrate up and ops bootstrap, then configure SMTP and provision the first staff site administrator with admin:provision. Keep the native operator Dashboard behind the operator network. Staff sign in with a password and an emailed code.",
+      "Juniper Tally uses one Go service for the Vue workspace, native APIs, scheduler and durable workers. The production image embeds the Vue build. Run one writable instance on one persistent PocketBase volume.",
+      "Start the Juniper Tally build with one persistent PocketBase data directory. It applies migrations on startup. Use the installer link from the service logs to create the first PocketBase superuser privately.",
+      "In the PocketBase Dashboard at /_/, open Settings → Extensions → Juniper Tally. Save the public URL and SMTP settings, then send a test sign-in code email. For a fresh Dashboard-managed production install, set the encryption key before starting and set LINELEDGER_ENV=production after saving and testing mail. Restart against the same volume and key.",
+      "Use Create the first site admin on the Juniper Tally setup page. Sign in to the app with that separate staff account and its emailed code.",
       "Keep native PocketBase backups off-host together with the matching image and secret references. Company owners can create a signed ZIP in Settings → Backup & Export and download it within seven days. Restoring a tenant bundle creates a separate company. It is distinct from restoring a whole instance.",
       "Restore the backup to an isolated copy with the original encryption keys. Run lineledger app:upgrade --dry-run and then lineledger app:upgrade --verify against the restored data. Confirm readiness, sign-in, protected downloads and ledger integrity before promoting the image.",
       "Stop writes and restore the matching pre-upgrade backup, files, keys and image when a release must be rolled back. The initial schema baseline refuses migrate down.",
@@ -9559,7 +9561,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The candidate uses one Go service for the Vue workspace, native APIs, scheduler and durable workers. The production image embeds the Vue build. Run one writable instance on one persistent PocketBase volume."
+        "text": "Juniper Tally uses one Go service for the Vue workspace, native APIs, scheduler and durable workers. The production image embeds the Vue build. Run one writable instance on one persistent PocketBase volume."
       },
       {
         "type": "heading",
@@ -9567,7 +9569,23 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Apply migrate up and ops bootstrap, then configure SMTP and provision the first staff site administrator with admin:provision. Keep the native operator Dashboard behind the operator network. Staff sign in with a password and an emailed code."
+        "text": "Start the Juniper Tally build with one persistent PocketBase data directory. It applies migrations on startup. Use the installer link from the service logs to create the first PocketBase superuser privately."
+      },
+      {
+        "type": "heading",
+        "text": "Configure Juniper Tally"
+      },
+      {
+        "type": "paragraph",
+        "text": "In the PocketBase Dashboard at /_/, open Settings → Extensions → Juniper Tally. Save the public URL and SMTP settings, then send a test sign-in code email. For a fresh Dashboard-managed production install, set the encryption key before starting and set LINELEDGER_ENV=production after saving and testing mail. Restart against the same volume and key."
+      },
+      {
+        "type": "heading",
+        "text": "Create the first site admin"
+      },
+      {
+        "type": "paragraph",
+        "text": "Use Create the first site admin on the Juniper Tally setup page. Sign in to the app with that separate staff account and its emailed code."
       },
       {
         "type": "heading",
@@ -9616,7 +9634,7 @@ export const docPages: DocPage[] =
       "Use Settings → Security to change your password, review devices and revoke sessions. Opening it can require a fresh emailed code.",
       "Sensitive company and security screens can ask for an emailed code. Actions such as key issuance and OAuth consent can instead require recent password confirmation; the emailed code does not replace that password check.",
       "Staff sign in with a password followed by an emailed code. Keep the mailbox available for both sign-in and account recovery.",
-      "Update your password or revoke signed-in devices from Security. Passkeys are planned for after the PocketBase migration.",
+      "Update your password or revoke other sessions from Security. If the operator enables staff passkeys, add or remove them here. Sign in with a passkey on a supported device or use your password and emailed code.",
       "Owners and Admins can make two-factor authentication mandatory for an organization. On its edit page, turn on “Require two-factor authentication for owners & admins” and save. Every Owner and Admin is then prompted to set up 2FA before they can use that organization; lower-privilege roles such as Accountant and Custom members are unaffected.",
       "Open Organizations to view your active memberships. New company opens the US setup wizard. The person creating a company becomes its owner.",
       "The organization switcher at the top of the sidebar lists your organizations under an Organizations heading, with a check mark on the current one. Choosing another opens it in a new browser tab — the tab you were in stays on the organization you were in — so you can keep two sets of books open side by side. The same menu ends with New organization.",
@@ -9779,7 +9797,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Update your password or revoke signed-in devices from Security. Passkeys are planned for after the PocketBase migration."
+        "text": "Update your password or revoke other sessions from Security. If the operator enables staff passkeys, add or remove them here. Sign in with a passkey on a supported device or use your password and emailed code."
       },
       {
         "type": "heading",
@@ -10284,7 +10302,7 @@ export const docPages: DocPage[] =
     "paragraphs": [
       "The Site Admin portal is the operator’s side of Juniper Tally. Where everything else in the app is scoped to one organization, the pages under /admin see the whole platform at once — every user, every organization (including deleted ones), every support ticket, and every security event. If you host Juniper Tally for other people, or you are the person who installed it for your own team, this page is for you. Everyone else can skip it: the portal is invisible unless you are a site admin.",
       "One naming note before you start. The portal labels organizations as Companies — the Companies page, the Companies tile, the Company filter — because that is what the underlying records are called. They are the same thing the rest of the app calls an organization, and the buttons on the detail page (Restore organization, Permanently delete this organization?) say so.",
-      "The Go operator command admin:provision creates the first staff site administrator. Later grants are made in Users by a site administrator. Staff use a password and emailed code. Site Admin can ask for a fresh confirmation. The native PocketBase superuser is a separate operator identity.",
+      "A PocketBase superuser creates the first staff site administrator under Settings → Extensions → Juniper Tally in the PocketBase Dashboard. Later grants are made in Users by a site administrator. Site Admin can ask for a fresh security confirmation.",
       "Overview is the landing page. Four tiles count Users, Site admins, Companies, and Deleted companies across the platform. Below them, Site status shows the state of the switches from Feature toggles as badges: Live or Maintenance mode ON, Registrations open or Registrations closed, and either All sections enabled or one amber badge per section you have switched off (Payroll disabled, for example). Manage feature toggles jumps to the page where you change them.",
       "Feature toggles holds the site-wide kill switches. Every switch saves the moment you flip it (a Saved toast confirms) and takes effect immediately for everyone — there is no publish step. The page has two groups, Access and Main sections.",
       "Public registration starts closed. A site administrator can open or close it in Site Admin settings. Company invitations remain tied to their invited email address.",
@@ -10349,7 +10367,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The Go operator command admin:provision creates the first staff site administrator. Later grants are made in Users by a site administrator. Staff use a password and emailed code. Site Admin can ask for a fresh confirmation. The native PocketBase superuser is a separate operator identity."
+        "text": "A PocketBase superuser creates the first staff site administrator under Settings → Extensions → Juniper Tally in the PocketBase Dashboard. Later grants are made in Users by a site administrator. Site Admin can ask for a fresh security confirmation."
       },
       {
         "type": "heading",

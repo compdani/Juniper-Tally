@@ -1,245 +1,135 @@
-# Juniper Tally on PocketBase
+# Deploy Juniper Tally on PocketBase
 
-Juniper Tally is a personal, independently maintained fork of LineLedger. See
-the [project notice](../../NOTICE.md) for attribution and licensing.
-The container is a migration candidate. Use a fresh PocketBase volume and
-keep it on loopback for the initial operator setup.
+Follow the standard PocketBase installation process with the Juniper Tally
+build. It includes the app migrations, the accounting API and workers, and the
+Juniper Tally extension for the native PocketBase Dashboard.
+[PocketBase production guide](https://pocketbase.io/docs/going-to-production/)
 
-## Contents
+## 1. Install and start PocketBase
 
-| File | Purpose |
-|---|---|
-| `Dockerfile` | Builds the PocketBase binary and Vue assets into a non-root runtime. |
-| `compose.yaml` | Runs one instance with a named data volume and loopback publication. |
-| `container-smoke.sh` | Verifies first boot, readiness, SPA deep links, staff API authentication, the embedded OpenAPI endpoint, fork branding and notices, and persistence on a disposable volume. |
-| `Caddyfile` | Optional reverse proxy with a canonical HTTPS origin, strict SNI/host handling, operator-only paths, security headers, trusted client-IP forwarding, and credential-redacted access logs. |
-| [Operator bootstrap](../../internal/ops/README.md) | API, CLI, environment variables, and tests. |
+Run one writable instance with a persistent data directory for the database,
+uploads, logs, and local backups. Start a new installation with an empty
+directory. Use the same directory on restarts and upgrades. Keep the service
+restricted to operators during first setup.
 
-## 1. Build and local no-mail bootstrap
+Before starting a production installation, generate a 32-character
+settings encryption key with `openssl rand -base64 24`. Store it as
+`LINELEDGER_PB_SETTINGS_KEY` in your deployment secret manager and retain it
+with your restore credentials. Use the same key and `--encryptionEnv` for
+every command that opens the encrypted data directory. The container entry
+point supplies `--encryptionEnv=LINELEDGER_PB_SETTINGS_KEY` automatically.
+Payroll uses the settings key for employee tax IDs unless
+`LINELEDGER_PAYROLL_TAX_ID_KEY` supplies a separate 32-byte key.
+
+For a fresh, Dashboard-managed install, leave `LINELEDGER_ENV` and the
+`LINELEDGER_*` Dashboard settings overrides unset for the initial start.
+Setting `LINELEDGER_ENV=production` triggers full validation at startup,
+which requires a saved or environment-provided HTTPS public URL and valid
+SMTP settings. The settings encryption key should be present from the first
+start, so the mail credential is encrypted when saved.
+
+Use the startup instructions for your host below. `serve` applies the
+compiled migrations on startup. On first boot, privately open the
+short-lived installer link from the service logs to create the first
+PocketBase superuser, then sign in to the Dashboard at `/_/`.
+
+## 2. Configure Juniper Tally in the Dashboard
+
+1. Open **Settings → Extensions → Juniper Tally**. In **Site**, set
+   **Public URL** to the canonical origin, such as `https://ledger.example.com`,
+   with no path. Staff sign-in links and passkeys use this origin. The local
+   Compose example can use `http://127.0.0.1:8090`.
+2. In **Mail**, set your verified sender address, enable SMTP, and enter the
+   relay settings. Use the provider's port and encryption mode, commonly
+   STARTTLS on 587 or implicit TLS on 465. Select **Save settings**, then
+   **Send a test sign-in code email** and confirm receipt. Staff password
+   sign-in, password recovery, and superuser MFA depend on email delivery.
+3. In **Dashboard and proxy**, retain at least one day of request logs.
+   If you use a **Superuser IP allowlist**, include the operator address
+   PocketBase sees. Verify the address through your proxy before relying on
+   the allowlist. Leave **Superuser two-factor (emailed code)** set to
+   **Automatic (on in production)** or enable it explicitly after testing mail.
+4. For production, set `LINELEDGER_ENV=production` and restart or redeploy
+   against the same volume and key. Startup validates the saved settings and
+   enables superuser MFA when the policy is automatic. Sign back into the
+   PocketBase Dashboard with the superuser password and emailed code.
+5. Under **Create the first site admin**, enter the name, email and password
+   for the separate Juniper Tally staff account. Sign in at the app root with
+   that account and its emailed code. Add subsequent site admins from the
+   Juniper Tally site admin console. For company onboarding, see the
+   [operator runbooks](../../docs/operator-runbooks.md#1-new-installation-onboarding).
+
+The page also has a **Staff sign-in** section for passkeys and the optional
+OAuth2 / OpenID Connect server. Register trusted clients under **Collections →
+users → Options → OAuth2 server** before enabling that server.
+
+### Environment-managed setup and CLI
+
+Settings supplied through `LINELEDGER_*` variables are applied on every
+start and appear read-only on the Dashboard. With a fresh volume and
+`LINELEDGER_ENV=production` set from the first boot, supply the complete
+production URL, sender, and SMTP settings along with the encryption key.
+See the [environment variable reference](../../internal/ops/README.md#environment-variables).
+
+For unattended or recovery work, the CLI provides `ops bootstrap`,
+`ops bootstrap --dry-run`, and `admin:provision`. Run commands that write to
+the data directory with the service stopped and use its `--dir` and
+`--encryptionEnv`. See the [bootstrap CLI](../../internal/ops/README.md#cli)
+and [staff admin CLI](../../cmd/lineledger/README.md#local-setup).
+
+## Host and container options
+
+### Serve directly with PocketBase
+
+Build the binary and Vue assets using the [source build
+instructions](../../README.md#run-from-source). Put the binary and assets on
+the server, install Poppler if you use bank statement PDF import, and run the
+service under a dedicated account with access to its data directory. For
+direct HTTPS, point DNS at the host, open TCP 80 and 443 for certificate
+validation and HTTPS, and give that account permission to bind the ports.
+PocketBase obtains and renews certificates for the hostname. Use a service
+manager such as systemd to keep it running.
+[PocketBase host deployment](https://pocketbase.io/docs/going-to-production/#minimal-setup)
+
+```sh
+/opt/juniper-tally/lineledger serve ledger.example.com \
+  --origins=https://ledger.example.com --dev=false \
+  --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
+  --dir=/var/lib/lineledger/pb_data --webDir=/opt/juniper-tally/web/dist
+```
+
+Keep forwarded-header trust off for direct HTTPS. When moving an existing
+instance off a proxy, clear **Trust X-Forwarded-For** before switching. To
+restrict access to the Dashboard page itself, enforce that restriction at
+your network edge.
+
+### Local Docker Compose
 
 From the repository root:
 
 ```sh
 docker compose -f deploy/pocketbase/compose.yaml up -d --build
-./deploy/pocketbase/container-smoke.sh
+docker compose -f deploy/pocketbase/compose.yaml logs app
 ```
 
-The image and frontend source link use `JUNIPER_TALLY_SOURCE_URL` at build time.
-For a release, set it to the corresponding source of the exact version being
-distributed, including local changes. The default points to the development
-repository. The [original source](https://github.com/lineledger/lineledger) is
-listed separately for attribution.
+The reference Compose service binds to loopback on port 8090, mounts a named
+volume at `/pb/pb_data`, and serves the embedded Vue build. For staff sign-in,
+use a local SMTP capture server reachable from the container. Complete the
+[Dashboard setup](#2-configure-juniper-tally-in-the-dashboard).
 
-The reference Compose file is a loopback development sample. It publishes
-port 8090, keeps one persistent volume, and uses the embedded SPA. Keep the
-vendor's first-superuser installer on the private operator network. Complete
-native operator setup and app bootstrap explicitly before exposing an
-instance. Staff login needs SMTP for its emailed code.
+For a release image, set the build argument `SOURCE_URL` (or
+`JUNIPER_TALLY_SOURCE_URL` with Compose) to the corresponding source for the
+exact build. See the [project notice](../../NOTICE.md).
 
-For a checkout build with and without local SMTP, follow the
-[local setup](../../cmd/lineledger/README.md#local-setup). A source build
-uses `--webDir=web/dist`; the production image embeds the actual build.
-
-The `ops` command runs locally on the host through the CLI.
-
-The public `/api/v1/openapi.json` endpoint serves the contract embedded at
-build time and documents the v1 operations mounted in the current release.
-
-The service prunes expired edit-lease rows on startup and daily at midnight
-UTC. `EDIT_LOCKS_PRUNE_AFTER_DAYS` defaults to seven. To run the same sweep
-manually, use `ops edit-locks-prune` with the installation's `--dir` and
-`--encryptionEnv` arguments. The command prints the count removed.
-
-## 2. Provision production secrets
-
-The production bootstrap requires:
-
-1. A canonical HTTPS origin.
-2. An explicit sender address and SMTP relay.
-3. Native superuser MFA, which needs SMTP for the OTP factor.
-4. PocketBase settings encryption via `--encryptionEnv`. Payroll uses that key for employee tax IDs unless `LINELEDGER_PAYROLL_TAX_ID_KEY` supplies a separate 32-byte key.
-
-The native superuser IP allowlist is optional. Set `LINELEDGER_SUPERUSER_IPS`
-to operator source IPs or VPN CIDRs to configure it. Omitting it preserves any
-saved list. Set it to an empty value or pass `ops bootstrap --superuser-ips=` to
-clear a saved list.
-
-Create the SMTP credential as a protected file. Do not put it in a command
-argument, unit file, or shell history:
-
-```sh
-sudo install -d -m 0700 /run/secrets
-sudo install -m 0400 /dev/stdin /run/secrets/lineledger-smtp-password <<'SMTP_SECRET'
-replace-with-the-smtp-password
-SMTP_SECRET
-```
-
-Create the 32-character PocketBase settings key with your secret manager. The
-bootstrap rejects a missing key in production:
-
-```sh
-# Example only: generate once and store the result in the deployment secret
-# manager. Never commit or log the value.
-export LINELEDGER_PB_SETTINGS_KEY="$(openssl rand -base64 32 | cut -c1-32)"
-```
-
-`--encryptionEnv` names the variable; PocketBase reads the value itself. If the
-key is lost, PocketBase cannot decrypt the stored settings. Use the same
-`--encryptionEnv` and `--dir` values for the bootstrap command and the
-subsequent `serve` process.
-
-## 3. Production bootstrap
-
-Use a fresh data volume for the first release. The host examples below use
-`/var/lib/lineledger/pb_data`. The reference container uses
-`/pb/pb_data` inside the image. On a container deployment
-run the same commands with the image's binary, user and mounted volume, one
-instance at a time. Supply the production environment privately to both
-bootstrap and serve. The sample Compose file omits production secrets.
-
-```sh
-export LINELEDGER_ENV=production
-export LINELEDGER_PUBLIC_URL=https://ledger.example.com
-export LINELEDGER_MAIL_FROM_ADDRESS=no-reply@example.com
-export LINELEDGER_SMTP_HOST=smtp.example.com
-export LINELEDGER_SMTP_PORT=587
-export LINELEDGER_SMTP_USERNAME=mailer
-export LINELEDGER_SMTP_PASSWORD_FILE=/run/secrets/lineledger-smtp-password
-
-/tmp/lineledger migrate up \
-  --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
-  --dir=/var/lib/lineledger/pb_data
-
-/tmp/lineledger ops bootstrap --dev=false \
-  --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
-  --dir=/var/lib/lineledger/pb_data
-```
-
-After staging SMTP works, provision the first staff site admin once. This is
-the app account used to sign in and accept terms, separate from the native
-operator superuser at `/_/`.
-
-```sh
-/tmp/lineledger admin:provision --name="Site administrator" --email=admin@example.com \
-  --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
-  --dir=/var/lib/lineledger/pb_data < /run/secrets/lineledger-first-admin-password
-```
-
-Provide the initial password through a protected file or
-`LINELEDGER_ADMIN_PASSWORD` from the secret manager. Keep the native
-PocketBase superuser installer on the operator network and complete the
-superuser account there.
-
-Add non-secret overrides as flags when preferred. The command prints a
-credential-free summary. Run the bootstrap while the PocketBase service is
-stopped (one writable instance per installation), then start `serve` with the
-same `--dir` and `--encryptionEnv`. `--dry-run` validates the real native
-settings and `_superusers` models without writing:
-
-```sh
-/tmp/lineledger ops bootstrap --dev=false --dry-run \
-  --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
-  --dir=/var/lib/lineledger/pb_data
-```
-
-### Production guard rails
-
-The bootstrap refuses to run in production when:
-
-- the public URL is not HTTPS, has a path/query/credential, or is loopback;
-- the sender address is missing, contains a display name, or has control
-  characters;
-- SMTP is not enabled or the relay host/port is invalid;
-- an SMTP username has no credential, or a credential has no username;
-- a supplied superuser allowlist is malformed or includes `0.0.0.0/0` or
-  `::/0`;
-- superuser MFA is disabled;
-- request log retention is below one day;
-- `--encryptionEnv` is unset, the named variable is missing, or the key is not
-  exactly 32 characters.
-
-Supplying both `LINELEDGER_SMTP_PASSWORD_FILE` and
-`LINELEDGER_SMTP_PASSWORD` is rejected. A secret file must be regular and must
-not be group- or world-writable (Docker/Kubernetes `0444` mounts are accepted).
-
-### Staff password screening
-
-Set `LINELEDGER_ENV=production` in the PocketBase process environment to enable
-the default Have I Been Pwned range check for new staff passwords. The request
-sends a five-character SHA-1 prefix and asks for padding. A provider error or a
-three-second timeout allows the password to proceed through the rest of validation.
-Set `PWNED_PASSWORDS_URL` to use a compatible provider, or set
-`PWNED_PASSWORDS_ENABLED=false` to turn screening off. Local development and tests
-default to screening off.
-
-### Stripe Connect
-
-Set `STRIPE_CLIENT_ID`, `STRIPE_SECRET` and `STRIPE_WEBHOOK_SECRET` in the
-PocketBase `serve` process environment. For Compose, inject them through a
-private deployment override or the deployment secret manager. All three are
-required to offer portal payments. Hosted Checkout uses the platform's secret
-key server-side and uses the company's connected account for the charge.
-`STRIPE_KEY` is for the Laravel Payment Element.
-
-Register `https://<canonical-origin>/stripe/connect/callback` as the OAuth
-redirect URI and `https://<canonical-origin>/stripe/webhook` as a **connected
-accounts** webhook. Subscribe to `payment_intent.succeeded`,
-`checkout.session.completed`, `checkout.session.async_payment_succeeded` and
-`account.application.deauthorized`. Use the signing secret for that endpoint.
-The platform key and Connect client ID must be in the same Stripe mode. The
-PocketBase App URL set during operator bootstrap supplies the origin for OAuth
-and customer return links.
-
-Use the owner-only Online payments panel in company settings to connect or
-reconnect. A USD customer with open USD invoices can then pay in the portal.
-In test mode, compare the connected account's paid Checkout Session, succeeded
-PaymentIntent, settlement fee, posted customer receipt and two ledger entries.
-Use the existing maintenance worker and SMTP transport for receipts and owner
-notices. Refunds recorded in the ledger also require issuing the refund from
-the connected account's Stripe Dashboard.
-
-## 4. Serve directly with PocketBase
-
-Juniper Tally serves Vue, public assets, and protected application downloads
-through the PocketBase process. PocketBase can also terminate HTTPS directly
-and manage certificates for a public DNS name. The reference Compose file is
-a loopback HTTP example. The commands below use the direct host deployment.
-
-1. Point the canonical hostname at the server and allow inbound TCP 80 and
-   443 for certificate validation and web traffic. Run the binary as a
-   dedicated non-root user with permission to bind those ports and write to
-   its data directory.
-2. Run production bootstrap with
-   `LINELEDGER_TRUST_FORWARDED_FOR=false` (the default). Re-run bootstrap if
-   switching an existing data directory from a reverse proxy, so the old
-   forwarded-header setting is cleared. If using an allowlist, set it to the
-   real operator source IPs or VPN ranges.
-3. Start the service using the same data directory and encryption setting
-   used during bootstrap:
-
-   ```sh
-   /tmp/lineledger serve ledger.example.com \
-     --origins=https://ledger.example.com --dev=false \
-     --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY \
-     --dir=/var/lib/lineledger/pb_data --webDir=/opt/juniper-tally/web/dist
-   ```
-
-   Place the built SPA at the path supplied to `--webDir`. A build that
-   embeds the real SPA can omit that flag. Keep the data directory persistent
-   for TLS renewal. Verify HTTPS from outside the host and run the health and
-   access checks below. [PocketBase production deployment](https://pocketbase.io/docs/going-to-production/)
-
-Native superuser MFA protects operator sign-in. A configured allowlist also
-restricts superuser API use. When serving directly, the Dashboard page at `/_/` can
-still load publicly. If you require the path itself to be private, enforce
-that restriction at your network edge.
+Run [container-smoke.sh](container-smoke.sh) to check first boot, readiness,
+SPA routes, staff API authentication, and persistence on a disposable volume.
 
 ### Railway single-container deployment
 
-Deploy one service from the [PocketBase Dockerfile](Dockerfile). It packages
-the Go server, embedded Vue app, scheduler, and background workers together.
-Railway terminates HTTPS for the public domain and forwards to PocketBase over
-HTTP. [Railway Dockerfile builds](https://docs.railway.com/builds/dockerfiles) ·
+Deploy one service from the repository root using the [PocketBase
+Dockerfile](Dockerfile). Railway terminates HTTPS and forwards traffic to the
+container on port 8090.
+[Railway Dockerfile builds](https://docs.railway.com/builds/dockerfiles) ·
 [Railway public networking](https://docs.railway.com/networking/public-networking)
 
 | Railway setting | Value |
@@ -251,42 +141,30 @@ HTTP. [Railway Dockerfile builds](https://docs.railway.com/builds/dockerfiles) �
 | Healthcheck path | `/api/lineledger/health/ready` |
 | Persistent volume mount path | `/pb/pb_data` for a new Railway service |
 | `RAILWAY_RUN_UID` | `0` for Railway's root-owned volume |
+| `LINELEDGER_PB_SETTINGS_KEY` | The 32-character secret generated before first boot |
 | Custom Start Command | Leave blank to use the image's entry point |
 
-Create and attach the volume in Railway's dashboard before the first
-deployment. Mount `/pb/pb_data` directly so `/pb/pocketbase` stays visible
-from the image. The image uses Railway's `RAILWAY_VOLUME_MOUNT_PATH` at startup,
-so an existing volume can stay at its current mount path. Pass the mounted path
-as `--dir` when running operator commands. [Railway volumes](https://docs.railway.com/volumes) ·
-[Railway healthchecks](https://docs.railway.com/deployments/healthchecks)
+Attach the volume before the first deployment. Keep an existing volume
+attached at its current mount path. The image starts `/pb/pocketbase` and uses
+`RAILWAY_VOLUME_MOUNT_PATH` when present. Use the same mount path as `--dir`
+for operator commands. If startup reports `unable to open database file (14)`,
+check the mount path and whether `RAILWAY_RUN_UID=0` is applied.
+[Railway volumes](https://docs.railway.com/volumes)
 
-If the deployment repeatedly exits with `unable to open database file (14)`,
-check the mount path and `--dir` first. The image runs as UID `10001` by default.
-Railway mounts volumes as root, so set `RAILWAY_RUN_UID=0` in the app service's
-Variables and redeploy with the same volume attached. [Railway volume permissions](https://docs.railway.com/volumes#permissions)
+Keep access operator-only during setup. In the first-boot logs, find the
+private installer link. If it shows a container address, replace only the
+origin with the service's HTTPS origin and keep the entire installer path and
+fragment. Complete the
+[Dashboard setup](#2-configure-juniper-tally-in-the-dashboard), including the
+production redeploy after saving and testing mail. Railway supports outbound
+SMTP on Pro and above.
+[Railway SMTP](https://docs.railway.com/networking/outbound-networking#email-delivery)
 
-Use the [Railway Variables block](../../README.md#deploy-on-railway) for the
-service's runtime and production bootstrap settings. Staff and operator email
-codes require working SMTP. Railway currently allows outbound SMTP on Pro and
-above.
-[Railway outbound networking](https://docs.railway.com/networking/outbound-networking)
-
-Run migration, bootstrap, and first-admin provisioning as runtime setup against
-the mounted volume before starting `serve`. Railway attaches volumes at startup,
-after its pre-deploy command has run. Use the same data directory and encryption
-flag for each command. Clear any existing Railway Start Command override. The
-image starts `/pb/pocketbase` on port `8090` and passes
-`--encryptionEnv=LINELEDGER_PB_SETTINGS_KEY` itself. The
-[first-deployment runbook](../../docs/operator-runbooks.md#first-deployment-on-railway)
-includes the temporary Start Command for setup.
-[Railway start commands](https://docs.railway.com/deployments/start-command)
-
-Railway staging verification remains open. Rehearse setup on a fresh volume,
-confirm data survives redeployment, and verify email and the operator IP
-restriction through the Railway edge before opening access. Railway documents
-`X-Real-IP` for the client address. The app's optional proxy setting currently
-trusts `X-Forwarded-For`. Keep that setting off until the edge behavior and
-operator access path have been verified. [Railway request headers](https://docs.railway.com/networking/public-networking/specs-and-limits)
+Railway documents `X-Real-IP` for the client address. Juniper Tally's
+optional proxy setting trusts `X-Forwarded-For`. Keep that setting off until
+you have verified the edge behavior and the operator access path. Rehearse
+setup on a fresh volume and check persistence after redeploy before launch.
+[Railway request headers](https://docs.railway.com/networking/public-networking/specs-and-limits)
 
 ### Optional Caddy reverse proxy
 
@@ -296,11 +174,11 @@ Copy `Caddyfile`, then replace:
 - `203.0.113.0/24` and `2001:db8:ffff::/48` with the operator VPN egress ranges;
 - `{$LINELEDGER_UPSTREAM:127.0.0.1:8090}` if PocketBase is not on loopback.
 
-Set `LINELEDGER_TRUST_FORWARDED_FOR=true` during bootstrap only when all
-requests reach PocketBase through an edge that replaces the forwarded client
-address. Set `LINELEDGER_CADDY_LOG` to the approved log path. Keep the PocketBase serve
-address on loopback (for example `--http=127.0.0.1:8090`) so the Caddy boundary
-cannot be bypassed. The example:
+Enable **Trust X-Forwarded-For** on the Juniper Tally Dashboard only
+when all requests reach PocketBase through an edge that replaces the forwarded
+client address. Set `LINELEDGER_CADDY_LOG` to the approved log path and bind
+PocketBase to loopback with `--http=127.0.0.1:8090` to enforce the Caddy
+boundary. The example configures these controls.
 
 - serves exactly one public host and enables strict SNI/host checking;
 - returns `404` for `/_/*` and the named PocketBase superuser-only API surfaces
@@ -312,7 +190,7 @@ cannot be bypassed. The example:
   SPA path only;
 - deletes `Authorization`, `Proxy-Authorization`, `Cookie`, `Referer`, and
   API-key headers, and redacts query credentials/tokens from access logs;
-- caps request bodies at 25 MB.
+- caps request bodies at 25 MB, with a 221 MB limit on QuickBooks import routes.
 
 When configured, the native PocketBase `SuperuserIPs` allowlist applies to
 every superuser-only API route, including collection
@@ -333,23 +211,66 @@ LINELEDGER_CADDY_LOG="$(mktemp "${TMPDIR:-/tmp}/lineledger-caddy.XXXXXX")" \
 The repository test runs the same command when Caddy is installed and always
 checks the required operator-boundary directives.
 
-## 5. Verify before launch
+## Juniper Tally runtime options
 
-```sh
-go test ./internal/ops -count=1
-go vet ./internal/ops
-```
+### Staff password screening
 
-On the deployment host, also verify manually:
+Production mode enables the default Have I Been Pwned range check for new
+staff passwords. The request sends a five-character SHA-1 prefix and asks for
+padding. A provider error or a three-second timeout allows the password to
+proceed through the rest of validation. Set `PWNED_PASSWORDS_URL` to use a
+compatible provider, or set `PWNED_PASSWORDS_ENABLED=false` to turn screening
+off. Local development and tests default to screening off.
 
-- `ops bootstrap --dry-run` succeeds with the production environment;
-- `/api/health` and `/api/lineledger/health/ready` return success;
+### Stripe Connect
+
+Set `STRIPE_CLIENT_ID`, `STRIPE_SECRET` and `STRIPE_WEBHOOK_SECRET` in the
+PocketBase `serve` process environment. For Compose, inject them through a
+private deployment override or the deployment secret manager. All three are
+required to offer portal payments. Hosted Checkout uses the platform's secret
+key server-side and uses the company's connected account for the charge.
+`STRIPE_KEY` is for the Laravel Payment Element.
+
+Register `https://<canonical-origin>/stripe/connect/callback` as the OAuth
+redirect URI and `https://<canonical-origin>/stripe/webhook` as a **connected
+accounts** webhook. Subscribe to `payment_intent.succeeded`,
+`checkout.session.completed`, `checkout.session.async_payment_succeeded` and
+`account.application.deauthorized`. Use the signing secret for that endpoint.
+The platform key and Connect client ID must be in the same Stripe mode. The
+public URL saved in the Juniper Tally Dashboard supplies the origin for OAuth
+and customer return links.
+
+Use the owner-only Online payments panel in company settings to connect or
+reconnect. A USD customer with open USD invoices can then pay in the portal.
+In test mode, compare the connected account's paid Checkout Session, succeeded
+PaymentIntent, settlement fee, posted customer receipt and two ledger entries.
+Use the existing maintenance worker and SMTP transport for receipts and owner
+notices. Refunds recorded in the ledger also require issuing the refund from
+the connected account's Stripe Dashboard.
+
+### Maintenance and API reference
+
+The service prunes expired edit leases on startup and at midnight UTC daily.
+`EDIT_LOCKS_PRUNE_AFTER_DAYS` defaults to seven. To run the sweep manually,
+use `ops edit-locks-prune` with the service's `--dir` and `--encryptionEnv`.
+
+The public `/api/v1/openapi.json` endpoint serves the REST contract embedded
+in the running build.
+
+## Verify before launch
+
+On the deployment host, verify:
+
+- `/api/health` and `/api/lineledger/health/ready` return success after the
+  production restart, and the Juniper Tally Dashboard shows **production**.
+  Readiness checks the database and schema, so check mail and sign-in
+  separately;
 - if an allowlist is configured, native operator authentication and
   authenticated superuser requests from outside it return `403`;
 - if the deployment hides the Dashboard path, verify that restriction;
 - a superuser sign-in returns an MFA challenge and requires the OTP;
-- the SMTP vendor's sandbox/test endpoint receives a message before using real
-  recipients;
+- the Dashboard's test sign-in code arrives and a staff admin can sign in with
+  their password and emailed code;
 - access logs contain no `Authorization`, cookie, SMTP credential, OTP ID, MFA
   ID, or file token.
 

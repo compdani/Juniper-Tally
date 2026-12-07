@@ -1,6 +1,6 @@
 # Operator runbooks
 
-These procedures apply to the Juniper Tally PocketBase candidate. See the
+These procedures apply to Juniper Tally on PocketBase. See the
 [deployment guide](../deploy/pocketbase/README.md) for production environment
 variables, direct HTTPS, and the staged deployment checks. The container's
 binary is `/pb/pocketbase`. Its default data directory is `/pb/pb_data`.
@@ -14,22 +14,14 @@ deployment secret manager or protected files. Include the same `--dir` and
 
 ## 1. New installation onboarding
 
-1. On the staging host, provision a fresh persistent volume, canonical HTTPS,
-   protected SMTP credentials, and a settings
-   encryption key. Follow [production bootstrap](../deploy/pocketbase/README.md#3-production-bootstrap).
-2. Start the service, open the one-time superuser installer link it logs, and
-   create the PocketBase operator account. In the dashboard, open
-   **Settings → Extensions → Juniper Tally**: confirm the values set by
-   `LINELEDGER_*` variables (applied on every start), fill in the rest, send
-   the test sign-in code email, and create the first staff site admin. The CLI
-   path (`lineledger ops bootstrap`, `lineledger admin:provision`) still works.
-   The initial staff site admin and the native PocketBase operator superuser
-   are separate accounts.
-3. Start the service. Check `/api/lineledger/health/live`,
-   `/api/lineledger/health/ready`, and `/api/health`. Confirm that anonymous
-   `/api/lineledger/me` returns `401`. Verify any configured native superuser IP
-   and Dashboard path restrictions. Check
-   email delivery and the canonical origin in links from the deployed stack.
+1. On the staging host, follow the [deployment guide](../deploy/pocketbase/README.md)
+   to start PocketBase, create the operator superuser, and configure Juniper
+   Tally in the Dashboard. Save and test mail, enable production mode, and
+   create the first staff site admin.
+2. Verify the deployment using the [launch checks](../deploy/pocketbase/README.md#verify-before-launch).
+   Confirm the canonical origin in emailed links.
+3. Check `/api/lineledger/health/live` and confirm that anonymous
+   `/api/lineledger/me` returns `401`.
 4. Sign in as staff using the password and emailed code. Accept the legal
    documents, then run the first US company wizard at `/welcome`. Choose the
    QuickBooks import mode during setup if bringing in existing books. Use
@@ -39,55 +31,15 @@ deployment secret manager or protected files. Include the same `--dir` and
    before inviting a recipient who needs to create a staff account. Enroll
    customer and employee portal users from the relevant contact workflows
    when the company is ready for them.
-6. Record the image digest, configuration revision, bootstrap summary, and
+6. Record the image digest, configuration revision, Dashboard settings summary, and
    rehearsal results. [Release checklist](pocketbase-parity-checklist.md)
 
 ### First deployment on Railway
 
-1. Add the [Railway service variables](../README.md#deploy-on-railway) in
-   **Variables → RAW Editor**. Attach one volume at `/pb/pb_data` for a new
-   service. Keep an existing volume at its current mount path. Use `PORT=8090`,
-   `RAILWAY_RUN_UID=0`, and `/api/lineledger/health/ready` as the healthcheck
-   path. Keep public access restricted during setup. Staff and operator email
-   codes require SMTP. Railway allows outbound SMTP on Pro and above.
-   [Railway volumes](https://docs.railway.com/volumes) ·
-   [Railway SMTP](https://docs.railway.com/networking/outbound-networking#email-delivery)
-2. For the first staff site admin, temporarily add `LINELEDGER_ADMIN_PASSWORD`
-   as a service secret. Replace `admin@example.com` in the command below and
-   paste the single line into **Settings → Custom Start Command**. Deploy to
-   apply the migrations, validate and write PocketBase settings, and provision
-   the admin before the server starts. Railway mounts volumes at container
-   startup, after its Pre-deploy Command phase.
-   [Railway start commands](https://docs.railway.com/deployments/start-command)
-
-   ```sh
-   /bin/sh -ec 'data_dir=${RAILWAY_VOLUME_MOUNT_PATH:?Attach the Railway volume}; : "${LINELEDGER_ADMIN_PASSWORD:?Set the first staff admin password}"; /pb/pocketbase migrate up --dir="$data_dir" --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY; /pb/pocketbase ops bootstrap --dev=false --dry-run --dir="$data_dir" --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY; /pb/pocketbase ops bootstrap --dev=false --dir="$data_dir" --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY; /pb/pocketbase admin:provision --name="Site Administrator" --email=admin@example.com --dir="$data_dir" --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY; unset LINELEDGER_ADMIN_PASSWORD; exec /pb/entrypoint.sh serve'
-   ```
-
-3. After the logs show `Site admin ready`, clear the Custom Start Command,
-   remove the temporary admin password variable, and redeploy. The image starts
-   `/pb/pocketbase` on port `8090` using `RAILWAY_VOLUME_MOUNT_PATH` and the
-   same `LINELEDGER_PB_SETTINGS_KEY`. On a restart after first-admin creation,
-   `admin:provision` refuses to create a second admin. Clear the temporary
-   override once you have confirmed the intended account was created.
-4. Check readiness after the redeploy and confirm the same staff account can
-   sign in with an email code. Complete the separate native PocketBase
-   superuser setup privately. If an IP allowlist is configured, verify it using
-   an allowed and a disallowed client before opening access. Proceed with the
-   company setup and evidence checks above.
-
-If startup reports `unable to open database file (14)`, verify that the volume
-is attached to this service, that `RAILWAY_RUN_UID=0` is applied, and that any
-operator command uses `--dir="$RAILWAY_VOLUME_MOUNT_PATH"`. Redeploy with the
-same volume attached. [Railway volume permissions](https://docs.railway.com/volumes#permissions)
-
-If bootstrap reports `read SMTP password file` with a missing file under
-`/run/secrets`, remove `LINELEDGER_SMTP_PASSWORD_FILE` from the service's
-effective Variables and set `LINELEDGER_SMTP_PASSWORD` as a secret. Delete the
-file variable entirely, including any shared reference. Bootstrap rejects an
-empty file variable and rejects setting both variables. Redeploy with the
-temporary first-run Start Command still in place if provisioning has yet to
-complete.
+Follow the [Railway deployment guide](../deploy/pocketbase/README.md#railway-single-container-deployment)
+to deploy the service with the default start command and complete first-run
+setup through the PocketBase Dashboard. Continue with the company setup and
+evidence checks above.
 
 ## 2. Credential recovery
 
@@ -123,8 +75,8 @@ provisioned or if you only need to update native settings.
 ```
 
 When bootstrap reports `superuser MFA: true`, clear the override and redeploy.
-Use the first-deployment command above if you also need to create the first
-staff admin.
+To create the first staff admin, use **Settings → Extensions → Juniper Tally**
+in the PocketBase Dashboard after the service comes back up.
 
 1. If the password is known but the OTP mailbox is unavailable, issue a
    short-lived native OTP from the instance that owns the data directory.
@@ -146,7 +98,7 @@ staff admin.
 ### API keys
 
 An eligible company owner or admin issues and revokes tenant keys through the
-[staff API](api-v1.md#pocketbase-candidate). The management endpoints require
+[staff API](api-v1.md#api-keys-on-pocketbase). The management endpoints require
 recent password confirmation. Store the plaintext returned at creation in a
 secret manager. Revocation takes effect on the next request. Create a
 replacement, update the client, then revoke the previous key.
@@ -180,25 +132,21 @@ replacement, update the client, then revoke the previous key.
 3. Check the PocketBase request logs, the outbox/worker, and the operator
    mailbox. The failed-jobs monitor can deliver an alert when configured.
    Check the relay directly if it cannot deliver the alert itself.
-4. On relay credential rotation, update the protected file or, on Railway,
-   the `LINELEDGER_SMTP_PASSWORD` service variable. Re-run `ops bootstrap`
-   against the mounted data directory during the restart. PocketBase saves
-   the SMTP settings in the database. Verify delivery after the change.
+4. Rotate relay credentials in **Settings → Extensions → Juniper Tally**
+   and send a test sign-in code after saving. For environment-managed SMTP,
+   update the secret and restart against the same volume to apply the values.
 
 #### OTP mail fails before reaching Brevo
 
 If PocketBase logs `Failed to send OTP email` with `exit status 1`, check
-**PocketBase Dashboard (`/_/`) → Settings → Mail settings → Use SMTP mail
-server** on the running instance. With native SMTP disabled, PocketBase calls
-the container's local `sendmail`, which fails when no local relay is listening.
-This leaves no transaction in Brevo. [PocketBase mail client](https://pocketbase.io/docs/go-sending-emails/)
+**Send mail through an SMTP server** on the Juniper Tally Dashboard. With SMTP
+disabled, PocketBase calls local `sendmail`, so the request may never reach
+Brevo. [PocketBase mail client](https://pocketbase.io/docs/go-sending-emails/)
 
-Enable SMTP, save the settings, and use the dashboard's test email action.
-For Brevo, use `smtp-relay.brevo.com`, the SMTP login and SMTP key from Brevo,
-and a verified From address. Port `587` uses STARTTLS. If configuring via
-Railway Variables, set `LINELEDGER_SMTP_ENABLED=true` and use the
-[settings-only bootstrap command](#operator-superuser) to apply the values to
-the mounted database. Recheck the test email before requesting another OTP.
+Enable SMTP, save, and send a test sign-in code before requesting another OTP.
+For Brevo, use `smtp-relay.brevo.com`, the Brevo SMTP login and SMTP key, and
+a verified From address. Port `587` uses STARTTLS. For environment-managed
+settings, set `LINELEDGER_SMTP_ENABLED=true` and redeploy to apply the values.
 [Brevo SMTP settings](https://help.brevo.com/hc/en-us/articles/7924908994450-Send-transactional-emails-using-Brevo-SMTP)
 
 ## 4. Full-instance backup and restore
@@ -266,8 +214,10 @@ Check `/health/fx` after restoring service.
 
 ### SMTP relay
 
-Update the protected password file, re-run `ops bootstrap` against the same
-data directory, and send a test message and password reset.
+Update and save the relay settings under **Settings → Extensions → Juniper
+Tally** in the PocketBase Dashboard. For environment-managed SMTP, update the
+secret and restart against the same volume. Send a test sign-in code and
+request a password reset for a controlled mailbox to verify recovery.
 
 ### Stripe Connect
 

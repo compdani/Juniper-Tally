@@ -85,7 +85,7 @@ describe('DocsView', () => {
   })
 
   it.each([
-    ['self-hosting', 'admin:provision', 'php artisan'],
+    ['self-hosting', 'Settings → Extensions → Juniper Tally', 'admin:provision'],
     ['site-administration', 'Public registration starts closed', 'first person to register'],
     ['customer-portal', 'request a code', 'Send sign-in link'],
     ['api', 'Access tokens last 15 minutes', '15-day access token'],

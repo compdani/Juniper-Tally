@@ -1,4 +1,4 @@
-# Contributor Covenant Code of Conduct
+# Juniper Tally Code of Conduct
 
 ## Our Pledge
 
@@ -50,22 +50,26 @@ decisions when appropriate.
 
 ## Scope
 
-This Code of Conduct applies within all community spaces, and also applies when
-an individual is officially representing the community in public spaces.
+This Code of Conduct applies in Juniper Tally community spaces, including the
+GitHub repository and its pull requests, and when someone officially represents
+the project in public.
 Examples of representing our community include using an official email address,
 posting via an official social media account, or acting as an appointed
 representative at an online or offline event.
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-hello@lineledger.ca.
+Report abusive, harassing, or otherwise unacceptable behavior privately to
+the Juniper Tally maintainer. Include a brief description, when it happened,
+and links to the relevant content if available.
+[Maintainer contact on LinkedIn](https://www.linkedin.com/in/dani-urrutia)
 
-All complaints will be reviewed and investigated promptly and fairly.
+You can also report abusive GitHub content or accounts directly to GitHub,
+including concerns about a maintainer.
+[GitHub abuse reporting](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam)
 
-All community leaders are obligated to respect the privacy and security of the
-reporter of any incident.
+The maintainer will review reports promptly and fairly and will respect the
+reporter's privacy and security.
 
 ## Enforcement Guidelines
 
@@ -114,8 +118,6 @@ individual, or aggression toward or disparagement of classes of individuals.
 community.
 
 ## Attribution
-
-*Last reviewed: 2026-08-02.*
 
 This Code of Conduct is adapted from the [Contributor Covenant][homepage],
 version 2.1, available at

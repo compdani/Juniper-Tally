@@ -9,81 +9,59 @@ The PocketBase migration candidate runs locally. The
 [release checklist](docs/pocketbase-parity-checklist.md) tracks staging
 verification, production acceptance, and the first-company cutover.
 
-## Run from source
+## Install and set up
+
+Follow the standard PocketBase deployment process using the Juniper Tally
+binary or container, which includes the app's schema and Dashboard extension.
+Start with a persistent data directory and create the first PocketBase
+superuser using the private installer link printed on first boot.
+[PocketBase production guide](https://pocketbase.io/docs/going-to-production/)
+
+In the PocketBase Dashboard at `/_/`, open **Settings → Extensions → Juniper
+Tally**. Set the public URL and SMTP, save, and use **Send a test sign-in code
+email** to confirm delivery. Use **Create the first site admin** to create
+the separate Juniper Tally staff account. Sign in at the app root with that
+account and its emailed code.
+
+For HTTPS, settings encryption, production mode, and the full first-run
+sequence, follow the [deployment guide](deploy/pocketbase/README.md).
+
+### Run from source
 
 Use the versions in [go.mod](go.mod) and [web/.nvmrc](web/.nvmrc). From the
-repository root, build the app and initialize a fresh local data directory.
+repository root:
 
 ```sh
 (cd web && npm ci && npm run build)
 go build -o ./lineledger ./cmd/lineledger
-./lineledger migrate up --dir=./pb_data
-./lineledger ops bootstrap --app-url=http://127.0.0.1:8090 --dir=./pb_data
 ./lineledger serve --http=127.0.0.1:8090 --dir=./pb_data --webDir=web/dist
 ```
 
-Open <http://127.0.0.1:8090/>. For staff sign-in, connect a local SMTP capture
-server and create the first staff administrator using the
+Open <http://127.0.0.1:8090/>. Use that same origin as the public URL in the
+Dashboard. For staff sign-in, use a local SMTP capture server. See the
 [local setup guide](cmd/lineledger/README.md#local-setup). Bank statement PDF
 import requires Poppler's `pdftotext`, which is included in the container image.
 
-## Run in Docker
+### Run in Docker
 
-The PocketBase Dockerfile embeds the Vue build. Build it from the repository
-root and run it locally with a named volume.
+The PocketBase Dockerfile embeds the Vue build. From the repository root,
+start the reference Compose service, which binds to loopback and uses a named
+volume:
 
 ```sh
-docker build -f deploy/pocketbase/Dockerfile -t juniper-tally:local .
-docker run --rm -p 127.0.0.1:8090:8090 \
-  --mount type=volume,source=juniper-tally-data,target=/pb/pb_data \
-  juniper-tally:local
+docker compose -f deploy/pocketbase/compose.yaml up -d --build
+docker compose -f deploy/pocketbase/compose.yaml logs app
 ```
+
+Open the first-superuser installer link privately, then follow the Dashboard
+steps above. Use an SMTP server the container can reach.
 
 ## Deploy on Railway
 
-Create one service from the repository root. Paste this into the service's
-**Variables → RAW Editor** and replace the example values with your own.
-[Railway Variables](https://docs.railway.com/variables)
-
-```dotenv
-RAILWAY_DOCKERFILE_PATH=/deploy/pocketbase/Dockerfile
-RAILWAY_RUN_UID=0
-PORT=8090
-LINELEDGER_ENV=production
-LINELEDGER_PUBLIC_URL=https://ledger.example.com
-LINELEDGER_PB_SETTINGS_KEY=replace-with-a-generated-32-character-key
-LINELEDGER_MAIL_FROM_ADDRESS=no-reply@example.com
-LINELEDGER_SMTP_HOST=smtp.example.com
-LINELEDGER_SMTP_PORT=587
-LINELEDGER_SMTP_USERNAME=replace-with-your-smtp-username
-LINELEDGER_SMTP_PASSWORD=replace-with-your-smtp-password
-```
-
-- Set `LINELEDGER_PUBLIC_URL` to your public HTTPS origin.
-- To restrict native superusers by IP, optionally set `LINELEDGER_SUPERUSER_IPS`
-  to comma-separated operator IPs or CIDRs. Omitting it preserves any saved
-  list. To remove a saved restriction, run bootstrap with `--superuser-ips=`.
-- Generate the settings key once with `openssl rand -base64 24`. Keep the same
-  key across redeploys and with your backups. Store it and the SMTP password as
-  Railway secrets.
-- Use your provider's SMTP settings and verified sender address. Set
-  `LINELEDGER_SMTP_TLS=true` for implicit TLS, commonly on port `465`. Railway
-  allows outbound SMTP on Pro plans and above. [Railway email delivery](https://docs.railway.com/networking/outbound-networking#email-delivery)
-
-Set the remaining options in the service's **Settings**.
-
-| Setting | Value |
-| --- | --- |
-| Public domain target port | `8090` |
-| Healthcheck path | `/api/lineledger/health/ready` |
-| Volume mount path | `/pb/pb_data` for a new service |
-| Custom Start Command | Leave blank. Clear any existing override. |
-
-The image starts `/pb/pocketbase` and reads Railway's volume mount path. Keep
-an existing volume attached at its current path. The first deployment still
-requires operator bootstrap and first-admin provisioning. If you use the
-`LINELEDGER_ADMIN_PASSWORD` variable to provision that account, supply it only
-for that command. [Railway deployment guide](deploy/pocketbase/README.md#railway-single-container-deployment)
+Deploy one service with a persistent volume and use the image's default start
+command. The [Railway deployment guide](deploy/pocketbase/README.md#railway-single-container-deployment)
+lists the service settings and explains when to enable production mode on a
+fresh volume.
 
 ## Repository layout
 
@@ -104,8 +82,9 @@ for that command. [Railway deployment guide](deploy/pocketbase/README.md#railway
 - [Development and tests](cmd/lineledger/README.md)
 - [Operator runbooks](docs/operator-runbooks.md)
 - [QuickBooks opening balances and full-history import](docs/pocketbase-migration-plan.md#phase-5--import-and-reconcile-quickbooks)
-- [REST API](docs/api-v1.md#pocketbase-candidate) and [MCP setup](docs/pocketbase-mcp.md)
+- [REST API](docs/api-v1.md#api-keys-on-pocketbase) and [MCP setup](docs/pocketbase-mcp.md)
 - [Migration plan](docs/pocketbase-migration-plan.md) and [release checklist](docs/pocketbase-parity-checklist.md)
+- [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), and [Security policy](SECURITY.md)
 
 ## License and attribution
 

@@ -15,12 +15,11 @@ PocketBase data directory:
 ```sh
 (cd web && npm ci && npm run build)
 go build -o ./lineledger ./cmd/lineledger
-./lineledger migrate up --dir=./pb_data
-./lineledger ops bootstrap --app-url=http://127.0.0.1:8090 --dir=./pb_data
 ./lineledger serve --http=127.0.0.1:8090 --dir=./pb_data --webDir=web/dist
 ```
 
-Open <http://127.0.0.1:8090/>. From another terminal, check the same instance:
+`serve` applies the compiled migrations at startup. Open
+<http://127.0.0.1:8090/>. From another terminal, check the same instance:
 
 ```sh
 curl -fsS http://127.0.0.1:8090/api/lineledger/health/ready
@@ -34,8 +33,9 @@ as staff, start a local SMTP capture server (for example Mailpit, with SMTP on
 1. On the first start, `serve` prints a one-time installer link for the first
    PocketBase superuser. Open it privately and create that operator account.
 2. In the dashboard, open **Settings → Extensions → Juniper Tally**. Set the
-   public URL, the sender, and SMTP (`127.0.0.1`, port `1025`), save, and send
-   the test sign-in code email.
+   public URL to `http://127.0.0.1:8090`, enter the sender, and enable SMTP
+   (`127.0.0.1`, port `1025` for Mailpit). Save, then select **Send a test
+   sign-in code email**.
 3. Under **Create the first site admin**, enter a name, email and password.
    The page refuses once a site admin exists; add further admins from the site
    admin console inside Juniper Tally.
@@ -47,8 +47,8 @@ password on standard input or in `LINELEDGER_ADMIN_PASSWORD`. The staff site
 admin and PocketBase's operator account at `/_/` are separate accounts.
 
 Sign in with the site admin's email and password, and read the email code in
-the capture inbox. After that first sign-in you can add a passkey, which then
-signs you in without the password or the code. Accept the legal documents and use
+the capture inbox. With **Passkeys** enabled under **Staff sign-in**, you can add a passkey
+after that first sign-in and then use it on its own. Accept the legal documents and use
 `/welcome` for the first company or `/companies/new` to add another company.
 To test only the backend, pass `--webDir` with a path that does not exist.
 
