@@ -235,6 +235,9 @@ body {
     @apply flex min-h-8 w-full min-w-0 items-center gap-3 rounded-lg border border-transparent px-3 text-left text-sm font-medium text-zinc-500 hover:bg-muted hover:text-foreground dark:text-zinc-300;
     &[aria-current='page'] { @apply border-zinc-200 bg-card text-accent-content shadow-xs dark:border-border; }
   }
+  .ui-sidebar-group { @apply not-first:mt-4 not-first:border-t not-first:border-border not-first:pt-3; }
+  .ui-sidebar-heading { @apply mb-1.5 px-3 text-xs font-bold tracking-wide text-foreground uppercase; }
+  .ui-sidebar-group-links { @apply ms-3 grid gap-0.5 border-s border-border ps-2; }
   .ui-menu-item {
     @apply flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm wrap-anywhere hover:bg-muted focus-visible:bg-muted;
     & > svg { @apply shrink-0; }

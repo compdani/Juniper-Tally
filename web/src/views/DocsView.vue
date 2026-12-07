@@ -38,11 +38,17 @@ const groups = [
   <AppShell>
     <div class="ui-layout-grid">
       <nav class="border-b border-border pb-4 md:border-b-0" data-testid="docs-nav" :aria-label="t('docsTitle')">
-        <div v-for="group in groups" :key="group.label" class="mb-3 grid gap-0.5">
-          <p v-if="group.label" class="px-3 text-xs font-medium text-muted-foreground">{{ group.label }}</p>
-          <RouterLink v-for="entry in group.entries" :key="entry.slug" :to="`/docs/${entry.slug}`" class="ui-sidebar-item">
-            {{ entry.title }}
-          </RouterLink>
+        <div v-for="group in groups" :key="group.label" class="ui-sidebar-group">
+          <h2 v-if="group.label" class="ui-sidebar-heading">
+            {{ group.label }}
+          </h2>
+          <ul role="list" :class="group.label ? 'ui-sidebar-group-links' : 'grid gap-0.5'">
+            <li v-for="entry in group.entries" :key="entry.slug" class="min-w-0">
+              <RouterLink :to="`/docs/${entry.slug}`" class="ui-sidebar-item">
+                {{ entry.title }}
+              </RouterLink>
+            </li>
+          </ul>
         </div>
       </nav>
 

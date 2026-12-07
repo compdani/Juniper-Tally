@@ -13,7 +13,8 @@ afterEach(() => vi.unstubAllGlobals())
 async function mountOAuthView(view: typeof OAuthConsentView | typeof AuthorizedAppsView, path: string) {
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/oauth/consent', component: OAuthConsentView },
-    { path: '/settings/security', component: AuthorizedAppsView },
+    { path: '/settings/security/authorized-apps', component: AuthorizedAppsView },
+    { path: '/docs/:slug', component: { template: '<div />' } },
   ] })
   await router.push(path)
   const wrapper = mount(view, {
@@ -96,6 +97,15 @@ describe('MCP OAuth screens', () => {
     assign.mockRestore()
   })
 
+  it('makes MCP setup available when there are no authorized apps', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ apps: [] })))
+    const wrapper = await mountOAuthView(AuthorizedAppsView, '/settings/security/authorized-apps')
+
+    expect(wrapper.get('[data-testid="settings-nav"] [aria-current="page"]').text()).toBe('Authorized apps')
+    expect(wrapper.text()).toContain('You have no active app connections.')
+    expect(wrapper.get('a[href="/docs/api"]').text()).toBe('View MCP setup instructions')
+  })
+
   it('requires confirmation before revoking app access and updates the list', async () => {
     const fetch = vi.fn()
       .mockResolvedValueOnce(Response.json({ apps: [{
@@ -103,7 +113,7 @@ describe('MCP OAuth screens', () => {
       }] }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetch)
-    const wrapper = await mountOAuthView(AuthorizedAppsView, '/settings/security')
+    const wrapper = await mountOAuthView(AuthorizedAppsView, '/settings/security/authorized-apps')
     expect(wrapper.text()).toContain('Read company data')
     expect(wrapper.text()).toContain('Cedar Ridge Books')
     await wrapper.get('button').trigger('click')

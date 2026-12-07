@@ -64,6 +64,15 @@ async function revoke(id: string): Promise<void> {
             </div>
           </li>
         </ul>
+        <section class="mt-6 border-t border-border pt-4" aria-labelledby="mcp-connection-heading">
+          <h3 id="mcp-connection-heading" class="text-sm font-semibold">Connect an MCP client</h3>
+          <p class="mt-1 text-sm text-muted-foreground">
+            Add Juniper Tally as a custom connector in your MCP client, then sign in to Juniper Tally and approve access to your company. The connection will appear here after you approve it.
+          </p>
+          <RouterLink to="/docs/api" class="mt-2 inline-block text-sm font-medium text-foreground underline underline-offset-4 hover:text-accent-content">
+            View MCP setup instructions
+          </RouterLink>
+        </section>
       </div>
     </SettingsLayout>
   </AppShell>
