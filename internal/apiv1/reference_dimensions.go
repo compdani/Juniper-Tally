@@ -15,6 +15,7 @@ import (
 
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/audit"
+	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -224,20 +225,29 @@ func deleteDimensionReference(
 			return 0, nil, err
 		}
 	}
-	if err := checkDeleteReferences(app, existing, "The record is used by other records."); err != nil {
-		return 0, nil, err
-	}
-	payload := map[string]any{"public_id": existing.GetInt64("public_id"), "before": ProjectDimensionReference(existing)}
-	if err := app.Delete(existing); err != nil {
-		return 0, nil, err
-	}
+	resource := editlock.ResourceClassifications
 	action := auditActionClassificationDeleted
 	if spec.resourceType == resourceTypeLocation {
+		resource = editlock.ResourceLocations
 		action = auditActionLocationDeleted
 	} else if spec.resourceType == resourceTypeFund {
+		resource = editlock.ResourceFunds
 		action = auditActionFundDeleted
 	}
-	if err := appendDimensionAudit(app, tenant, action, spec.resourceType, existing.Id, payload); err != nil {
+	err := editlock.GuardMachineWrite(app, tenant.Company.Id, resource, existing.Id, func() error {
+		if spec.fund && existing.GetBool("is_default") {
+			return &clientError{http.StatusConflict, "The default fund cannot be deleted."}
+		}
+		if err := checkDeleteReferences(app, existing, "The record is used by other records."); err != nil {
+			return err
+		}
+		payload := map[string]any{"public_id": existing.GetInt64("public_id"), "before": ProjectDimensionReference(existing)}
+		if err := app.Delete(existing); err != nil {
+			return err
+		}
+		return appendDimensionAudit(app, tenant, action, spec.resourceType, existing.Id, payload)
+	})
+	if err != nil {
 		return 0, nil, err
 	}
 	return http.StatusNoContent, nil, nil

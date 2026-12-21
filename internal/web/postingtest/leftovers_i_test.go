@@ -305,3 +305,56 @@ func TestInvoiceDocumentDiscountPostsToSalesDiscounts(t *testing.T) {
 		t.Fatalf("sales discount debit = %d, want 1000", discountDebit)
 	}
 }
+
+// TestAutoApplyCustomerCreditsSkipsForeignReceipts proves a foreign-currency
+// unapplied receipt is never consumed 1:1 by a home-currency invoice.
+func TestAutoApplyCustomerCreditsSkipsForeignReceipts(t *testing.T) {
+	env := newPagesEnv(t)
+	base := env.base
+	env.company.Set("auto_apply_customer_credits", true)
+	if err := env.app.Save(env.company); err != nil {
+		t.Fatal(err)
+	}
+	receiptBody := `{"contact_id":7104,"receipt_no":"RCPT-EUR","receipt_date":"2026-05-01","deposit_to_account_id":7001,"amount_cents":10000}`
+	status, data := env.do(t, http.MethodPost, base+"/customer-receipts", receiptBody, env.ownerTok, http.StatusCreated)
+	if status != http.StatusCreated {
+		t.Fatalf("create receipt = %d %s", status, data)
+	}
+	var receipt struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(data, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if status, data = env.do(t, http.MethodPost, fmt.Sprintf("%s/customer-receipts/%d/actions/post", base, receipt.ID), "", env.ownerTok, http.StatusOK); status != http.StatusOK {
+		t.Fatalf("post receipt = %d %s", status, data)
+	}
+	// Re-denominate the posted receipt as EUR: the filter alone must keep it
+	// away from a USD invoice.
+	if _, err := env.app.DB().NewQuery(`UPDATE customer_receipts SET currency_code = 'EUR', fx_rate = '1.1' WHERE company = {:company} AND public_id = {:id}`).
+		Bind(dbx.Params{"company": env.company.Id, "id": receipt.ID}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	invoiceBody := `{"contact_id":7104,"invoice_no":"INV-USD","invoice_date":"2026-06-01","due_date":"2026-06-30","lines":[{"account_id":7008,"description":"Work","quantity":"1","unit_price_cents":9000,"line_tax_cents":0}]}`
+	status, data = env.do(t, http.MethodPost, base+"/invoices", invoiceBody, env.ownerTok, http.StatusCreated)
+	if status != http.StatusCreated {
+		t.Fatalf("create invoice = %d %s", status, data)
+	}
+	var invoice struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(data, &invoice); err != nil {
+		t.Fatal(err)
+	}
+	if status, data = env.do(t, http.MethodPost, fmt.Sprintf("%s/invoices/%d/actions/post", base, invoice.ID), "", env.ownerTok, http.StatusOK); status != http.StatusOK {
+		t.Fatalf("post invoice = %d %s", status, data)
+	}
+	var applied int64
+	if err := env.app.DB().NewQuery(`SELECT COUNT(*) FROM receipt_applications WHERE company = {:company}`).
+		Bind(dbx.Params{"company": env.company.Id}).Row(&applied); err != nil {
+		t.Fatal(err)
+	}
+	if applied != 0 {
+		t.Fatalf("EUR receipt was auto-applied to a USD invoice (%d applications): %s", applied, data)
+	}
+}

@@ -316,6 +316,19 @@ func TestBackupStageInvalidUploadLeavesNoOperation(t *testing.T) {
 	f := richCompany(t)
 	ops := NewOperations(f.app, testPolicy, "")
 	_, err := ops.Stage(t.Context(), f.app, strings.NewReader("invalid ZIP"), f.owner.Id)
+	if !errors.Is(err, ErrValidation) || ValidationMessage(err) == "" {
+		t.Fatalf("invalid ZIP error is not a validation error: %v", err)
+	}
+	// An internal failure (here: a missing operations table) is not.
+	if _, dropErr := f.app.DB().NewQuery("ALTER TABLE " + Collection + " RENAME TO " + Collection + "_gone").Execute(); dropErr != nil {
+		t.Fatal(dropErr)
+	}
+	if _, internalErr := ops.Stage(t.Context(), f.app, strings.NewReader("invalid ZIP"), f.owner.Id); internalErr == nil || errors.Is(internalErr, ErrValidation) {
+		t.Fatalf("internal failure classified as validation: %v", internalErr)
+	}
+	if _, renameErr := f.app.DB().NewQuery("ALTER TABLE " + Collection + "_gone RENAME TO " + Collection).Execute(); renameErr != nil {
+		t.Fatal(renameErr)
+	}
 	if err == nil {
 		t.Fatal("accepted invalid upload")
 	}

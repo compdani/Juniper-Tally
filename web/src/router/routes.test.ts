@@ -9,6 +9,10 @@ import { authRecord, installFetch, tokenWithExp } from '@/auth/testing'
 
 const paths = routes.map((route) => route.path)
 
+function router0(path: string): string {
+  return path.replace(/\/\d+$/, '/:id')
+}
+
 afterEach(() => {
   resetClients()
   clearRememberedMe()
@@ -259,6 +263,46 @@ describe('canonical routes', () => {
       // A staff user with no remaining company lands on company creation, like
       // Laravel's EnsureUserHasCompany middleware.
       expect(router.currentRoute.value.name).toBe('welcome')
+    } finally {
+      fetchMock.restore()
+    }
+  })
+
+  it('lets only site admins open /admin, even without a company', async () => {
+    const clients = createAudienceClients('http://127.0.0.1:8090', new MemoryStorage())
+    useClients(clients)
+    clients.staff.authStore.save(tokenWithExp(60), authRecord())
+    let siteAdmin = false
+    let companies: Array<{ id: string; slug: string; name: string; role: string }> = [
+      { id: 'c1', slug: 'acme', name: 'Acme', role: 'owner' },
+    ]
+    const fetchMock = installFetch(() => ({
+      status: 200,
+      json: {
+        id: 'user-1', email: 'ada@example.test', name: 'Ada', locale: 'en', audience: 'staff',
+        companies,
+        ...(siteAdmin ? { site_admin: true } : {}),
+      },
+    }))
+    try {
+      for (const path of ['/admin', '/admin/users', '/admin/companies/7']) {
+        expect(routes.find((route) => route.path === router0(path))?.meta?.requiresSiteAdmin, path).toBe(true)
+      }
+      let router = createAppRouter(createMemoryHistory())
+      await router.push('/admin/users')
+      expect(router.currentRoute.value.name).toBe('no-access')
+
+      companies = []
+      clearRememberedMe()
+      router = createAppRouter(createMemoryHistory())
+      await router.push('/admin')
+      expect(router.currentRoute.value.name).toBe('no-access')
+
+      siteAdmin = true
+      clearRememberedMe()
+      router = createAppRouter(createMemoryHistory())
+      await router.push('/admin')
+      expect(router.currentRoute.value.name).toBe('admin-dashboard')
     } finally {
       fetchMock.restore()
     }

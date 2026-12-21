@@ -74,11 +74,12 @@ func StaffSaveReferenceList(e *core.RequestEvent, app core.App, tenant *access.A
 // StaffDeleteReferenceList deletes one settings-list record under the staff
 // edit lease and the v1 adapter's own reference checks.
 //
-// The adapter's delete helper already calls GuardMachineWrite: it refuses while
-// anyone holds a live lease and touches the conflict version on success. Taking
-// a lease here as well would make the caller's own lease refuse its own delete,
+// The adapter's delete helper calls GuardMachineWrite: it refuses while anyone
+// holds a live lease and touches the conflict version on success. Taking a
+// lease here as well would make the caller's own lease refuse its own delete,
 // so a supplied token is verified and released first, then the adapter's guard
-// is the single writer check.
+// is the single writer check. The release runs in the delete's transaction, so
+// a refused delete (for example a 409) keeps the caller's lease.
 func StaffDeleteReferenceList(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTenant, kind string) error {
 	id, err := staffReferenceListID(kind, e.Request.PathValue("id"))
 	if err != nil {
@@ -90,17 +91,17 @@ func StaffDeleteReferenceList(e *core.RequestEvent, app core.App, tenant *access
 	}
 	token := strings.TrimSpace(e.Request.Header.Get(staffEditLockTokenHeader))
 	version := strings.TrimSpace(e.Request.Header.Get(staffEditLockVersionHeader))
-	if token != "" || version != "" {
-		mgr := editlock.New(nil, nil)
-		if err := mgr.Verify(app, tenant.Principal.ActorID, tenant.Company.Id, resource, existing.Id, token, version, true); err != nil {
-			return staffReferenceError(e, err)
-		}
-		if err := mgr.Release(app, tenant.Principal.ActorID, token); err != nil {
-			return staffReferenceError(e, err)
-		}
-	}
 
 	err = app.RunInTransaction(func(tx core.App) error {
+		if token != "" || version != "" {
+			mgr := editlock.New(nil, nil)
+			if err := mgr.Verify(tx, tenant.Principal.ActorID, tenant.Company.Id, resource, existing.Id, token, version, true); err != nil {
+				return err
+			}
+			if err := mgr.Release(tx, tenant.Principal.ActorID, token); err != nil {
+				return err
+			}
+		}
 		if _, _, err := deleteStaffReferenceList(e, tx, tenant, kind); err != nil {
 			return err
 		}

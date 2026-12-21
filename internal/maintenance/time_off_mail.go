@@ -137,14 +137,33 @@ func (s *Service) sendTimeOffAwaitingConfirmation(ctx context.Context, lease *jo
 	if err != nil {
 		return err
 	}
+	// The request may have been confirmed, denied or cancelled since the
+	// notice was queued. Check now and again in the delivery reservation.
+	stillAwaiting := func(tx core.App) (bool, error) {
+		current, err := tx.FindRecordById("time_off_requests", payload.RequestID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return current.GetString("company") == company.Id && current.GetString("status") == timeOffAwaitingStatus, nil
+	}
+	if request.GetString("status") != timeOffAwaitingStatus {
+		return jobs.ErrCancelled
+	}
 	hours := payrollHours(request.GetString("total_hours"))
 	subject := "Time off for " + employee.GetString("display_name") + " awaits payroll confirmation"
 	text := "The absence was approved by " + manager + ". Confirm the pay treatment to schedule it into payroll: " +
 		hours + " hours of " + policy.GetString("name") + ", " + request.GetString("start_date") + " to " + request.GetString("end_date") + ".\n\n" +
 		"Confirm in payroll: " + strings.TrimRight(s.app.Settings().Meta.AppURL, "/") + "/" +
 		url.PathEscape(company.GetString("slug")) + "/time-off-requests"
-	return s.deliverMail(ctx, lease, mailDelivery{To: []string{recipient}, Subject: subject, Text: text}, nil)
+	return s.deliverMail(ctx, lease, mailDelivery{To: []string{recipient}, Subject: subject, Text: text}, stillAwaiting)
 }
+
+// timeOffAwaitingStatus is a request the manager approved that payroll has
+// not yet confirmed.
+const timeOffAwaitingStatus = "manager_approved"
 
 // sendTimeOffDecided delivers the employee's final decision. It mirrors
 // TimeOffRequestDecided: the company's brand is the sender name and the

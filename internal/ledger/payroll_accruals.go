@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -58,7 +59,11 @@ func snapshotPayrollPolicyAccruals(app core.App, run, item, profile *core.Record
 		cap := policy.CapHours
 		column := "a.hours_hundredths"
 		if policy.Unit == "dollars" {
-			amount = (gross*rate + 5000) / 10000
+			scaled, err := scaleByBasisPoints(gross, rate)
+			if err != nil {
+				return err
+			}
+			amount = scaled
 			cap, column = policy.CapCents, "a.amount_cents"
 		} else if policy.Method == "per_hour_worked" {
 			hours = int64(math.Round(hoursWorked * float64(rate) / 100))
@@ -76,9 +81,10 @@ func snapshotPayrollPolicyAccruals(app core.App, run, item, profile *core.Record
 				JOIN pay_run_items i ON i.id = a.pay_run_item AND i.company = a.company
 				JOIN pay_runs r ON r.id = i.pay_run AND r.company = i.company
 				WHERE a.company = {:company} AND i.contact = {:contact} AND a.code = {:code}
-					AND r.status IN ('posted', 'paid') AND r.pay_date >= {:start} AND r.pay_date < {:date}
+					AND r.status IN ('posted', 'paid') AND r.id != {:run} AND r.pay_date >= {:start}
+					AND (r.pay_date < {:date} OR (r.pay_date = {:date} AND r.public_id < {:public_id}))
 			`).Bind(dbx.Params{"company": item.GetString("company"), "contact": item.GetString("contact"), "code": policy.Code,
-				"start": date[:4] + "-01-01", "date": date}).Row(&prior)
+				"start": date[:4] + "-01-01", "date": date, "run": run.Id, "public_id": run.GetInt64("public_id")}).Row(&prior)
 			if err != nil {
 				return err
 			}
@@ -102,6 +108,16 @@ func snapshotPayrollPolicyAccruals(app core.App, run, item, profile *core.Record
 		}
 	}
 	return nil
+}
+
+// scaleByBasisPoints returns amount × bps / 10000 rounded half away from zero,
+// without the int64 overflow of the naive (amount*bps + 5000) / 10000.
+func scaleByBasisPoints(amount, bps int64) (int64, error) {
+	scaled, err := Cents(amount).scale(big.NewRat(bps, 10000), RoundHalfAwayFromZero)
+	if err != nil {
+		return 0, fmt.Errorf("%w: payroll amount is out of range", ErrInvalidDocument)
+	}
+	return int64(scaled), nil
 }
 
 func payrollAccrualRows(app core.App, item *core.Record) ([]*core.Record, error) {

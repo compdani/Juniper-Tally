@@ -62,6 +62,11 @@ func (l *Lease) Work() Work {
 }
 
 func claim(app core.App, queue Queue, kind string, clock func() time.Time, duration time.Duration, serial bool) (*Lease, error) {
+	return claimFor(app, queue, kind, "", clock, duration, serial)
+}
+
+// claimFor is claim limited to one company's work when company is not empty.
+func claimFor(app core.App, queue Queue, kind, company string, clock func() time.Time, duration time.Duration, serial bool) (*Lease, error) {
 	var lease *Lease
 	err := app.RunInTransaction(func(tx core.App) error {
 		now := clock().UTC()
@@ -70,13 +75,16 @@ func claim(app core.App, queue Queue, kind string, clock func() time.Time, durat
 			" WHERE candidate.dedupe_hash != '' AND candidate.kind = {:kind}" +
 			" AND ((candidate." + field + " = {:pending} AND candidate.available_at <= {:now})" +
 			" OR (candidate." + field + " = {:active} AND candidate.lease_deadline <= {:now}))"
+		if company != "" {
+			query += " AND candidate.company = {:company}"
+		}
 		if serial {
 			query += " AND NOT EXISTS (SELECT 1 FROM " + string(queue) + " held" +
 				" WHERE held.dedupe_hash != '' AND held.kind = candidate.kind AND held.company = candidate.company" +
 				" AND held." + field + " = {:active} AND held.lease_deadline > {:now})"
 		}
 		query += " ORDER BY candidate.available_at, candidate.id LIMIT 1"
-		params := dbx.Params{"kind": kind, "pending": queue.pending(), "active": queue.active(), "now": stamp(now)}
+		params := dbx.Params{"kind": kind, "pending": queue.pending(), "active": queue.active(), "now": stamp(now), "company": company}
 		var id string
 		err := tx.DB().NewQuery(query).Bind(params).Row(&id)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -104,7 +112,16 @@ func claim(app core.App, queue Queue, kind string, clock func() time.Time, durat
 				return err
 			}
 			if terminal != "" {
-				return saveState(tx, rec, queue, terminal, reason, now)
+				if err := saveState(tx, rec, queue, terminal, reason, now); err != nil {
+					return err
+				}
+				if terminal == "failed" && queue == Job {
+					notifyTerminalFailure(app, tx, Work{
+						ID: rec.Id, CompanyID: rec.GetString("company"), Kind: kind,
+						DedupeKey: rec.GetString("dedupe_key"), Payload: json.RawMessage(rec.GetString("payload")), Attempt: attempt,
+					})
+				}
+				return nil
 			}
 		}
 		token := hex.EncodeToString(randBytes())
@@ -318,14 +335,46 @@ func (l *Lease) finish(workErr error) error {
 			return err
 		}
 		if state == "failed" && l.queue == Job {
-			if observer, ok := l.app.Store().Get(failureObserverKey).(TerminalFailure); ok {
-				if err := observer(tx, l.work); err != nil {
-					l.app.Logger().Error("durable failure observer failed", "kind", l.work.Kind, "error", err)
-				}
-			}
+			notifyTerminalFailure(l.app, tx, l.work)
 		}
 		return nil
 	})
+}
+
+// notifyTerminalFailure runs the registered observer inside the transaction
+// that made the job terminally failed, whether a worker finished it or a later
+// claim found its lease expired with no attempts left.
+func notifyTerminalFailure(app, tx core.App, work Work) {
+	observer, ok := app.Store().Get(failureObserverKey).(TerminalFailure)
+	if !ok {
+		return
+	}
+	if err := observer(tx, work); err != nil {
+		app.Logger().Error("durable failure observer failed", "kind", work.Kind, "error", err)
+	}
+}
+
+// release hands work interrupted by shutdown back to the queue. It reports
+// false when the provider attempt had already started, in which case the
+// caller finishes the lease normally so the outcome is recorded as ambiguous.
+func (l *Lease) release() (bool, error) {
+	released := false
+	err := l.withRecord(func(tx core.App, rec *core.Record, now time.Time) error {
+		if rec.GetBool("delivery_started") || rec.GetString("delivery_receipt") != "" {
+			return nil
+		}
+		if err := closeRun(tx, l.token, now, "retried", "released at shutdown"); err != nil {
+			return err
+		}
+		rec.Set("attempts", max(0, rec.GetInt("attempts")-1))
+		rec.Set("available_at", now)
+		released = true
+		return saveState(tx, rec, l.queue, l.queue.pending(), "", now)
+	})
+	if errors.Is(err, ErrLeaseLost) {
+		return false, nil
+	}
+	return released, err
 }
 
 // Replay authorizes a new attempt budget after a domain-specific safety check.

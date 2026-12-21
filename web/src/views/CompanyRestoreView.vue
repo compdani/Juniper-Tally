@@ -62,6 +62,7 @@ function showError(cause: unknown) {
 }
 
 async function run(operation: () => Promise<unknown>) {
+  if (busy.value) return
   busy.value = true
   error.value = ''
   try {

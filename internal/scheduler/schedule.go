@@ -155,34 +155,63 @@ func DedupeKey(companyID, windowOn string) string {
 	return KindCompanyIntegrity + ":" + strings.TrimSpace(companyID) + ":" + strings.TrimSpace(windowOn)
 }
 
-// Register adds the UTC 04:00 cron job and runs one catch-up tick.
-// Call it once from OnServe after migrations. A second call replaces the
-// same cron id and runs Tick again; completed windows stay completed.
+// Register adds the UTC 04:00 cron job and starts one catch-up tick in the
+// background, so a slow integrity pass never delays serving. Call it once from
+// OnServe after migrations. A second call replaces the same cron id and runs
+// Tick again; completed windows stay completed. Both the cron firings and the
+// catch-up stop when the app terminates or its bootstrap is cleared.
 func Register(app core.App) error {
 	return RegisterWith(app, Options{})
 }
 
 // RegisterWith is Register with an explicit worker clock and lease.
 func RegisterWith(app core.App, opts Options) error {
+	_, err := register(app, opts)
+	return err
+}
+
+// register returns a channel that receives the startup catch-up result.
+func register(app core.App, opts Options) (<-chan error, error) {
 	if app == nil || app.Cron() == nil {
-		return ErrInvalidApp
+		return nil, ErrInvalidApp
 	}
 	opts = opts.normalized()
+	shutdown := shutdownContext(app)
 	if err := app.Cron().Add(CronJobID, CronExpr, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), tickTimeout)
+		ctx, cancel := context.WithTimeout(shutdown, tickTimeout)
 		defer cancel()
 		if _, err := Tick(ctx, app, opts.clock(), opts); err != nil && !interrupted(err) {
 			logAt(app, slog.LevelError, "company integrity schedule tick failed", "error_class", "tick")
 		}
 	}); err != nil {
-		return fmt.Errorf("register company integrity schedule: %w", err)
+		return nil, fmt.Errorf("register company integrity schedule: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), tickTimeout)
-	defer cancel()
-	if _, err := Tick(ctx, app, opts.clock(), opts); err != nil {
-		return fmt.Errorf("company integrity startup catch-up: %w", err)
-	}
-	return nil
+	done := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(shutdown, tickTimeout)
+		defer cancel()
+		_, err := Tick(ctx, app, opts.clock(), opts)
+		if err != nil && !interrupted(err) {
+			logAt(app, slog.LevelError, "company integrity startup catch-up failed", "error_class", "startup")
+		}
+		done <- err
+	}()
+	return done, nil
+}
+
+// shutdownContext is canceled when the app terminates or clears its
+// bootstrap, so in-flight integrity ticks stop instead of outliving the app.
+func shutdownContext(app core.App) context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	app.OnTerminate().BindFunc(func(e *core.TerminateEvent) error {
+		cancel()
+		return e.Next()
+	})
+	app.OnBootstrapClear().BindFunc(func(e *core.BootstrapEvent) error {
+		cancel()
+		return e.Next()
+	})
+	return ctx
 }
 
 // Tick enqueues the most recent due window for each active company, then
@@ -228,11 +257,15 @@ func Tick(ctx context.Context, app core.App, now time.Time, opts Options) (TickR
 	}
 
 	seen := make([]string, 0)
+	started := time.Now()
 	for {
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		held, claimed, err := claimNext(ctx, app, now, opts, window.On, seen)
+		// Each claim sees the time that has passed since the tick began, so
+		// lease expiry checks stay current across a long pass.
+		claimAt := now.Add(time.Since(started))
+		held, claimed, err := claimNext(ctx, app, claimAt, opts, window.On, seen)
 		if err != nil {
 			return result, err
 		}
@@ -243,14 +276,13 @@ func Tick(ctx context.Context, app core.App, now time.Time, opts Options) (TickR
 		if held.Attempt > 1 {
 			result.Reclaimed++
 		}
-		finishAt := now
-		if opts.Now == nil {
-			finishAt = time.Now().UTC()
-		}
 		status, lastError, body, alertLines, runErr := runHeld(ctx, app, held, opts)
 		if interrupted(runErr) {
 			return result, runErr
 		}
+		// The finish time is taken after the check so an overrun lease is
+		// detected against when the work actually ended.
+		finishAt := opts.clock()
 		if err := complete(ctx, app, held, finishAt, status, lastError, body); err != nil {
 			if errors.Is(err, ErrLeaseLost) {
 				logAt(app, slog.LevelError, "company integrity lease lost", "company", held.CompanyID, "window_on", held.WindowOn)

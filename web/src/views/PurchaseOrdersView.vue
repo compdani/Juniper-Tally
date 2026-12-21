@@ -165,7 +165,7 @@ const busy = ref(false)
 const loadError = ref('')
 const errorText = ref('')
 const statusText = ref('')
-const { withLease } = useRecordActionLease({
+const { lock, withLease } = useRecordActionLease({
   locks: props.locks,
   onBlocked: (message) => {
     errorText.value = message
@@ -370,7 +370,7 @@ function linePayload(): PurchaseOrderLineInput[] | null {
 }
 
 async function save(): Promise<void> {
-  if (loading.value || loadError.value) return
+  if (busy.value || loading.value || loadError.value) return
   busy.value = true
   formError.value = ''
   try {
@@ -423,7 +423,7 @@ function startReceive(): void {
 }
 
 async function receive(): Promise<void> {
-  if (!current.value) {
+  if (busy.value || !current.value) {
     return
   }
   busy.value = true
@@ -437,7 +437,7 @@ async function receive(): Promise<void> {
       return
     }
     await withLease(slug.value, 'purchase_orders', current.value.record_id, async () => {
-      const bill = await api.receivePurchaseOrder(slug.value, current.value!.id, lines)
+      const bill = await api.receivePurchaseOrder(slug.value, current.value!.id, lines, lock.credentials.value)
       statusText.value = t('purchaseOrdersReceived', { no: bill.bill_no })
       await router.push({ name: 'purchases-bills', params: { company: slug.value } })
     })
@@ -449,14 +449,14 @@ async function receive(): Promise<void> {
 }
 
 async function cancelOrder(): Promise<void> {
-  if (!current.value) {
+  if (busy.value || !current.value) {
     return
   }
   busy.value = true
   errorText.value = ''
   try {
     await withLease(slug.value, 'purchase_orders', current.value.record_id, async () => {
-      current.value = await api.runPurchaseOrderAction(slug.value, current.value!.id, 'cancel')
+      current.value = await api.runPurchaseOrderAction(slug.value, current.value!.id, 'cancel', lock.credentials.value)
       statusText.value = t('purchaseOrdersCancelled')
     })
   } catch (error) {
@@ -467,13 +467,13 @@ async function cancelOrder(): Promise<void> {
 }
 
 async function deleteOrder(): Promise<void> {
-  if (!current.value || !window.confirm(t('purchaseOrdersConfirmDelete'))) {
+  if (busy.value || !current.value || !window.confirm(t('purchaseOrdersConfirmDelete'))) {
     return
   }
   busy.value = true
   try {
     await withLease(slug.value, 'purchase_orders', current.value.record_id, async () => {
-      await api.deletePurchaseOrder(slug.value, current.value!.id)
+      await api.deletePurchaseOrder(slug.value, current.value!.id, lock.credentials.value)
       await router.push({ name: 'purchase-orders', params: { company: slug.value } })
     })
   } catch (error) {

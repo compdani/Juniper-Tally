@@ -14,8 +14,18 @@ import (
 // receipts of the same contact (dated on or before the invoice) as payment
 // applications. The GL is already correct — the receipts credited AR when they
 // were posted — so this only attaches the existing credit to the invoice.
-func autoApplyCustomerCreditsInTx(txApp core.App, companyID string, inv *core.Record) error {
+//
+// Only home-currency invoices are eligible, and only home-currency receipts are
+// consumed: a foreign receipt applied 1:1 to a home invoice (or a foreign
+// receipt at a different locked rate) would corrupt the AR subledgers and skip
+// realized FX gain/loss.
+func autoApplyCustomerCreditsInTx(txApp core.App, company *core.Record, inv *core.Record) error {
 	if inv.GetBool("is_opening_balance") {
+		return nil
+	}
+	companyID := company.Id
+	home := normalizedCompanyHomeCurrency(company)
+	if effectiveBillCurrency(company, inv) != home {
 		return nil
 	}
 	balance := inv.GetInt64("total_cents") - inv.GetInt64("amount_paid_cents") - inv.GetInt64("reconciled_cents")
@@ -37,9 +47,11 @@ func autoApplyCustomerCreditsInTx(txApp core.App, companyID string, inv *core.Re
 		  AND cr.amount_cents > 0
 		  AND (cr.credit_memo = '' OR cr.credit_memo IS NULL)
 		  AND (cr.refunded_receipt = '' OR cr.refunded_receipt IS NULL)
+		  AND COALESCE(NULLIF(UPPER(TRIM(cr.currency_code)), ''), {:home}) = {:currency}
 		ORDER BY cr.receipt_date, cr.public_id
 	`).Bind(dbx.Params{
 		"company": companyID, "contact": inv.GetString("contact"), "date": inv.GetString("invoice_date"),
+		"home": home, "currency": home,
 	}).All(&receipts); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}

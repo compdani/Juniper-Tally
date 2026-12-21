@@ -4,7 +4,7 @@ import { formAccountOptions, type FormAccountOption } from '@/reference/api'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { formatCents, type AccountingApi } from '@/accounting/api'
+import { formatCents, parseDecimalToCents, type AccountingApi } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import {
@@ -336,10 +336,9 @@ function centsToDecimal(cents: number): string {
   return (cents / 100).toFixed(2)
 }
 
-function parseCents(value: string): number {
-  const normalized = value.trim().replace(/,/g, '')
-  if (!/^-?\d+(\.\d{1,2})?$/.test(normalized)) return 0
-  return Math.round(Number(normalized) * 100)
+/** Exact cents for a typed amount, or null when the text is not an amount. */
+function parseCents(value: string): number | null {
+  return parseDecimalToCents(value.replace(/,/g, ''))
 }
 
 async function saveSplit(): Promise<void> {
@@ -349,7 +348,7 @@ async function saveSplit(): Promise<void> {
     .filter((row) => row.account_id)
     .map((row) => ({
       account_id: row.account_id as number,
-      amount_cents: parseCents(row.amount),
+      amount_cents: parseCents(row.amount) ?? 0,
       ...(line.suggested_contact_id ? { contact_id: line.suggested_contact_id } : {}),
       ...(row.tax_code_id ? { tax_code_id: row.tax_code_id } : {}),
       ...(row.secondary_tax_code_id ? { secondary_tax_code_id: row.secondary_tax_code_id } : {}),
@@ -393,15 +392,22 @@ async function openPayBills(line: BankStatementReviewLine): Promise<void> {
 }
 
 function payBillsTotal(): number {
-  return payBillsRows.value.reduce((sum, row) => sum + parseCents(row.apply), 0)
+  return payBillsRows.value.reduce((sum, row) => sum + (parseCents(row.apply) ?? 0), 0)
 }
 
 async function savePayBills(): Promise<void> {
   const line = payBillsLine.value
   if (!line) return
-  const allocations = payBillsRows.value
-    .filter((row) => parseCents(row.apply) > 0)
-    .map((row) => ({ bill_id: row.bill_id, amount_cents: parseCents(row.apply) }))
+  // A blank row is simply not applied; anything else typed must be a valid,
+  // non-negative amount rather than silently counting as zero.
+  const typed = payBillsRows.value.filter((row) => row.apply.trim() !== '')
+  const parsed = typed.map((row) => ({ bill_id: row.bill_id, amount_cents: parseCents(row.apply) }))
+  if (parsed.some((row) => row.amount_cents === null || row.amount_cents < 0)) {
+    errorText.value = t('reviewPayBillsInvalid')
+    return
+  }
+  const allocations = parsed
+    .filter((row): row is { bill_id: number; amount_cents: number } => row.amount_cents !== null && row.amount_cents > 0)
   if (allocations.reduce((sum, row) => sum + row.amount_cents, 0) !== payBillsTarget.value) {
     errorText.value = t('reviewPayBillsTotal')
     return

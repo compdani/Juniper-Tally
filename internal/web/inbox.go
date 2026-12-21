@@ -163,6 +163,12 @@ func readInboxUpload(e *core.RequestEvent, service *documents.Service) ([]docume
 		limit = inboxUploadBytes
 	}
 	e.Request.Body = http.MaxBytesReader(e.Response, e.Request.Body, limit)
+	// Remove any parts spooled to disk once this request is done with them.
+	defer func() {
+		if e.Request.MultipartForm != nil {
+			_ = e.Request.MultipartForm.RemoveAll()
+		}
+	}()
 	if err := e.Request.ParseMultipartForm(16 << 20); err != nil {
 		return nil, &documents.ValidationError{Field: "uploads", Message: "Choose a supported file up to " + kilobytes(config.MaxBytes) + "."}
 	}

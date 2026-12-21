@@ -517,6 +517,10 @@ var forbiddenSignupBodyFields = []string{
 	"verified",
 	"disabled_at",
 	"disabled_reason",
+	"disabled_by",
+	"current_company",
+	"two_factor_enrolled_at",
+	"id",
 	"tokenKey",
 	"emailVisibility",
 	"avatar",
@@ -592,6 +596,9 @@ func registerSignupHooks(app core.App, opts Options) {
 		e.Record.SetVerified(false)
 		e.Record.Set("disabled_at", "")
 		e.Record.Set("disabled_reason", "")
+		e.Record.Set("disabled_by", "")
+		e.Record.Set("current_company", "")
+		e.Record.Set("two_factor_enrolled_at", "")
 
 		app := e.App
 		err = app.RunInTransaction(func(txApp core.App) error {

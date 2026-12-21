@@ -262,8 +262,8 @@ describe('staff reports', () => {
     expect(link.attributes('href')).toContain('kind=ap')
     expect(link.attributes('href')).toContain('contact=9')
     await link.trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.name).toBe('report-print')
+    // Route components load lazily, so the navigation settles after the import.
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('report-print'))
     wrapper.unmount()
   })
 

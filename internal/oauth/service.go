@@ -182,8 +182,10 @@ func bearer(r *http.Request) string {
 	return value
 }
 
-func (s *Service) staff(app core.App, r *http.Request) (*core.Record, *access.Principal, error) {
-	raw := bearer(r)
+// staff authenticates the bearer token on e as a staff account. app may be a
+// transaction app. The principal carries e's IP and User-Agent for audit rows.
+func (s *Service) staff(app core.App, e *core.RequestEvent) (*core.Record, *access.Principal, error) {
+	raw := bearer(e.Request)
 	if raw == "" || len(raw) > 8192 {
 		return nil, nil, access.ErrUnauthenticated
 	}
@@ -195,6 +197,7 @@ func (s *Service) staff(app core.App, r *http.Request) (*core.Record, *access.Pr
 	if err != nil || !p.IsStaff() {
 		return nil, nil, access.ErrUnauthenticated
 	}
+	p.SetAuditRequest(e)
 	return user, p, nil
 }
 

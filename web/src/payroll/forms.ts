@@ -1,4 +1,4 @@
-import { parseDecimalToCents } from '@/accounting/api'
+import { parseDecimalToCents, parseScaledDecimal } from '@/accounting/api'
 import type {
   EmployeePayrollProfileDetail,
   EmployeePayrollProfileWritePayload,
@@ -98,7 +98,8 @@ export function recurringPayload(rows: RecurringFormRow[]): PayrollRecurringItem
     const percentBasis = isAccrual && (row.calcBasis === 'percent_of_earnings' || row.calcBasis === 'percent_of_hours')
     const usePercent = isAccrual ? percentBasis : row.calcType === 'percent_of_gross'
     const amountCents = !usePercent && row.amount.trim() ? parseDecimalToCents(row.amount) : null
-    const percent = usePercent && row.percent.trim() ? Math.round(Number(row.percent) * 100) : null
+    // Basis points, scaled exactly from the typed text (12.34% -> 1234).
+    const percent = usePercent && row.percent.trim() ? parseScaledDecimal(row.percent, 2) : null
     if (!usePercent && row.amount.trim() && (amountCents === null || amountCents < 0)) {
       return null
     }
@@ -427,7 +428,10 @@ export function timeOffPolicyPayload(
     if (cents === null) return null
     rateBp = cents
   } else if (values.accrualMethod === 'per_hour_worked') {
-    rateBp = Math.round(rate * 10000)
+    // Ten-thousandths of an hour per hour worked, scaled exactly from the text.
+    const scaled = parseScaledDecimal(values.rate || '0', 4)
+    if (scaled === null) return null
+    rateBp = scaled
   } else {
     rateHours = values.rate.trim() || '0'
   }

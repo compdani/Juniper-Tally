@@ -42,14 +42,15 @@ type postedLine struct {
 	VoidReversal bool         `db:"is_void_reversal"`
 }
 
-func journalLines(ctx context.Context, app core.App, company string, p Parameters) ([]postedLine, error) {
+// journalLineFrom is the FROM/WHERE of the posted-line queries for p.
+func journalLineFrom(app core.App, company string, p Parameters) (string, dbx.Params, error) {
 	params := dbx.Params{"company": company, "start": p.Start, "end": p.End}
 	dimensions, err := lineDimensions(app, ledger.CollectionJournalLines, company, p, params)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ledger.ErrDocumentNotFound
+			return "", nil, ledger.ErrDocumentNotFound
 		}
-		return nil, err
+		return "", nil, err
 	}
 	filter := "l.company = {:company} AND l.is_posted = TRUE AND j.is_posted = TRUE AND l.entry_date BETWEEN {:start} AND {:end}" + dimensions
 	if p.Account != 0 {
@@ -63,7 +64,7 @@ func journalLines(ctx context.Context, app core.App, company string, p Parameter
 	if p.Source != "" {
 		source, ok := transactionSource(p.Source)
 		if !ok {
-			return nil, fmt.Errorf("%w: unknown transaction source", ledger.ErrInvalidCommand)
+			return "", nil, fmt.Errorf("%w: unknown transaction source", ledger.ErrInvalidCommand)
 		}
 		if source == "journal" {
 			filter += " AND j.source_kind IN ('', 'manual')"
@@ -72,23 +73,70 @@ func journalLines(ctx context.Context, app core.App, company string, p Parameter
 			params["source"] = source
 		}
 	}
-	var lines []postedLine
-	err = app.DB().NewQuery(`
-		SELECT l.public_id AS line_id, j.public_id AS entry_id, a.public_id AS account_id,
-			COALESCE(c.public_id, 0) AS contact_id, COALESCE(c.display_name, '') AS contact_name,
-			j.source_public_id AS source_id, j.source_kind, l.entry_date, j.entry_no, l.line_order,
-			j.memo AS entry_memo, l.memo AS line_memo, a.code AS account_code, a.name AS account_name,
-			COALESCE(c.is_vendor, FALSE) AS is_vendor, j.voided_at != '' AS is_void, voided.id IS NOT NULL AS is_void_reversal,
-			CAST(l.debit_cents AS INTEGER) AS debit, CAST(l.credit_cents AS INTEGER) AS credit
+	return `
 		FROM journal_lines l
 		JOIN journal_entries j ON j.id = l.journal_entry AND j.company = l.company
 		JOIN accounts a ON a.id = l.account AND a.company = l.company
 		LEFT JOIN contacts c ON c.id = l.contact AND c.company = l.company
 		LEFT JOIN journal_entries voided ON voided.id = j.reverses_entry AND voided.company = j.company
 			AND voided.reversed_by_entry = j.id AND voided.voided_at != ''
-		WHERE ` + filter + `
+		WHERE ` + filter, params, nil
+}
+
+const journalLineColumns = `
+		SELECT l.public_id AS line_id, j.public_id AS entry_id, a.public_id AS account_id,
+			COALESCE(c.public_id, 0) AS contact_id, COALESCE(c.display_name, '') AS contact_name,
+			j.source_public_id AS source_id, j.source_kind, l.entry_date, j.entry_no, l.line_order,
+			j.memo AS entry_memo, l.memo AS line_memo, a.code AS account_code, a.name AS account_name,
+			COALESCE(c.is_vendor, FALSE) AS is_vendor, j.voided_at != '' AS is_void, voided.id IS NOT NULL AS is_void_reversal,
+			CAST(l.debit_cents AS INTEGER) AS debit, CAST(l.credit_cents AS INTEGER) AS credit`
+
+func journalLines(ctx context.Context, app core.App, company string, p Parameters) ([]postedLine, error) {
+	from, params, err := journalLineFrom(app, company, p)
+	if err != nil {
+		return nil, err
+	}
+	var lines []postedLine
+	err = app.DB().NewQuery(journalLineColumns + from + `
 		ORDER BY l.entry_date, l.public_id`).Bind(params).WithContext(ctx).All(&lines)
 	return lines, err
+}
+
+// journalLineTotals is the SQL count and debit/credit totals of p's lines,
+// with the number of distinct entries, so a paged report need not load every
+// line to state its totals.
+type journalLineTotals struct {
+	Lines   int          `db:"line_count"`
+	Entries int          `db:"entry_count"`
+	Debit   ledger.Cents `db:"debit"`
+	Credit  ledger.Cents `db:"credit"`
+}
+
+func journalTotals(ctx context.Context, app core.App, company string, p Parameters) (journalLineTotals, error) {
+	from, params, err := journalLineFrom(app, company, p)
+	if err != nil {
+		return journalLineTotals{}, err
+	}
+	var totals journalLineTotals
+	err = app.DB().NewQuery(`
+		SELECT COUNT(*) AS line_count, COUNT(DISTINCT j.id) AS entry_count,
+			COALESCE(SUM(CAST(l.debit_cents AS INTEGER)), 0) AS debit,
+			COALESCE(SUM(CAST(l.credit_cents AS INTEGER)), 0) AS credit` + from).
+		Bind(params).WithContext(ctx).One(&totals)
+	if err != nil {
+		return journalLineTotals{}, err
+	}
+	for _, amount := range []ledger.Cents{totals.Debit, totals.Credit} {
+		if _, err := ledger.NewCents(int64(amount)); err != nil {
+			return journalLineTotals{}, err
+		}
+	}
+	return totals, nil
+}
+
+// pageOffset is the SQL LIMIT/OFFSET of p's current page.
+func pageOffset(p Parameters) (int, int) {
+	return p.PerPage, max(0, (p.Page-1)*p.PerPage)
 }
 
 var sourceNames = map[string]string{
@@ -150,14 +198,57 @@ func pageBounds(length int, p Parameters) (int, int) {
 }
 
 func GeneralLedger(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
+	if p.Account == 0 && p.PerPage > 0 {
+		return pagedGeneralLedger(ctx, app, tenant, p)
+	}
 	lines, err := journalLines(ctx, app, tenant.Company.Id, p)
 	if err != nil {
 		return nil, err
 	}
-	slug := tenant.Company.GetString("slug")
 	if p.Account != 0 {
+		// The running balance needs every earlier line of the account.
 		return singleAccountLedger(ctx, app, tenant.Company, p, lines)
 	}
+	tables, _, err := generalLedgerTables(lines, tenant.Company.GetString("slug"), p, true)
+	return tables, err
+}
+
+// pagedGeneralLedger loads only the current page of entries; the totals come
+// from one SQL aggregate.
+func pagedGeneralLedger(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
+	totals, err := journalTotals(ctx, app, tenant.Company.Id, p)
+	if err != nil {
+		return nil, err
+	}
+	from, params, err := journalLineFrom(app, tenant.Company.Id, p)
+	if err != nil {
+		return nil, err
+	}
+	limit, offset := pageOffset(p)
+	params["limit"], params["offset"] = limit, offset
+	var lines []postedLine
+	err = app.DB().NewQuery(journalLineColumns + from + `
+		AND j.id IN (
+			SELECT j.id` + from + `
+			GROUP BY j.id
+			ORDER BY MIN(l.entry_date), j.public_id
+			LIMIT {:limit} OFFSET {:offset})
+		ORDER BY l.entry_date, l.public_id`).Bind(params).WithContext(ctx).All(&lines)
+	if err != nil {
+		return nil, err
+	}
+	all := p
+	all.PerPage = 0
+	tables, _, err := generalLedgerTables(lines, tenant.Company.GetString("slug"), all, false)
+	if err != nil {
+		return nil, err
+	}
+	tables[0].Totals = map[string]any{"total_debit": totals.Debit, "total_credit": totals.Credit,
+		"entry_count": totals.Entries, "line_count": totals.Lines}
+	return tables, nil
+}
+
+func generalLedgerTables(lines []postedLine, slug string, p Parameters, withTotals bool) ([]Table, int, error) {
 
 	slices.SortStableFunc(lines, func(a, b postedLine) int {
 		if order := cmp.Compare(a.Date, b.Date); order != 0 {
@@ -188,7 +279,7 @@ func GeneralLedger(ctx context.Context, app core.App, tenant *access.AuthorizedT
 		header := entry[0]
 		debit, credit, err := debitCredit(entry)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		drills := map[string]Drill{"entry_no": header.drill(slug)}
 		headers.Rows = append(headers.Rows, Row{Values: map[string]any{
@@ -202,12 +293,14 @@ func GeneralLedger(ctx context.Context, app core.App, tenant *access.AuthorizedT
 			}, Drills: drills})
 		}
 	}
-	debit, credit, err := debitCredit(lines)
-	if err != nil {
-		return nil, err
+	if withTotals {
+		debit, credit, err := debitCredit(lines)
+		if err != nil {
+			return nil, 0, err
+		}
+		headers.Totals = map[string]any{"total_debit": debit, "total_credit": credit, "entry_count": len(entries), "line_count": len(lines)}
 	}
-	headers.Totals = map[string]any{"total_debit": debit, "total_credit": credit, "entry_count": len(entries), "line_count": len(lines)}
-	return []Table{headers, detail}, nil
+	return []Table{headers, detail}, len(entries), nil
 }
 
 func singleAccountLedger(ctx context.Context, app core.App, company *core.Record, p Parameters, lines []postedLine) ([]Table, error) {
@@ -298,31 +391,44 @@ func contraAccounts(ctx context.Context, app core.App, company, account string, 
 			ids = append(ids, strconv.FormatInt(line.EntryID, 10))
 		}
 	}
-	var rows []struct {
-		ID    int64  `db:"entry_id"`
-		Label string `db:"label"`
+	// Bound each IN (...) list so a long ledger page never builds an
+	// unbounded statement.
+	const chunk = 500
+	for len(ids) > 0 {
+		batch := ids[:min(chunk, len(ids))]
+		ids = ids[len(batch):]
+		var rows []struct {
+			ID    int64  `db:"entry_id"`
+			Label string `db:"label"`
+		}
+		err := app.DB().NewQuery(`
+			SELECT j.public_id AS entry_id,
+				CASE WHEN COUNT(DISTINCT a.id) > 1 THEN '—Split—' ELSE MIN(a.name) END AS label
+			FROM journal_entries j
+			JOIN journal_lines l ON l.journal_entry = j.id AND l.company = j.company
+			JOIN accounts a ON a.id = l.account AND a.company = j.company
+			WHERE j.company = {:company} AND a.id != {:account}
+			  AND j.public_id IN (` + strings.Join(batch, ",") + `)
+			GROUP BY j.public_id`).Bind(dbx.Params{"company": company, "account": account}).WithContext(ctx).All(&rows)
+		if err != nil {
+			return result, err
+		}
+		for _, row := range rows {
+			result[row.ID] = row.Label
+		}
 	}
-	err := app.DB().NewQuery(`
-		SELECT j.public_id AS entry_id,
-			CASE WHEN COUNT(DISTINCT a.id) > 1 THEN '—Split—' ELSE MIN(a.name) END AS label
-		FROM journal_entries j
-		JOIN journal_lines l ON l.journal_entry = j.id AND l.company = j.company
-		JOIN accounts a ON a.id = l.account AND a.company = j.company
-		WHERE j.company = {:company} AND a.id != {:account}
-		  AND j.public_id IN (` + strings.Join(ids, ",") + `)
-		GROUP BY j.public_id`).Bind(dbx.Params{"company": company, "account": account}).WithContext(ctx).All(&rows)
-	for _, row := range rows {
-		result[row.ID] = row.Label
-	}
-	return result, err
+	return result, nil
 }
 
 func Transactions(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
+	grouped := p.Group != "" && p.Group != "none"
+	if !grouped && p.PerPage > 0 {
+		return pagedTransactions(ctx, app, tenant, p)
+	}
 	lines, err := journalLines(ctx, app, tenant.Company.Id, p)
 	if err != nil {
 		return nil, err
 	}
-	grouped := p.Group != "" && p.Group != "none"
 	table := newTable("transactions", Column{"date", "Date", Date}, Column{"entry_no", "Entry #", Text},
 		Column{"account", "Account", Text}, Column{"name", "Name", Text}, Column{"memo", "Memo", Text},
 		Column{"debit", "Debit", Cents}, Column{"credit", "Credit", Cents})
@@ -378,22 +484,11 @@ func Transactions(ctx context.Context, app core.App, tenant *access.AuthorizedTe
 	slug := tenant.Company.GetString("slug")
 	start, end := pageBounds(len(lines), p)
 	for _, line := range lines[start:end] {
-		memo := line.Memo
-		if memo == "" {
-			memo = line.EntryMemo
-		}
-		var name any
-		if line.Contact != 0 {
-			name = line.ContactName
-		}
-		values := map[string]any{
-			"date": line.Date, "entry_no": line.Number, "account": accountLabel(line), "name": name,
-			"memo": nullableText(memo), "debit": line.Debit, "credit": line.Credit,
-		}
+		row := transactionRow(line, slug)
 		if grouped {
-			_, values["group"] = transactionGroup(line, p.Group)
+			_, row.Values["group"] = transactionGroup(line, p.Group)
 		}
-		table.Rows = append(table.Rows, Row{Values: values, Drills: map[string]Drill{"entry_no": line.drill(slug)}})
+		table.Rows = append(table.Rows, row)
 	}
 	debit, credit, err := debitCredit(lines)
 	if err != nil {
@@ -401,6 +496,52 @@ func Transactions(ctx context.Context, app core.App, tenant *access.AuthorizedTe
 	}
 	table.Totals = map[string]any{"debit": debit, "credit": credit, "line_count": len(lines)}
 	return append([]Table{table}, groups...), nil
+}
+
+// pagedTransactions loads one page of lines with LIMIT/OFFSET and states the
+// totals from a SQL aggregate. Grouped listings still need every line for
+// their subtotals and take the in-memory path.
+func pagedTransactions(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
+	totals, err := journalTotals(ctx, app, tenant.Company.Id, p)
+	if err != nil {
+		return nil, err
+	}
+	from, params, err := journalLineFrom(app, tenant.Company.Id, p)
+	if err != nil {
+		return nil, err
+	}
+	limit, offset := pageOffset(p)
+	params["limit"], params["offset"] = limit, offset
+	var lines []postedLine
+	err = app.DB().NewQuery(journalLineColumns + from + `
+		ORDER BY l.entry_date, l.public_id LIMIT {:limit} OFFSET {:offset}`).Bind(params).WithContext(ctx).All(&lines)
+	if err != nil {
+		return nil, err
+	}
+	table := newTable("transactions", Column{"date", "Date", Date}, Column{"entry_no", "Entry #", Text},
+		Column{"account", "Account", Text}, Column{"name", "Name", Text}, Column{"memo", "Memo", Text},
+		Column{"debit", "Debit", Cents}, Column{"credit", "Credit", Cents})
+	slug := tenant.Company.GetString("slug")
+	for _, line := range lines {
+		table.Rows = append(table.Rows, transactionRow(line, slug))
+	}
+	table.Totals = map[string]any{"debit": totals.Debit, "credit": totals.Credit, "line_count": totals.Lines}
+	return []Table{table}, nil
+}
+
+func transactionRow(line postedLine, slug string) Row {
+	memo := line.Memo
+	if memo == "" {
+		memo = line.EntryMemo
+	}
+	var name any
+	if line.Contact != 0 {
+		name = line.ContactName
+	}
+	return Row{Values: map[string]any{
+		"date": line.Date, "entry_no": line.Number, "account": accountLabel(line), "name": name,
+		"memo": nullableText(memo), "debit": line.Debit, "credit": line.Credit,
+	}, Drills: map[string]Drill{"entry_no": line.drill(slug)}}
 }
 
 func accountLabel(line postedLine) string {

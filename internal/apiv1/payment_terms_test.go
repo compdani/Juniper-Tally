@@ -276,10 +276,25 @@ func TestPaymentTermDeleteClearsOptionalReferencesAndBlocksRequiredOnes(t *testi
 		t.Fatalf("required pointer changed: %v %q", err, still.GetString("terms"))
 	}
 
+	// An optional pointer outside the clearable defaults is still a use of the
+	// term: the delete is refused and the pointer kept.
+	a.request(http.MethodDelete, optionalPath, writer.Plaintext, "", "", 409)
+	kept, err := a.app.FindRecordById("pt_optional_consumer", optionalConsumer.Id)
+	if err != nil || kept.GetString("terms") != optionalRec.Id {
+		t.Fatalf("optional document pointer changed: %v %q", err, kept.GetString("terms"))
+	}
+	if err := a.app.Delete(optionalConsumer); err != nil {
+		t.Fatal(err)
+	}
+
+	// A contact's default terms only seed new documents: the delete clears it.
+	contact := a.save("contacts", map[string]any{
+		"company": a.company.Id, "public_id": 7101, "display_name": "Terms consumer", "default_terms": optionalRec.Id,
+	})
 	a.request(http.MethodDelete, optionalPath, writer.Plaintext, "", "", 204)
-	cleared, err := a.app.FindRecordById("pt_optional_consumer", optionalConsumer.Id)
-	if err != nil || cleared.GetString("terms") != "" {
-		t.Fatalf("optional pointer was not cleared: %v %q", err, cleared.GetString("terms"))
+	cleared, err := a.app.FindRecordById("contacts", contact.Id)
+	if err != nil || cleared.GetString("default_terms") != "" {
+		t.Fatalf("contact default terms were not cleared: %v %q", err, cleared.GetString("default_terms"))
 	}
 	a.request(http.MethodGet, optionalPath, writer.Plaintext, "", "", 404)
 }

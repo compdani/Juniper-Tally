@@ -51,8 +51,9 @@ func PreviewBundle(ctx context.Context, app core.App, filename string, trusted [
 
 type transaction func(func(core.App) error) error
 type restoredFile struct {
-	key   string
-	entry string
+	key     string
+	entry   string
+	maxSize int64
 }
 
 type restoreOptions struct {
@@ -143,7 +144,7 @@ func restore(ctx context.Context, app core.App, transact transaction, filename s
 					if !safeSegment(filename) || a.files[entry] == nil {
 						return fmt.Errorf("bundle is missing a referenced %s file", t.name)
 					}
-					files = append(files, restoredFile{fileKey(t, asString(r["id"]), filename), entry})
+					files = append(files, restoredFile{fileKey(t, asString(r["id"]), filename), entry, f.fileLimit()})
 				}
 				return insertRow(ctx, tx, t, r)
 			})
@@ -421,13 +422,18 @@ func appendAudit(tx core.App, r row) error {
 	})
 }
 
+// copyFiles uploads restored blobs while the restore transaction still holds
+// the SQLite write lock. That keeps the company rows and their files
+// all-or-nothing (the journal removes uploads on rollback), at the cost of
+// holding the lock for the upload; each file is bounded by its field's
+// schema limit and the whole archive by maxArchiveBytes, which bounds the hold.
 func copyFiles(ctx context.Context, app core.App, storage *filesystem.System, a *archive, company string, files []restoredFile, journal *fileJournal) error {
 	for _, f := range files {
 		blob := a.files[f.entry]
-		if blob == nil || blob.UncompressedSize64 > 10<<20 {
+		if blob == nil || f.maxSize <= 0 || blob.UncompressedSize64 > uint64(f.maxSize) {
 			return errors.New("restored file exceeds the attachment size limit")
 		}
-		content, err := a.smallFile(f.entry, 10<<20)
+		content, err := a.smallFile(f.entry, uint64(f.maxSize))
 		if err != nil {
 			return err
 		}

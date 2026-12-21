@@ -181,6 +181,15 @@ describe('payroll recurring items payload', () => {
     const rows = recurringItems.map(recurringRowFromApi)
     expect(recurringPayload(rows)).toEqual(recurringItems)
   })
+
+  it('scales a typed percent to basis points without float error', () => {
+    const percentItem = recurringItems.find((item) => item.calc_type === 'percent_of_gross')!
+    for (const [typed, bp] of [['4.35', 435], ['1.005', 101], ['0.29', 29], ['12.345', 1235]] as const) {
+      const row = { ...recurringRowFromApi(percentItem), percent: typed }
+      expect(recurringPayload([row])?.[0]?.percent_bp, typed).toBe(bp)
+    }
+    expect(recurringPayload([{ ...recurringRowFromApi(percentItem), percent: '4.3.5' }])).toBeNull()
+  })
 })
 
 const payRunDetail: PayRunResult = {
@@ -360,6 +369,12 @@ const policy: TimeOffPolicy = {
 }
 
 describe('time-off policy payload', () => {
+  it('scales a per-hour-worked rate to ten-thousandths exactly', () => {
+    const values = { ...timeOffPolicyFormValues(policy), accrualMethod: 'per_hour_worked', rate: '0.0577' }
+    expect(timeOffPolicyPayload(values, policy.id)?.rate_bp).toBe(577)
+    expect(timeOffPolicyPayload({ ...values, rate: '0.00115' }, policy.id)?.rate_bp).toBe(12)
+  })
+
   it('sends the loaded policy back unchanged', () => {
     const values = timeOffPolicyFormValues(policy)
     expect(timeOffPolicyPayload(values, policy.id)).toEqual({

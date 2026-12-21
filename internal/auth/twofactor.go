@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 )
 
 // ErrTwoFactorInvalid means the one-time code did not match, expired, or
@@ -115,7 +116,7 @@ func TwoFactorConfirmedAt(app core.App, rawToken string, now time.Time) (time.Ti
 		map[string]any{
 			"event": EventTwoFactorConfirmed,
 			"user":  record.Id,
-			"since": now.Add(-TwoFactorConfirmWindow).UTC(),
+			"since": now.Add(-TwoFactorConfirmWindow).UTC().Format(types.DefaultDateLayout),
 		},
 	)
 	if err != nil {

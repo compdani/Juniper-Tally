@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -65,6 +66,9 @@ type Settings struct {
 	Now                    func() time.Time
 	SecurityFailedLogins   int
 	SecurityKeyRevocations int
+	// LookupEnv reports environment variables that lock native settings
+	// (LINELEDGER_SMTP_*, LINELEDGER_ENV). Defaults to os.LookupEnv.
+	LookupEnv func(string) (string, bool)
 }
 
 // Mailer is implemented by the maintenance service so both operator alerts and
@@ -85,6 +89,9 @@ func New(app core.App, policy *access.Access, opts Settings) *Service {
 	}
 	if opts.Now == nil {
 		opts.Now = func() time.Time { return time.Now().UTC() }
+	}
+	if opts.LookupEnv == nil {
+		opts.LookupEnv = os.LookupEnv
 	}
 	if opts.SupportEnabled == nil {
 		enabled := defaultSupportEnabled

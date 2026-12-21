@@ -5,6 +5,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	"github.com/compdani/lineledger/internal/oauth"
 )
 
@@ -19,7 +20,7 @@ func RegisterPrune(app core.App) error {
 	return app.Cron().Add(expiredProposalSchedule, "17 0 * * *", func() {
 		cutoff := time.Now().UTC().Add(-24 * time.Hour)
 		if _, err := app.DB().NewQuery("DELETE FROM " + proposalsCollection + " WHERE expires_at <= {:cutoff}").
-			Bind(dbx.Params{"cutoff": cutoff}).Execute(); err != nil {
+			Bind(dbx.Params{"cutoff": cutoff.UTC().Format(types.DefaultDateLayout)}).Execute(); err != nil {
 			app.Logger().Error("MCP proposal cleanup failed", "job", expiredProposalSchedule)
 		}
 	})

@@ -68,7 +68,7 @@ func (s *Service) RefundCustomerCredit(ctx context.Context, actor *access.Princi
 	}
 
 	var out CustomerRefundResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		authOpts := receiptAuthOptions
 		if input.CreditMemoID > 0 {
 			authOpts = creditMemoAuthOptions

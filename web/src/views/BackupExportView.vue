@@ -50,6 +50,7 @@ async function load() {
 }
 
 async function run(operation: () => Promise<unknown>, refresh = true) {
+  if (busy.value) return
   busy.value = true
   error.value = ''
   try {

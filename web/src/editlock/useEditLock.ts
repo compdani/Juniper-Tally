@@ -43,6 +43,23 @@ export function useServerEditLock(options: ServerEditLockOptions = {}) {
   let active = false
   let idlePaused = false
   let lastArgs: { slug: string; resource: string; recordId: string } | null = null
+  // Set on unmount; an acquire that resolves afterwards must not start timers
+  // or listeners on a component that is gone.
+  let disposed = false
+  // Bumped by every begin/resume/release so a slower, superseded acquire can
+  // tell it lost the race and hand its lease straight back.
+  let opId = 0
+
+  function isStale(op: number): boolean {
+    return disposed || op !== opId
+  }
+
+  function discard(lease: Awaited<ReturnType<EditLocksApi['acquire']>>): void {
+    if (!lease.token) {
+      return
+    }
+    void locks.release(lease.token).catch((err: unknown) => options.onError?.(err))
+  }
 
   function stopKeeper(): void {
     if (timer !== undefined) {
@@ -173,6 +190,10 @@ export function useServerEditLock(options: ServerEditLockOptions = {}) {
     takeOver = false,
   ): Promise<boolean> {
     await release()
+    if (disposed) {
+      return false
+    }
+    const op = ++opId
     if (!recordId) {
       // Records without a native id (legacy or unsaved) stay editable and rely
       // on the optimistic-concurrency check.
@@ -183,8 +204,15 @@ export function useServerEditLock(options: ServerEditLockOptions = {}) {
     lastArgs = { slug, resource, recordId }
     try {
       const lease = await locks.acquire(slug, resource, recordId, takeOver)
+      if (isStale(op)) {
+        discard(lease)
+        return false
+      }
       return applyLease(lease)
     } catch (err) {
+      if (isStale(op)) {
+        return false
+      }
       options.onError?.(err)
       blocked.value = true
       state.value = 'blocked'
@@ -200,17 +228,25 @@ export function useServerEditLock(options: ServerEditLockOptions = {}) {
   /** Resumes a paused lease after the person interacts again. */
   async function resume(): Promise<void> {
     const args = lastArgs
-    if (!args) {
+    if (!args || disposed) {
       return
     }
+    const op = ++opId
     idlePaused = false
     message.value = ''
     try {
       const lease = await locks.acquire(args.slug, args.resource, args.recordId, false)
+      if (isStale(op)) {
+        discard(lease)
+        return
+      }
       if (!applyLease(lease)) {
         options.onError?.(new Error(lease.message ?? 'The edit lease is no longer available.'))
       }
     } catch (err) {
+      if (isStale(op)) {
+        return
+      }
       options.onError?.(err)
       blocked.value = true
       state.value = 'blocked'
@@ -219,6 +255,7 @@ export function useServerEditLock(options: ServerEditLockOptions = {}) {
   }
 
   async function release(): Promise<void> {
+    opId++
     stopKeeper()
     detachActivity()
     const current = token.value
@@ -241,6 +278,8 @@ export function useServerEditLock(options: ServerEditLockOptions = {}) {
   }
 
   onBeforeUnmount(() => {
+    disposed = true
+    opId++
     void release()
   })
 

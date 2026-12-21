@@ -139,6 +139,9 @@ func readItemListCSV(r io.Reader, limit int, visit func([]string, map[string]int
 		return errors.New("CSV is missing required column(s): " + strings.Join(missing, ", "))
 	}
 
+	if limit <= 0 || limit > MaxCSVRows {
+		limit = MaxCSVRows
+	}
 	count := 0
 
 	for {

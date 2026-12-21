@@ -171,7 +171,11 @@ function resetForm(): void {
   formError.value = ''
 }
 
+let loadGeneration = 0
+
 async function load(): Promise<void> {
+  const generation = ++loadGeneration
+  const stale = () => generation !== loadGeneration
   loading.value = true
   loadError.value = ''
   formError.value = ''
@@ -184,6 +188,7 @@ async function load(): Promise<void> {
       references.get<ClassificationRow>(slug.value, 'classifications'),
       references.get<LocationRow>(slug.value, 'locations'),
     ])
+    if (stale()) return
     budgets.value = list
     budgetOptions.value = options
     accounts.value = accountRows
@@ -191,15 +196,16 @@ async function load(): Promise<void> {
     locations.value = locationList.items ?? []
     if (isEdit.value) {
       const budget = await api.get(slug.value, routeID.value)
+      if (stale()) return
       hydrate(budget)
       await lock.begin(slug.value, 'budgets', budget.record_id)
     } else if (isCreate.value) {
       resetForm()
     }
   } catch (err) {
-    loadError.value = errorText(err)
+    if (!stale()) loadError.value = errorText(err)
   } finally {
-    loading.value = false
+    if (!stale()) loading.value = false
   }
 }
 

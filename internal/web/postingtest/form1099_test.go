@@ -3,6 +3,7 @@ package postingtest
 import (
 	"bytes"
 	"compress/zlib"
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/ledger"
@@ -569,5 +571,84 @@ func TestStaffForm1099SavedFilters(t *testing.T) {
 			t.Fatalf("expected one report in %s package: %+v", tc.name, bundle)
 		}
 		check(bundle.Items[0])
+	}
+}
+
+// TestStaffForm1099HomeCentsReimbursementsAndInventory proves a foreign cheque
+// reports its posted home cents, an employee reimbursement paid to a
+// dual-role vendor is excluded, and a tracked inventory bill line follows its
+// inventory asset account rather than the line's expense account.
+func TestStaffForm1099HomeCentsReimbursementsAndInventory(t *testing.T) {
+	env := newReportTest(t)
+	ids := make(map[string]int)
+	save := func(collection string, fields map[string]any) *core.Record {
+		t.Helper()
+		ids[collection]++
+		fields["company"], fields["public_id"] = env.company.Id, ids[collection]
+		return saveJournalRouteRecord(t, env.app, collection, fields)
+	}
+	account := func(code, subtype, kind, box, currency string) string {
+		return save("accounts", map[string]any{
+			"code": code, "name": code, "type": kind, "subtype": subtype, "normal_balance": "debit",
+			"is_active": true, "form1099_box": box, "currency_code": currency,
+		}).Id
+	}
+	bank := account("1000", "bank", "asset", "", "")
+	eurBank := account("1010", "bank", "asset", "", "EUR")
+	inventory := account("1300", "inventory", "asset", "", "")
+	nec := account("6000", "expense", "expense", ledger.Form1099NEC1, "")
+	payee := save("contacts", map[string]any{
+		"display_name": "Dual role", "is_vendor": true, "is_employee": true, "track_1099": true, "tax_number": "12-3456789",
+	}).Id
+
+	// Foreign cheque: 1,000.00 EUR posted as 1,500.00 home out of the bank.
+	entry := save("journal_entries", map[string]any{"entry_no": "JE-1", "entry_date": "2026-03-01", "is_posted": true, "memo": "Cheque", "revision": 1})
+	check := save("cheques", map[string]any{
+		"payee_contact": payee, "bank_account": eurBank, "cheque_no": "1001", "journal_entry": entry.Id,
+		"cheque_date": "2026-03-01", "status": "posted", "amount_cents": 100000,
+	})
+	save("cheque_lines", map[string]any{"cheque": check.Id, "line_order": 1, "account": nec, "amount_cents": 100000})
+	save("journal_lines", map[string]any{"journal_entry": entry.Id, "account": nec, "entry_date": "2026-03-01", "debit_cents": 150000, "is_posted": true, "line_order": 1})
+	save("journal_lines", map[string]any{"journal_entry": entry.Id, "account": eurBank, "entry_date": "2026-03-01", "credit_cents": 150000, "is_posted": true, "line_order": 2})
+
+	// Employee reimbursement paid to the same contact.
+	reimbursement := save("bills", map[string]any{
+		"contact": payee, "bill_type": "employee_reimbursement", "bill_no": "R1", "bill_date": "2026-02-01",
+		"due_date": "2026-02-01", "status": "paid", "total_cents": 70000,
+	})
+	save("bill_lines", map[string]any{"bill": reimbursement.Id, "account": nec, "line_order": 1, "quantity": "1",
+		"unit_price_cents": 70000, "line_subtotal_cents": 70000, "line_total_cents": 70000})
+	reimbursed := save("bill_payments", map[string]any{
+		"contact": payee, "payment_type": "employee_reimbursement", "payment_no": "RP1", "payment_date": "2026-02-02",
+		"paid_from_account": bank, "status": "posted", "amount_cents": 70000,
+	})
+	save("bill_payment_applications", map[string]any{"bill_payment": reimbursed.Id, "bill": reimbursement.Id, "amount_cents": 70000})
+
+	// Tracked inventory bought on a vendor bill whose line names the NEC account.
+	item := save("items", map[string]any{"name": "Widget", "type": "inventory", "track_inventory": true,
+		"inventory_asset_account": inventory, "expense_account": nec})
+	stock := save("bills", map[string]any{
+		"contact": payee, "bill_type": "vendor", "bill_no": "B1", "bill_date": "2026-04-01",
+		"due_date": "2026-04-01", "status": "paid", "total_cents": 90000,
+	})
+	save("bill_lines", map[string]any{"bill": stock.Id, "account": nec, "item": item.Id, "line_order": 1, "quantity": "1",
+		"unit_price_cents": 90000, "line_subtotal_cents": 90000, "line_total_cents": 90000})
+	paid := save("bill_payments", map[string]any{
+		"contact": payee, "payment_type": "vendor", "payment_no": "P1", "payment_date": "2026-04-02",
+		"paid_from_account": bank, "status": "posted", "amount_cents": 90000,
+	})
+	save("bill_payment_applications", map[string]any{"bill_payment": paid.Id, "bill": stock.Id, "amount_cents": 90000})
+
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	rows, err := reporting.Form1099Calculator(context.Background(), env.app, env.company.Id, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("1099 rows = %+v", rows)
+	}
+	if got := rows[0].Boxes[ledger.Form1099NEC1]; got != 150000 {
+		t.Fatalf("NEC box = %d, want 150000 (home cheque only): %+v", got, rows[0])
 	}
 }

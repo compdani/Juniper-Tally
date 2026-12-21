@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { safeInternalPath } from '@/format'
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -21,8 +22,8 @@ async function submit(): Promise<void> {
   error.value = ''
   try {
     await (props.confirm ?? confirmPassword)(entered)
-    const from = typeof route.query.from === 'string' ? route.query.from : ''
-    await router.replace(from.startsWith('/admin') ? from : '/admin')
+    const from = safeInternalPath(route.query.from)
+    await router.replace(from && (from === '/admin' || from.startsWith('/admin/') || from.startsWith('/admin?')) ? from : '/admin')
   } catch {
     error.value = t('adminPasswordWrong')
   } finally {

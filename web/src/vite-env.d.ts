@@ -7,6 +7,8 @@ declare module 'vue-router' {
     audience?: 'staff'
     portal?: 'customer' | 'employee'
     title?: string
+    /** Site-wide administration pages; only `me.site_admin` may open them. */
+    requiresSiteAdmin?: boolean
   }
 }
 

@@ -335,6 +335,39 @@ export function parseDecimalToCents(raw: string): number | null {
   return Number(value)
 }
 
+/**
+ * Scales a typed decimal by 10^scale exactly, without binary floating point:
+ * `parseScaledDecimal('12.34', 2)` is 1234 basis points and
+ * `parseScaledDecimal('0.0575', 4)` is 575. Digits past `scale` round half
+ * away from zero. Returns null for text that is not a plain decimal or a
+ * result outside the safe-integer range.
+ */
+export function parseScaledDecimal(raw: string, scale: number): number | null {
+  const trimmed = raw.trim()
+  if (!Number.isInteger(scale) || scale < 0 || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed)) {
+    return null
+  }
+  const negative = trimmed.startsWith('-')
+  const body = trimmed.replace(/^[+-]/, '')
+  const [wholePart = '', fractionPart = ''] = body.split('.')
+  if (wholePart.length + Math.min(fractionPart.length, scale) > 30) {
+    return null
+  }
+  const kept = fractionPart.slice(0, scale).padEnd(scale, '0')
+  let value = BigInt(wholePart || '0') * 10n ** BigInt(scale) + BigInt(kept || '0')
+  const next = fractionPart.charAt(scale)
+  if (next !== '' && next >= '5') {
+    value += 1n
+  }
+  if (negative) {
+    value = -value
+  }
+  if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) {
+    return null
+  }
+  return Number(value)
+}
+
 /** Local-calendar YYYY-MM-DD for date inputs and report defaults. */
 export function todayDateString(): string {
   const now = new Date()

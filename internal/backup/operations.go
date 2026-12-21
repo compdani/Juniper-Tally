@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -35,6 +36,11 @@ const (
 var (
 	ErrConflict = errors.New("backup operation is not in the expected state")
 	ErrExpired  = errors.New("backup is expired or missing")
+	// ErrValidation marks a Stage failure caused by the uploaded bundle or the
+	// user's own state (size limit, too many staged uploads, unreadable or
+	// untrusted archive). Its message is safe to show; any other Stage error
+	// is internal.
+	ErrValidation = errors.New("backup upload was rejected")
 )
 
 var OwnerOptions = access.CompanyAuthOptions{
@@ -206,12 +212,12 @@ func (s *Operations) Stage(ctx context.Context, app core.App, input io.Reader, u
 		return Status{}, err
 	}
 	if n > MaxUploadBytes {
-		return Status{}, errors.New("bundle exceeds the upload size limit")
+		return Status{}, validationError("bundle exceeds the upload size limit")
 	}
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {
 		return Status{}, err
 	}
-	preview, err := PreviewBundle(ctx, app, f.Name(), trusted)
+	preview, err := stagePreview(ctx, app, f.Name(), trusted)
 	if err != nil {
 		return Status{}, err
 	}
@@ -231,6 +237,54 @@ func (s *Operations) Stage(ctx context.Context, app core.App, input io.Reader, u
 	return s.status(app, rec), nil
 }
 
+// validationError is a user-facing Stage rejection.
+func validationError(message string) error {
+	return &stageValidationError{message: message}
+}
+
+// ValidationMessage returns the user-facing text of an ErrValidation error,
+// or "" when err is not a validation error.
+func ValidationMessage(err error) string {
+	var v *stageValidationError
+	if errors.As(err, &v) {
+		return v.message
+	}
+	return ""
+}
+
+type stageValidationError struct {
+	message string
+	cause   error
+}
+
+func (e *stageValidationError) Error() string { return e.message }
+func (e *stageValidationError) Unwrap() []error {
+	if e.cause == nil {
+		return []error{ErrValidation}
+	}
+	return []error{ErrValidation, e.cause}
+}
+
+// stagePreview is PreviewBundle with its errors classified: a bundle that
+// cannot be read or verified is a validation error; registry and user
+// matching failures stay internal.
+func stagePreview(ctx context.Context, app core.App, filename string, trusted []ed25519.PublicKey) (Preview, error) {
+	tables, err := registry(app)
+	if err != nil {
+		return Preview{}, err
+	}
+	a, err := readArchive(ctx, filename, trusted, tables)
+	if err != nil {
+		if ctx.Err() != nil {
+			return Preview{}, err
+		}
+		return Preview{}, &stageValidationError{message: err.Error(), cause: err}
+	}
+	defer a.Close()
+	matches, matched, err := matchUsers(ctx, app, a, "")
+	return Preview{a.manifest.Name, len(matches), matched, a.manifest.Version}, err
+}
+
 // An upload is kept for a week, so one user cannot fill the disk with them.
 const maxStaged = 3
 
@@ -241,7 +295,7 @@ func (s *Operations) stagedRoom(app core.App, user string) error {
 		return err
 	}
 	if staged >= maxStaged {
-		return errors.New("cancel an earlier uploaded backup before uploading another")
+		return validationError("cancel an earlier uploaded backup before uploading another")
 	}
 	return nil
 }

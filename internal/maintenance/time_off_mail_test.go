@@ -336,6 +336,8 @@ func TestTimeOffNoticesUseLaravelSubjectsAndText(t *testing.T) {
 	awaitingID := enqueueTimeOffMail(t, f, ledger.TimeOffAwaitingOutboxKind,
 		"awaiting:"+f.request.Id+":"+f.user.Id,
 		ledger.TimeOffNoticePayload{RequestID: f.request.Id, UserID: f.user.Id})
+	runTimeOffMailWorker(t, f)
+	waitTimeOffOutboxState(t, f.app, awaitingID, "delivered")
 	f.request.Set("status", "approved")
 	f.request.Set("decided_by_user", f.user.Id)
 	f.request.Set("decided_at", time.Now().UTC())
@@ -347,8 +349,12 @@ func TestTimeOffNoticesUseLaravelSubjectsAndText(t *testing.T) {
 		"decided:"+f.request.Id, ledger.TimeOffNoticePayload{RequestID: f.request.Id})
 	staleID := enqueueTimeOffMail(t, f, ledger.TimeOffDecidedOutboxKind,
 		"decided-stale:"+f.request.Id, ledger.TimeOffNoticePayload{RequestID: f.request.Id, Status: "denied"})
-	runTimeOffMailWorker(t, f)
-	waitTimeOffOutboxState(t, f.app, awaitingID, "delivered")
+	// Payroll already confirmed the request, so a late awaiting notice is
+	// cancelled instead of asking for a confirmation that already happened.
+	lateAwaitingID := enqueueTimeOffMail(t, f, ledger.TimeOffAwaitingOutboxKind,
+		"awaiting-late:"+f.request.Id+":"+f.user.Id,
+		ledger.TimeOffNoticePayload{RequestID: f.request.Id, UserID: f.user.Id})
+	waitTimeOffOutboxState(t, f.app, lateAwaitingID, "cancelled")
 	waitTimeOffOutboxState(t, f.app, staleID, "cancelled")
 	waitTimeOffOutboxState(t, f.app, decidedID, "delivered")
 

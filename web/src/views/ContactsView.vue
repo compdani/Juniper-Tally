@@ -720,12 +720,20 @@ onMounted(() => {
   }
 })
 
+let referenceRequest = 0
+
 async function loadReferenceData(): Promise<boolean> {
+  const request = ++referenceRequest
+  const stale = () => request !== referenceRequest
   const companySlug = slug.value
   const purpose = pickerRole.value === 'vendor' ? 'vendors' : pickerRole.value === 'customer' ? 'customers' : null
   pickerError.value = ''
   if (!purpose && !props.referenceApi) {
-    if (props.currencyApi) currencySettings.value = await currencyApi.getSettings(companySlug)
+    if (props.currencyApi) {
+      const settings = await currencyApi.getSettings(companySlug)
+      if (stale()) return false
+      currencySettings.value = settings
+    }
     return true
   }
   const reference = props.referenceApi ?? formReferenceOptions(purpose!)
@@ -738,15 +746,21 @@ async function loadReferenceData(): Promise<boolean> {
         purpose === 'vendors' ? formAccountOptions(companySlug, purpose) : Promise.resolve([]),
       props.currencyApi || !purpose ? undefined : referenceListsApi.formOptions<{ code: string }>(companySlug, purpose, 'currencies'),
     ])
+    // A newer company or form opened while these loaded: drop the old lists.
+    if (stale()) return false
     paymentTerms.value = terms.items.filter((row) => row.is_active)
     taxCodes.value = codes.items.filter((row) => row.is_active)
     paymentMethods.value = (methods?.items ?? []).filter((row) => row.is_active)
     accounts.value = accountRows
     pickerCurrencies.value = (currencies?.items ?? []).map(({ code }) => ({ code, label: code }))
-    if (props.currencyApi) currencySettings.value = await currencyApi.getSettings(companySlug)
+    if (props.currencyApi) {
+      const settings = await currencyApi.getSettings(companySlug)
+      if (stale()) return false
+      currencySettings.value = settings
+    }
     return true
   } catch (err) {
-    pickerError.value = describe(err)
+    if (!stale()) pickerError.value = describe(err)
     return false
   }
 }

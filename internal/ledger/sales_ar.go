@@ -360,7 +360,7 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 	}
 
 	var out InvoiceResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, options)
 		if err != nil {
 			return err
@@ -584,7 +584,7 @@ func (s *Service) postInvoiceWithOptions(ctx context.Context, actor *access.Prin
 		return InvoiceResult{}, access.ErrInvalidActor
 	}
 	var out InvoiceResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, authOptions)
 		if err != nil {
 			return err
@@ -684,7 +684,7 @@ func postDraftInvoiceInTx(ctx context.Context, txApp core.App, tenant *access.Au
 	// receipts when the company opts in. The GL already credited AR; this only
 	// attaches the existing credit to this invoice.
 	if tenant.Company.GetBool("auto_apply_customer_credits") {
-		if err := autoApplyCustomerCreditsInTx(txApp, tenant.Company.Id, inv); err != nil {
+		if err := autoApplyCustomerCreditsInTx(txApp, tenant.Company, inv); err != nil {
 			return err
 		}
 		// The application recomputed amount_paid/status on its own record; keep
@@ -714,7 +714,7 @@ func (s *Service) VoidInvoice(ctx context.Context, actor *access.Principal, comp
 		return InvoiceResult{}, access.ErrInvalidActor
 	}
 	var out InvoiceResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, salesARAuthOptions)
 		if err != nil {
 			return err
@@ -770,7 +770,7 @@ func (s *Service) DeleteDraftInvoice(ctx context.Context, actor *access.Principa
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return access.ErrInvalidActor
 	}
-	return s.app.RunInTransaction(func(txApp core.App) error {
+	return s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, salesARAuthOptions)
 		if err != nil {
 			return err
@@ -811,7 +811,7 @@ func (s *Service) SaveCreditMemo(ctx context.Context, actor *access.Principal, c
 	}
 
 	var out CreditMemoResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, creditMemoAuthOptions)
 		if err != nil {
 			return err
@@ -935,7 +935,7 @@ func (s *Service) PostCreditMemo(ctx context.Context, actor *access.Principal, c
 		return CreditMemoResult{}, access.ErrInvalidActor
 	}
 	var out CreditMemoResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, creditMemoAuthOptions)
 		if err != nil {
 			return err
@@ -1040,7 +1040,7 @@ func (s *Service) VoidCreditMemo(ctx context.Context, actor *access.Principal, c
 		return CreditMemoResult{}, access.ErrInvalidActor
 	}
 	var out CreditMemoResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, creditMemoAuthOptions)
 		if err != nil {
 			return err
@@ -1097,7 +1097,7 @@ func (s *Service) DeleteDraftCreditMemo(ctx context.Context, actor *access.Princ
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return access.ErrInvalidActor
 	}
-	return s.app.RunInTransaction(func(txApp core.App) error {
+	return s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, creditMemoAuthOptions)
 		if err != nil {
 			return err
@@ -1135,7 +1135,7 @@ func (s *Service) SaveCustomerReceipt(ctx context.Context, actor *access.Princip
 	}
 
 	var out CustomerReceiptResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, receiptAuthOptions)
 		if err != nil {
 			return err
@@ -1292,7 +1292,7 @@ func (s *Service) DeleteDraftCustomerReceipt(ctx context.Context, actor *access.
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return access.ErrInvalidActor
 	}
-	return s.app.RunInTransaction(func(txApp core.App) error {
+	return s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, receiptAuthOptions)
 		if err != nil {
 			return err
@@ -1323,7 +1323,7 @@ func (s *Service) PostCustomerReceipt(ctx context.Context, actor *access.Princip
 		return CustomerReceiptResult{}, access.ErrInvalidActor
 	}
 	var out CustomerReceiptResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, receiptAuthOptions)
 		if err != nil {
 			return err
@@ -1445,7 +1445,7 @@ func (s *Service) VoidCustomerReceipt(ctx context.Context, actor *access.Princip
 		return CustomerReceiptResult{}, access.ErrInvalidActor
 	}
 	var out CustomerReceiptResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, receiptAuthOptions)
 		if err != nil {
 			return err

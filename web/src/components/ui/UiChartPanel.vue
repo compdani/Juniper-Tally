@@ -55,8 +55,11 @@ function config(dark: boolean, exporting = false): ChartConfiguration<'bar'> {
 
 function draw(): void {
   const node = canvas.value
-  if (!node || !node.getContext('2d')) return
+  // Drop the old chart first: when the canvas leaves (empty data) the early
+  // return below must not keep a chart bound to a detached node.
   chart?.destroy()
+  chart = undefined
+  if (!node || !node.getContext('2d')) return
   chart = new Chart(node, config(document.documentElement.dataset.theme === 'dark'))
   if (!themeObserver) {
     themeObserver = new MutationObserver(draw)
@@ -67,7 +70,9 @@ function draw(): void {
 watch([canvas, () => props.series, () => props.labels, () => props.currency], draw, { flush: 'post' })
 onBeforeUnmount(() => {
   chart?.destroy()
+  chart = undefined
   themeObserver?.disconnect()
+  themeObserver = undefined
 })
 
 function capture(): string {

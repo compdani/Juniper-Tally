@@ -216,9 +216,16 @@ func findContact(ctx context.Context, app core.App, tenant *access.AuthorizedTen
 	if name == "" {
 		return "Please provide a contact name to search for.", errInvalidArguments
 	}
+	scope, err := contactAccessFor(app, tenant)
+	if err != nil {
+		return "", err
+	}
+	if !scope.customers && !scope.vendors {
+		return "", &actionError{"This credential does not have permission to read customers or vendors."}
+	}
 	var contacts []*core.Record
-	err := app.RecordQuery("contacts").WithContext(ctx).AndWhere(dbx.NewExp(`
-		company = {:company} AND COALESCE(deleted_at, '') = '' AND
+	err = app.RecordQuery("contacts").WithContext(ctx).AndWhere(dbx.NewExp(`
+		company = {:company} AND COALESCE(deleted_at, '') = '' AND `+scope.sql()+` AND
 		(instr(lower(display_name), lower({:query})) > 0 OR instr(lower(company_name), lower({:query})) > 0)
 	`, dbx.Params{"company": tenant.Company.Id, "query": name})).OrderBy("display_name", "public_id").Limit(25).All(&contacts)
 	if err != nil {
@@ -230,7 +237,7 @@ func findContact(ctx context.Context, app core.App, tenant *access.AuthorizedTen
 	if len(contacts) > 1 {
 		out := []string{fmt.Sprintf("Multiple contacts match %q. Please be more specific:", name)}
 		for _, contact := range contacts {
-			out = append(out, "- "+contactLabel(contact))
+			out = append(out, "- "+scopedContactLabel(scope, contact))
 		}
 		return lines(out)
 	}
@@ -240,12 +247,21 @@ func findContact(ctx context.Context, app core.App, tenant *access.AuthorizedTen
 	if err != nil {
 		return "", err
 	}
-	out := []string{contactLabel(contact)}
+	out := []string{scopedContactLabel(scope, contact)}
+	readable := func(kind string) bool {
+		if kind == "ar" {
+			return scope.customers
+		}
+		return scope.vendors
+	}
 	for _, section := range []struct {
 		kind, flag, heading string
 	}{
 		{"ar", "is_customer", "Receivable"}, {"ap", "is_vendor", "Payable"},
 	} {
+		if !readable(section.kind) {
+			continue
+		}
 		isAR := section.kind == "ar"
 		balance, err := agingTotalsForContact(ctx, app, tenant, contact, isAR)
 		if err != nil {
@@ -258,7 +274,7 @@ func findContact(ctx context.Context, app core.App, tenant *access.AuthorizedTen
 	}{
 		{"ar", "is_customer", "Receivable"}, {"ap", "is_vendor", "Payable"},
 	} {
-		if !contact.GetBool(section.flag) {
+		if !readable(section.kind) || !contact.GetBool(section.flag) {
 			continue
 		}
 		tables, err := reporting.ContactStatement(ctx, app, tenant, reporting.Parameters{
@@ -284,6 +300,14 @@ func findContact(ctx context.Context, app core.App, tenant *access.AuthorizedTen
 		}
 	}
 	return lines(out)
+}
+
+func scopedContactLabel(scope contactAccess, contact *core.Record) string {
+	name := contact.GetString("display_name")
+	if role := scope.roles(contact); role != "" {
+		name += " (" + role + ")"
+	}
+	return name
 }
 
 func contactLabel(contact *core.Record) string {

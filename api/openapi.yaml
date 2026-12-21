@@ -10,10 +10,12 @@ info:
     company server-side; there is no company id in the URL. Manage keys under
     Settings → API keys.
 
-    **Scopes** — keys may be restricted to `{domain}:{read|write}` abilities
-    (`sales`, `purchases`, `banking`, `accounting`, `inventory`, `tax`,
-    `settings`). A `write` scope implies the matching `read`. A key with no
-    scopes has full access. Read endpoints require `:read`; writes require `:write`.
+    **Abilities** — keys require explicit abilities. Grant either the single
+    `*` ability for full access, or a list of `{target}:{read|write}` abilities
+    where the target is a domain (`sales`, `purchases`, `banking`,
+    `accounting`, `inventory`, `tax`, `settings`) or a resource such as
+    `invoices:read` or `bills:write`. A `write` ability implies the matching
+    `read`. Read endpoints require `:read`; writes require `:write`.
     Every operation can answer **401** (missing or invalid key), **403** (key
     lacks the scope) and **429** (rate limited); 401 and 403 are shown on the list
     operations only and not repeated on every write.
@@ -23,8 +25,8 @@ info:
     decimal strings.
 
     **Rate limits** — 120 requests/minute per IP and 60 requests/minute per key,
-    whichever is hit first. Exceeding either returns **429** with the standard
-    `Retry-After` and `X-RateLimit-*` headers. The throttle runs before key
+    whichever is hit first. Exceeding either returns **429** with a
+    `Retry-After` header. The throttle runs before key
     authentication, so malformed keys are limited too.
 
     **Pagination, filtering & sorting** — list endpoints return `data`, `meta`

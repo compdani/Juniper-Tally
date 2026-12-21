@@ -35,7 +35,7 @@ type ScheduledReportEmail struct {
 
 var ErrReportEmailUnavailable = errors.New("the schedule has no available reports")
 
-var reportEmailSchedule = jobs.Schedule{Kind: ReportEmailsKind, Hour: 7}
+var reportEmailSchedule = jobs.Schedule{Kind: ReportEmailsKind, Hour: 12}
 
 func (s *Service) fanOutReportEmails(ctx context.Context, lease *jobs.Lease) error {
 	return fanOutCompanies(ctx, lease, ReportEmailsCompanyKind, `
@@ -53,7 +53,13 @@ func (s *Service) reportEmailsForCompany(ctx context.Context, lease *jobs.Lease)
 	if err != nil || !company.GetBool("active") || company.GetString("deleted_at") != "" {
 		return err
 	}
-	at := time.Now()
+	// The scheduled window, not the moment a worker picks the job up, decides
+	// which day is due, so a delayed or retried run sends the same set.
+	window, err := lease.Work().Window()
+	if err != nil {
+		return err
+	}
+	at := window.Start
 	today, err := reportEmailDate(company, at)
 	if err != nil {
 		return err
@@ -295,7 +301,7 @@ func (s *Service) SendDueReportEmailsNow(ctx context.Context, companyID string) 
 		if err := ctx.Err(); err != nil {
 			return sent, errors.Join(append(failures, err)...)
 		}
-		found, err := jobs.RunOne(ctx, s.app, jobs.Handler{Queue: jobs.Outbox, Serial: true, Kind: ReportEmailKind, Run: s.sendScheduledReport})
+		found, err := jobs.RunOneForCompany(ctx, s.app, companyID, jobs.Handler{Queue: jobs.Outbox, Serial: true, Kind: ReportEmailKind, Run: s.sendScheduledReport})
 		if err != nil {
 			failures = append(failures, err)
 		}

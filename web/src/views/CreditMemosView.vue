@@ -509,6 +509,7 @@ function openRefund(): void {
 }
 
 async function submitRefund(): Promise<void> {
+  if (busy.value) return
   const current = memoRecord.value
   if (!current || !options.value) return
   const cents = parseDecimalToCents(refundAmount.value)

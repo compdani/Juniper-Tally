@@ -371,12 +371,21 @@ function receiptRowFromLine(line: DepositLine, source: 'sales' | 'customer'): Re
   }
 }
 
+let listGeneration = 0
+
 async function refreshList(): Promise<void> {
-  await perform(async () => {
+  // Not routed through perform(): a newer page or search must never be
+  // skipped because an older list request is still in flight.
+  const generation = ++listGeneration
+  errorText.value = ''
+  try {
     const page = await api.listDeposits(slug.value, { search: search.value, page: listPage.value, per_page: 25 })
+    if (generation !== listGeneration) return
     deposits.value = page.items
     listMeta.value = page.meta ?? null
-  })
+  } catch (err) {
+    if (generation === listGeneration) errorText.value = describe(err)
+  }
 }
 
 function depositQuery(): Record<string, string> {
@@ -398,13 +407,18 @@ function changeDepositPage(page: number): void {
   void refreshList()
 }
 
+let routeGeneration = 0
+
 async function loadRoute(): Promise<void> {
+  const generation = ++routeGeneration
+  const stale = () => generation !== routeGeneration
   loading.value = true
   errorText.value = ''
   statusText.value = ''
   loadError.value = ''
   formError.value = ''
   await lock.release()
+  if (stale()) return
   current.value = null
   receiptSort.value = 'date'
   receiptDescending.value = false
@@ -413,6 +427,7 @@ async function loadRoute(): Promise<void> {
   if (isCreate.value) {
     try {
       await loadDirectory()
+      if (stale()) return
       resetForm()
       const sourceID = Number(route.query.from)
       if (Number.isSafeInteger(sourceID) && sourceID > 0) {
@@ -424,8 +439,10 @@ async function loadRoute(): Promise<void> {
       }
       await loadReceipts(null)
     } catch (err) {
+      if (stale()) return
       loadError.value = describe(err)
     }
+    if (stale()) return
     loading.value = false
     return
   }
@@ -438,6 +455,7 @@ async function loadRoute(): Promise<void> {
     try {
       await loadDirectory()
       const detail = await api.getDeposit(slug.value, routeID.value)
+      if (stale()) return
       current.value = detail
       if (isEdit.value) {
         if (detail.status === 'voided') {
@@ -448,8 +466,10 @@ async function loadRoute(): Promise<void> {
         }
       }
     } catch (err) {
+      if (stale()) return
       loadError.value = describe(err)
     }
+    if (stale()) return
     loading.value = false
     return
   }
@@ -458,8 +478,9 @@ async function loadRoute(): Promise<void> {
   } catch {
     // The list still works without optional reference data.
   }
+  if (stale()) return
   await refreshList()
-  loading.value = false
+  if (!stale()) loading.value = false
 }
 
 watch(() => route.fullPath, () => { void loadRoute() }, { immediate: true })

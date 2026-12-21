@@ -111,11 +111,23 @@ func readOpenDocumentCSV(r io.Reader, label string) ([][]string, error) {
 	reader.FieldsPerRecord = -1
 	reader.LazyQuotes = true
 
-	records, err := reader.ReadAll()
-	if err != nil {
-		return nil, fmt.Errorf("quickbooks: read %s CSV: %w", label, err)
+	// A QuickBooks report carries a short preamble before its header, so
+	// allow a little slack beyond MaxCSVRows data rows.
+	const maxRecords = MaxCSVRows + 64
+	records := make([][]string, 0, 64)
+	for {
+		record, err := reader.Read()
+		if errors.Is(err, io.EOF) {
+			return records, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("quickbooks: read %s CSV: %w", label, err)
+		}
+		if len(records) >= maxRecords {
+			return nil, ErrTooManyRows
+		}
+		records = append(records, record)
 	}
-	return records, nil
 }
 
 // openInvoiceFormat mirrors isQuickBooksFormat. Detection is limited to the
@@ -162,6 +174,9 @@ func parseTemplateOpenInvoices(records [][]string) (OpenInvoicesFile, error) {
 		// cells past the header do not count.
 		if !itemsRowHasValue(cells, len(headers)) {
 			continue
+		}
+		if len(file.Rows) >= MaxCSVRows {
+			return OpenInvoicesFile{}, ErrTooManyRows
 		}
 
 		rowNumber := len(file.Rows) + 2
@@ -503,6 +518,9 @@ func ParseOpenBills(r io.Reader) (OpenBillsFile, error) {
 	for _, cells := range records[1:] {
 		if !itemsRowHasValue(cells, len(headers)) {
 			continue
+		}
+		if len(bills.Rows) >= MaxCSVRows {
+			return OpenBillsFile{}, ErrTooManyRows
 		}
 
 		rowNumber := len(bills.Rows) + 2

@@ -596,9 +596,12 @@ func (m *Manager) SetClock(now func() time.Time) {
 // one. recordID is the PocketBase record id, not the public numeric id.
 //
 // A live lease returns *Locked and does not call write. Otherwise write runs,
-// and the conflict version is replaced on txApp whether write returns an
-// error or not. That version update commits only when txApp's transaction
-// commits.
+// and when it succeeds the conflict version is replaced on txApp. A failed
+// write never moves the version, even when the caller (improperly) passes an
+// app outside a transaction. The version update commits only when txApp's
+// transaction commits. A write that deletes (or soft-deletes) the record
+// still moves the version, so a stale editor cannot save over the deletion;
+// Prune clears the row later.
 func GuardMachineWrite(txApp core.App, companyID, resource, recordID string, write func() error) error {
 	return New(nil, nil).GuardMachineWrite(txApp, companyID, resource, recordID, write)
 }
@@ -625,14 +628,10 @@ func (m *Manager) GuardMachineWrite(txApp core.App, companyID, resource, recordI
 	if write == nil {
 		return errMissingWrite
 	}
-	writeErr := write()
-	if touchErr := m.touch(txApp, companyID, resource, recordID); touchErr != nil {
-		if writeErr != nil {
-			return fmt.Errorf("%w (edit lock version update: %v)", writeErr, touchErr)
-		}
-		return touchErr
+	if err := write(); err != nil {
+		return err
 	}
-	return writeErr
+	return m.touch(txApp, companyID, resource, recordID)
 }
 
 // Touch replaces the conflict version for a derived write. It does not refuse

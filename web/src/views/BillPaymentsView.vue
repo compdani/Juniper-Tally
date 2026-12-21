@@ -7,6 +7,7 @@ import UiIcon from '@/components/ui/UiIcon.vue'
 import UiContactCombo from '@/components/ui/UiContactCombo.vue'
 import UiAccountCombo from '@/components/ui/UiAccountCombo.vue'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
+import { loadPDFIntoTab, openPendingTab } from '@/documents/pdf'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -349,10 +350,15 @@ function buildPayload(): BillPaymentWritePayload | null {
 }
 
 async function save(print = false): Promise<void> {
+  if (busy.value) return
   const payload = buildPayload()
   if (!payload) return
   const current = editing.value
-  await perform(async () => {
+  // Open the cheque tab now, while the click still carries user activation;
+  // the PDF is fetched with the staff Bearer token once the save completes.
+  const tab = print && isChequeMethod.value ? openPendingTab() : null
+  let printed = false
+  const saved = await perform(async () => {
     let result: BillPaymentResult
     if (current) {
       const claimed = await lock.begin(slug.value, 'bill_payments', current.record_id ?? '')
@@ -370,18 +376,18 @@ async function save(print = false): Promise<void> {
       result = await api.createBillPayment(slug.value, payload)
     }
     statusText.value = current ? t('billPaymentsUpdated') : t('billPaymentsCreated')
-    if (print && result!.is_cheque) {
-      window.open(
-        `/api/lineledger/companies/${encodeURIComponent(slug.value)}/bill-payments/${result!.id}/print-cheque`,
-        '_blank',
-        'noopener',
-      )
+    if (tab && result.is_cheque) {
+      printed = true
+      void loadPDFIntoTab(tab, slug.value, `bill-payments/${result.id}/print-cheque`).catch(() => {
+        errorText.value = t('billPaymentsPrintFailed')
+      })
     }
     await router.push({
       name: 'purchases-bill-payments-show',
-      params: { company: slug.value, id: String(result!.id) },
+      params: { company: slug.value, id: String(result.id) },
     })
   })
+  if (tab && (!saved || !printed)) tab.close()
 }
 
 async function voidPayment(): Promise<void> {

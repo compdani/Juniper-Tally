@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { identifierLabel } from '@/format'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { attachmentsApi, type AttachmentsApi } from '@/attachments/api'
@@ -50,6 +50,11 @@ const busy = ref(false)
 const errorText = ref('')
 const fieldError = ref('')
 const previewURL = ref('')
+
+function revokePreview(): void {
+  if (previewURL.value) URL.revokeObjectURL(previewURL.value)
+  previewURL.value = ''
+}
 
 const item = computed(() => detail.value?.item)
 const options = computed(() => detail.value?.options)
@@ -155,9 +160,11 @@ async function load(): Promise<void> {
     lines.value = (detail.value.defaults.lines ?? []).map(toEditable)
     if (lines.value.length === 0) addLine()
     clearContactNotOffered()
+    revokePreview()
     if (detail.value.item.attachment) {
       try {
         const downloaded = await filesApi.download(slug.value, detail.value.item.attachment.id)
+        revokePreview()
         previewURL.value = URL.createObjectURL(downloaded.blob)
       } catch {
         previewURL.value = ''
@@ -243,6 +250,7 @@ function buildPayload(): PromotionPayload | null {
 }
 
 async function promote(): Promise<void> {
+  if (busy.value) return
   const payload = buildPayload()
   if (!payload) return
   busy.value = true
@@ -272,6 +280,7 @@ function openPreview(): void {
 }
 
 onMounted(load)
+onBeforeUnmount(revokePreview)
 </script>
 
 <template>

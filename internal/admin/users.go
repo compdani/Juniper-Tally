@@ -359,6 +359,16 @@ func (s *Service) handleResetTwoFactor(e *core.RequestEvent) error {
 				return err
 			}
 		}
+		// A reset must not leave any second factor or live session behind:
+		// passkeys, pending ceremonies, MFA/OTP rows and existing tokens.
+		live.Set("two_factor_enrolled_at", "")
+		live.RefreshTokenKey()
+		if err := tx.Save(live); err != nil {
+			return err
+		}
+		if err := auth.DeleteAllPasskeysTx(tx, live); err != nil {
+			return err
+		}
 		if err := tx.DeleteAllMFAsByRecord(live); err != nil {
 			return err
 		}
@@ -427,7 +437,7 @@ func (s *Service) handleDisableUser(e *core.RequestEvent) error {
 		if err := tx.DeleteAllOTPsByRecord(live); err != nil {
 			return err
 		}
-		if err := revokeUserCredentials(tx, live.Id, s.opts.Now()); err != nil {
+		if err := revokeUserCredentials(tx, live, s.opts.Now()); err != nil {
 			return err
 		}
 		return s.recordAdminEventOn(tx, e, auth.EventUserDisabled, "", live.Id, live.Email(), map[string]any{
@@ -481,7 +491,13 @@ func (s *Service) handleEnableUser(e *core.RequestEvent) error {
 // rotate the auth secret (caller does), revoke every API key the user minted in
 // any company, inactivate their OAuth/MCP grants, and pause their scheduled
 // report emails. Re-enabling never restores these.
-func revokeUserCredentials(tx core.App, userID string, now time.Time) error {
+func revokeUserCredentials(tx core.App, user *core.Record, now time.Time) error {
+	userID := user.Id
+	// Registered passkeys sign in without the password, so a rotated
+	// password and token key alone would leave them working.
+	if err := auth.DeleteAllPasskeysTx(tx, user); err != nil {
+		return err
+	}
 	if _, err := tx.DB().NewQuery(`
 		UPDATE company_api_keys SET revoked_at = {:now}
 		WHERE created_by = {:user} AND revoked_at = ''

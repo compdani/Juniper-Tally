@@ -298,19 +298,26 @@ async function loadVendors(): Promise<FormContactOption[]> {
   return items
 }
 
+let listGeneration = 0
+let loadGeneration = 0
+
 async function refreshList(): Promise<void> {
+  const generation = ++listGeneration
   const page = await api.listBills(slug.value, {
     q: search.value.trim() || undefined,
     status: statusFilter.value || undefined,
     page: listPage.value,
     per_page: 25,
   })
+  if (generation !== listGeneration) return
   bills.value = page.items
   listMeta.value = page.meta ?? null
   homeCurrency.value = page.home_currency_code ?? ''
 }
 
 async function loadInitial(): Promise<void> {
+  const generation = ++loadGeneration
+  const stale = () => generation !== loadGeneration
   loading.value = true
   loadError.value = ''
   billRecord.value = null
@@ -320,6 +327,7 @@ async function loadInitial(): Promise<void> {
       (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'bills', route.params.id)),
       api.getBillOptions(slug.value),
     ])
+    if (stale()) return
     vendors.value = contactList
     accounts.value = accountList
     billOptions.value = options
@@ -328,6 +336,7 @@ async function loadInitial(): Promise<void> {
       const id = Number(route.params.id)
       const record =
         Number.isSafeInteger(id) && id > 0 ? await api.getBill(slug.value, id) : null
+      if (stale()) return
       if (!record && !formMode.value) {
         loadError.value = 'Bill not found.'
       }
@@ -341,21 +350,24 @@ async function loadInitial(): Promise<void> {
         openCreate()
       }
     } else {
+      const listRequest = ++listGeneration
       const page = await api.listBills(slug.value, {
         q: search.value.trim() || undefined,
         status: statusFilter.value || undefined,
         page: listPage.value,
         per_page: 25,
       })
+      if (stale()) return
+      if (listRequest !== listGeneration) return
       bills.value = page.items
       listMeta.value = page.meta ?? null
       if (page.home_currency_code) homeCurrency.value = page.home_currency_code
     }
     await loadDimensionOptions()
   } catch (err) {
-    loadError.value = describe(err)
+    if (!stale()) loadError.value = describe(err)
   } finally {
-    loading.value = false
+    if (!stale()) loading.value = false
   }
 }
 
@@ -684,24 +696,26 @@ async function postBillForm(): Promise<void> {
     return
   }
   await perform(async () => {
-    let saved: BillResult
+    let posted: BillResult | null = null
     if (editingBill.value) {
       const current = editingBill.value
-      let updated: BillResult | null = null
+      // Save and post under one lease so the post carries the same lock
+      // credentials; when someone else holds the record, nothing is written.
       await withLease(slug.value, 'bills', current.record_id, async () => {
-        updated = await api.updateBill(
+        const updated = await api.updateBill(
           slug.value,
           current.id,
           payload,
           lock.credentials.value,
         )
+        posted = await api.runBillAction(slug.value, updated.id, 'post', lock.credentials.value)
       })
-      saved = updated as unknown as BillResult
     } else {
-      saved = await api.createBill(slug.value, payload)
+      const saved = await api.createBill(slug.value, payload)
       await uploadPendingAttachments(saved.id)
+      posted = await api.runBillAction(slug.value, saved.id, 'post')
     }
-    const posted = await api.runBillAction(slug.value, saved.id, 'post', lock.credentials.value)
+    if (posted === null) return
     statusText.value = t('billsPosted', { no: billTitle(posted) })
     closeForm()
   })

@@ -173,12 +173,18 @@ func (s *Service) composeMail(delivery mailDelivery) ([]byte, []string, string, 
 		}
 		addresses, to = append(addresses, address.Address), append(to, address.String())
 	}
-	for _, recipient := range append(append([]string{}, delivery.Cc...), delivery.Bcc...) {
+	cc := make([]string, 0, len(delivery.Cc))
+	for i, recipient := range append(append([]string{}, delivery.Cc...), delivery.Bcc...) {
 		address, err := mail.ParseAddress(recipient)
 		if err != nil {
 			return nil, nil, "", jobs.ErrPermanent
 		}
 		addresses = append(addresses, address.Address)
+		if i < len(delivery.Cc) {
+			// The header carries the parsed, re-encoded form so a raw value
+			// can never inject header text or unencoded display names.
+			cc = append(cc, address.String())
+		}
 	}
 	from.Name = settings.Meta.SenderName
 	if delivery.SenderName != "" {
@@ -190,8 +196,8 @@ func (s *Service) composeMail(delivery mailDelivery) ([]byte, []string, string, 
 	var message bytes.Buffer
 	fmt.Fprintf(&message, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\n",
 		from.String(), strings.Join(to, ", "), mime.QEncoding.Encode("utf-8", delivery.Subject))
-	if len(delivery.Cc) > 0 {
-		fmt.Fprintf(&message, "Cc: %s\r\n", strings.Join(delivery.Cc, ", "))
+	if len(cc) > 0 {
+		fmt.Fprintf(&message, "Cc: %s\r\n", strings.Join(cc, ", "))
 	}
 	if delivery.ReplyTo != "" {
 		address, err := mail.ParseAddress(delivery.ReplyTo)
@@ -200,19 +206,28 @@ func (s *Service) composeMail(delivery mailDelivery) ([]byte, []string, string, 
 		}
 		fmt.Fprintf(&message, "Reply-To: %s\r\n", address.String())
 	}
-	if len(delivery.Attachments) == 0 {
+	switch {
+	case len(delivery.Attachments) > 0:
+		if err := writeAttachments(&message, delivery.Text, delivery.HTML, delivery.Attachments); err != nil {
+			return nil, nil, "", err
+		}
+	case delivery.HTML != "":
+		header, body, err := alternativeBody(delivery.Text, delivery.HTML)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		fmt.Fprintf(&message, "Content-Type: %s\r\n\r\n", header.Get("Content-Type"))
+		message.Write(body)
+	default:
 		fmt.Fprintf(&message, "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s\r\n", delivery.Text)
-	} else if err := writeAttachments(&message, delivery.Text, delivery.Attachments); err != nil {
-		return nil, nil, "", err
 	}
 	return message.Bytes(), addresses, from.Address, nil
 }
 
-func writeAttachments(message *bytes.Buffer, text string, attachments []mailAttachment) error {
-	mixed := multipart.NewWriter(message)
-	fmt.Fprintf(message, "Content-Type: %s\r\n\r\n", mime.FormatMediaType("multipart/mixed", map[string]string{"boundary": mixed.Boundary()}))
-	part, err := mixed.CreatePart(textproto.MIMEHeader{
-		"Content-Type": {"text/plain; charset=utf-8"}, "Content-Transfer-Encoding": {"quoted-printable"},
+// writeQuotedPart adds one quoted-printable text part of the given type.
+func writeQuotedPart(w *multipart.Writer, contentType, text string) error {
+	part, err := w.CreatePart(textproto.MIMEHeader{
+		"Content-Type": {contentType}, "Content-Transfer-Encoding": {"quoted-printable"},
 	})
 	if err != nil {
 		return err
@@ -221,8 +236,46 @@ func writeAttachments(message *bytes.Buffer, text string, attachments []mailAtta
 	if _, err := body.Write([]byte(text)); err != nil {
 		return err
 	}
-	if err := body.Close(); err != nil {
-		return err
+	return body.Close()
+}
+
+// alternativeBody renders the plain-text and HTML forms of one message as a
+// multipart/alternative body, plain text first as RFC 2046 requires.
+func alternativeBody(text, html string) (textproto.MIMEHeader, []byte, error) {
+	var buf bytes.Buffer
+	alt := multipart.NewWriter(&buf)
+	if err := writeQuotedPart(alt, "text/plain; charset=utf-8", text); err != nil {
+		return nil, nil, err
+	}
+	if err := writeQuotedPart(alt, "text/html; charset=utf-8", html); err != nil {
+		return nil, nil, err
+	}
+	if err := alt.Close(); err != nil {
+		return nil, nil, err
+	}
+	header := textproto.MIMEHeader{"Content-Type": {mime.FormatMediaType("multipart/alternative", map[string]string{"boundary": alt.Boundary()})}}
+	return header, buf.Bytes(), nil
+}
+
+func writeAttachments(message *bytes.Buffer, text, html string, attachments []mailAttachment) error {
+	mixed := multipart.NewWriter(message)
+	fmt.Fprintf(message, "Content-Type: %s\r\n\r\n", mime.FormatMediaType("multipart/mixed", map[string]string{"boundary": mixed.Boundary()}))
+	if html == "" {
+		if err := writeQuotedPart(mixed, "text/plain; charset=utf-8", text); err != nil {
+			return err
+		}
+	} else {
+		header, body, err := alternativeBody(text, html)
+		if err != nil {
+			return err
+		}
+		part, err := mixed.CreatePart(header)
+		if err != nil {
+			return err
+		}
+		if _, err := part.Write(body); err != nil {
+			return err
+		}
 	}
 	for _, attachment := range attachments {
 		part, err := mixed.CreatePart(textproto.MIMEHeader{

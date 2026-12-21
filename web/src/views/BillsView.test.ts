@@ -9,6 +9,7 @@ import BillsView from '@/views/BillsView.vue'
 import type { ContactRecord } from '@/contacts/api'
 import type { BillSummary, DocumentsApi } from '@/documents/api'
 import { en } from '@/i18n/en'
+import type { EditLocksApi } from '@/editlock/api'
 
 afterEach(() => {
   vi.clearAllMocks()
@@ -214,7 +215,7 @@ function makeFake(bills: BillSummary[] = [DRAFT, POSTED, VOIDED]) {
   }
 }
 
-async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/purchases/bills') {
+async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/purchases/bills', locks?: EditLocksApi) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -230,7 +231,7 @@ async function mountView(fake: ReturnType<typeof makeFake>, path = '/acme/purcha
 
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
   const wrapper = mount(BillsView, {
-    props: { api: fake.api, contacts: fake.contacts, accounts: fake.accounts, taxCodesApi: taxCodesApi as never },
+    props: { api: fake.api, contacts: fake.contacts, accounts: fake.accounts, taxCodesApi: taxCodesApi as never, ...(locks ? { locks } : {}) },
     global: { plugins: [router, i18n] },
   })
   await flushPromises()
@@ -704,4 +705,71 @@ describe('BillsView', () => {
     )
   })
 
+  it('saves and posts an edited bill under one edit lease', async () => {
+    const fake = makeFake()
+    vi.mocked(fake.api.getBill).mockResolvedValue({
+      ...bill({ id: 2, status: 'draft' }),
+      record_id: 'bill-rec-2',
+      contact_id: 4,
+      lines: [{
+        id: 1, account_id: 5, description: 'Supplies', quantity: '1', unit_price_cents: 50000,
+        line_subtotal_cents: 50000, line_tax_cents: 6500, line_total_cents: 56500, line_order: 1,
+      }],
+    } as never)
+    const order: string[] = []
+    const locks: EditLocksApi = {
+      acquire: vi.fn(async () => {
+        order.push('acquire')
+        return { acquired: true, token: 'bill-token', version: 'bill-v1' }
+      }),
+      heartbeat: vi.fn(async () => ({ status: 'held' as const })),
+      release: vi.fn(async () => {
+        order.push('release')
+      }),
+    }
+    vi.mocked(fake.api.updateBill).mockImplementation(async (_slug, id) => {
+      order.push('update')
+      return { ...bill({ id, status: 'draft' }), contact_id: 4, lines: [] } as never
+    })
+    fake.runBillAction.mockImplementation(async (_slug: string, id: number) => {
+      order.push('post')
+      return { ...bill({ id, status: 'posted' }), contact_id: 4, lines: [] }
+    })
+    const { wrapper } = await mountView(fake, '/acme/purchases/bills/2/edit', locks)
+    await wrapper.get('[data-testid="bill-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    const lease = { token: 'bill-token', version: 'bill-v1' }
+    expect(fake.api.updateBill).toHaveBeenCalledWith('acme', 2, expect.anything(), lease)
+    expect(fake.runBillAction).toHaveBeenCalledWith('acme', 2, 'post', lease)
+    expect(order.slice(order.lastIndexOf('acquire'))).toEqual(['acquire', 'update', 'post', 'release'])
+  })
+
+  it('neither saves nor posts when another member holds the bill', async () => {
+    const fake = makeFake()
+    vi.mocked(fake.api.getBill).mockResolvedValue({
+      ...bill({ id: 2, status: 'draft' }),
+      record_id: 'bill-rec-2',
+      contact_id: 4,
+      lines: [{
+        id: 1, account_id: 5, description: 'Supplies', quantity: '1', unit_price_cents: 50000,
+        line_subtotal_cents: 50000, line_tax_cents: 6500, line_total_cents: 56500, line_order: 1,
+      }],
+    } as never)
+    const locks: EditLocksApi = {
+      acquire: vi.fn(async () => ({ acquired: false, holder_name: 'Grace' })),
+      heartbeat: vi.fn(async () => ({ status: 'held' as const })),
+      release: vi.fn(async () => undefined),
+    }
+    const { wrapper } = await mountView(fake, '/acme/purchases/bills/2/edit', locks)
+    await wrapper.get('[data-testid="bill-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(fake.api.updateBill).not.toHaveBeenCalled()
+    expect(fake.runBillAction).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Grace is editing this record.')
+    expect(wrapper.find('[data-testid="bill-form"]').exists()).toBe(true)
+  })
 })

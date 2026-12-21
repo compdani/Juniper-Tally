@@ -38,7 +38,7 @@ func toHomeCents(company *core.Record, cents int64, currency, rate string) int64
 	remainder := new(big.Int).Rem(num, den)
 	absRemainder := new(big.Int).Abs(remainder)
 	absDen := new(big.Int).Abs(den)
-	if absRemainder.Cmp(new(big.Int).Mul(absDen, big.NewInt(2))) >= 0 {
+	if new(big.Int).Lsh(absRemainder, 1).Cmp(absDen) >= 0 {
 		if value.Sign() >= 0 {
 			quotient.Add(quotient, big.NewInt(1))
 		} else {

@@ -23,6 +23,7 @@ import {
   type ReportsApi,
   type TransferSummary,
   type TransferWritePayload,
+  transferHomeCurrency,
 } from '@/reports/api'
 
 const props = defineProps<{
@@ -143,25 +144,32 @@ async function perform(fn: () => Promise<void>): Promise<boolean> {
   }
 }
 
-function applyTransferSearch(): void {
-  listPage.value = 1
-  void router.replace({ query: {
+// A changed query reloads through the route watcher; only an unchanged URL
+// (the same search again) needs a direct reload.
+async function syncTransferQuery(): Promise<void> {
+  const before = route.fullPath
+  await router.replace({ query: {
     ...(search.value.trim() ? { q: search.value.trim() } : {}),
     ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
   } })
-  void load()
+  if (route.fullPath === before) await load()
+}
+
+function applyTransferSearch(): void {
+  listPage.value = 1
+  void syncTransferQuery()
 }
 
 function changeTransferPage(page: number): void {
   listPage.value = Math.max(1, page)
-  void router.replace({ query: {
-    ...(search.value.trim() ? { q: search.value.trim() } : {}),
-    ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
-  } })
-  void load()
+  void syncTransferQuery()
 }
 
+let loadGeneration = 0
+
 async function load(): Promise<void> {
+  const generation = ++loadGeneration
+  const stale = () => generation !== loadGeneration
   loading.value = true
   loadError.value = ''
   try {
@@ -169,30 +177,32 @@ async function load(): Promise<void> {
       api.listTransfers(slug.value, { q: search.value.trim() || undefined, page: listPage.value, per_page: 25 }),
       (props.accounts?.listAllAccounts(slug.value) ?? formAccountOptions(slug.value, 'transfers', route.params.id)),
     ])
+    if (stale()) return
     transfers.value = page.items
     listMeta.value = page.meta ?? null
     accounts.value = accountList
-    homeCurrency.value =
-      (company.value as unknown as { currency_code?: string } | undefined)?.currency_code || 'USD'
-    if (showMode.value) {
-      const id = Number(route.params.id)
-      if (Number.isSafeInteger(id) && id > 0) {
-        detail.value = await api.getTransfer(slug.value, id)
-      }
+    let record: TransferSummary | null = null
+    const id = Number(route.params.id)
+    const hasID = Number.isSafeInteger(id) && id > 0
+    if ((showMode.value || mode.value === 'banking-transfers-edit') && hasID) {
+      record = await api.getTransfer(slug.value, id)
+      if (stale()) return
+    }
+    homeCurrency.value = transferHomeCurrency(page, record) || 'USD'
+    if (showMode.value && record) {
+      detail.value = record
     }
     if (formMode.value) {
-      const id = Number(route.params.id)
-      if (mode.value === 'banking-transfers-edit' && Number.isSafeInteger(id) && id > 0) {
-        const record = await api.getTransfer(slug.value, id)
+      if (mode.value === 'banking-transfers-edit' && record) {
         await openEdit(record)
       } else if (mode.value === 'banking-transfers-create') {
         await openCreate()
       }
     }
   } catch (err) {
-    loadError.value = describe(err)
+    if (!stale()) loadError.value = describe(err)
   } finally {
-    loading.value = false
+    if (!stale()) loading.value = false
   }
 }
 

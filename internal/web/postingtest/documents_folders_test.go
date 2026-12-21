@@ -191,6 +191,19 @@ func TestDocumentFolderPrivacyAndSectionGates(t *testing.T) {
 		t.Fatalf("private folder leaked to a non-viewer: %+v", visible.Items)
 	}
 	env.doJSON(http.MethodGet, base+"/documents/folders/"+docItoa(folderID), "", documentsTok, http.StatusForbidden)
+	// The cross-record attachment index must not edit private folder files.
+	env.doJSON(http.MethodPut, base+"/documents/attachments/"+attachmentID,
+		`{"description":"overwritten by a non-viewer"}`, documentsTok, http.StatusNotFound)
+	env.doJSON(http.MethodPut, base+"/documents/attachments/"+attachmentID,
+		`{"description":"owner via index"}`, env.ownerTok, http.StatusNotFound)
+	var folderFileDescription string
+	if err := env.app.DB().NewQuery("SELECT description FROM attachments WHERE id = {:id}").
+		Bind(dbx.Params{"id": attachmentID}).Row(&folderFileDescription); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(folderFileDescription, "overwritten") || strings.Contains(folderFileDescription, "owner via index") {
+		t.Fatalf("folder file description changed through the attachment index: %q", folderFileDescription)
+	}
 	req = httptest.NewRequest(http.MethodGet, base+"/attachments/"+attachmentID+"/download", nil)
 	req.Header.Set("Authorization", "Bearer "+documentsTok)
 	rec = httptest.NewRecorder()
@@ -218,6 +231,14 @@ func TestDocumentFolderPrivacyAndSectionGates(t *testing.T) {
 	response, _ := downloadAttachment(t, env, documentsTok, attachmentID)
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("shared download status = %d", response.StatusCode)
+	}
+	if csp := response.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || !strings.Contains(csp, "frame-ancestors 'self'") {
+		t.Fatalf("attachment download CSP = %q", csp)
+	}
+
+	// The attachment index clamps nonsensical pages instead of erroring.
+	for _, page := range []string{"-5", "0", "9223372036854775807"} {
+		env.doJSON(http.MethodGet, base+"/documents/attached?page="+page, "", env.ownerTok, http.StatusOK)
 	}
 	env.uploadFiles(env.attachmentPath("document_folder", folderID), "files", documentsTok,
 		map[string][]byte{"viewer.pdf": []byte("%PDF-1.4 viewer")}, http.StatusForbidden)
@@ -283,4 +304,40 @@ func newOtherCompany(t *testing.T, env *documentsInboxEnv) (*core.Record, string
 
 func docItoa(value int64) string {
 	return strconv.FormatInt(value, 10)
+}
+
+func TestDeleteFolderRemovesMoreThanFiveHundredChildren(t *testing.T) {
+	env := newDocumentsInboxEnv(t)
+	base := "/api/lineledger/companies/juniper-us"
+	folder := readJSONBody[map[string]any](t, env.doJSON(http.MethodPost, base+"/documents/folders",
+		`{"name":"Big"}`, env.ownerTok, http.StatusCreated))
+	folderID := int64(folder["id"].(float64))
+	parent, err := env.app.FindFirstRecordByFilter("document_folders", "company = {:company} && public_id = {:id}",
+		dbx.Params{"company": env.company.Id, "id": folderID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const children = 505
+	for i := 0; i < children; i++ {
+		child := core.NewRecord(parent.Collection())
+		child.Load(parent.PublicExport())
+		child.Id = ""
+		child.MarkAsNew()
+		child.Set("id", "")
+		child.Set("public_id", folderID+int64(i)+1)
+		child.Set("name", "Child "+docItoa(int64(i)))
+		child.Set("parent_folder", parent.Id)
+		if err := env.app.Save(child); err != nil {
+			t.Fatalf("seed child %d: %v", i, err)
+		}
+	}
+	env.doJSON(http.MethodDelete, base+"/documents/folders/"+docItoa(folderID), "", env.ownerTok, http.StatusNoContent)
+	var remaining int
+	if err := env.app.DB().NewQuery("SELECT COUNT(*) FROM document_folders WHERE parent_folder = {:parent} AND deleted_at = ''").
+		Bind(dbx.Params{"parent": parent.Id}).Row(&remaining); err != nil {
+		t.Fatal(err)
+	}
+	if remaining != 0 {
+		t.Fatalf("%d child folders survived the delete", remaining)
+	}
 }

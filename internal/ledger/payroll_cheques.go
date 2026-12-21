@@ -34,7 +34,9 @@ func (s *Service) IssuePayrollCheques(ctx context.Context, actor *access.Princip
 		return nil, fmt.Errorf("%w: specify a positive starting cheque number", ErrInvalidDocument)
 	}
 	results := []PayrollChequeResult{}
-	err := s.app.RunInTransaction(func(app core.App) error {
+	err := s.runV1Tx(ctx, func(app core.App) error {
+		// A retried attempt starts from a clean result list.
+		results = results[:0]
 		tenant, err := s.authorizer.AuthorizeInTx(app, actor, companyID, payrollAuthOptions)
 		if err != nil {
 			return err
@@ -55,8 +57,10 @@ func (s *Service) IssuePayrollCheques(ctx context.Context, actor *access.Princip
 		issued := make(map[string]bool, len(existing))
 		var paid int
 		for _, cheque := range existing {
-			issued[cheque.GetString("pay_run_item")] = true
+			// A voided cheque no longer pays its item, so the item can be
+			// reissued and still counts toward reaching "paid".
 			if cheque.GetString("status") == "posted" {
+				issued[cheque.GetString("pay_run_item")] = true
 				paid++
 			}
 		}
@@ -172,7 +176,7 @@ func (s *Service) IssuePayrollCheques(ctx context.Context, actor *access.Princip
 }
 
 func (s *Service) VoidPayrollCheque(ctx context.Context, actor *access.Principal, companyID string, id int64) error {
-	return s.app.RunInTransaction(func(app core.App) error {
+	return s.runV1Tx(ctx, func(app core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(app, actor, companyID, payrollAuthOptions)
 		if err != nil {
 			return err

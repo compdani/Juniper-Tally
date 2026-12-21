@@ -11,6 +11,14 @@ import type { ContactRecord } from '@/contacts/api'
 import type { DocumentsApi, PurchaseOrderResult, VendorCreditResult } from '@/documents/api'
 import { en } from '@/i18n/en'
 import type { ReferenceListsApi } from '@/reference/api'
+import type { EditLocksApi } from '@/editlock/api'
+
+const leasedLocks: EditLocksApi = {
+  acquire: vi.fn(async () => ({ acquired: true, token: 'lease-token', version: 'lease-v1' })),
+  heartbeat: vi.fn(async () => ({ status: 'held' as const, version: 'lease-v1' })),
+  release: vi.fn(async () => undefined),
+}
+const lease = { token: 'lease-token', version: 'lease-v1' }
 
 function account(id: number, code: string, name: string, type = 'expense'): AccountSummary {
   return {
@@ -72,6 +80,7 @@ const taxCodes = [
 
 const order: PurchaseOrderResult = {
   id: 7,
+  record_id: 'po-rec-7',
   contact_id: 4,
   po_no: 'PO-000007',
   po_date: '2026-01-05',
@@ -104,6 +113,7 @@ const order: PurchaseOrderResult = {
 
 const credit: VendorCreditResult = {
   id: 9,
+  record_id: 'vc-rec-9',
   contact_id: 4,
   vendor_credit_no: 'VC-000009',
   vendor_credit_date: '2026-01-12',
@@ -211,6 +221,7 @@ async function mountPurchase(fake: ReturnType<typeof makeFake>, path: string) {
       contacts: fake.contacts,
       accounts: fake.accounts,
       references: fake.references,
+      locks: leasedLocks,
     },
     global: {
       plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })],
@@ -239,6 +250,7 @@ async function mountCredit(fake: ReturnType<typeof makeFake>, path: string) {
       contacts: fake.contacts,
       accounts: fake.accounts,
       references: fake.references,
+      locks: leasedLocks,
     },
     global: {
       plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })],
@@ -295,7 +307,7 @@ describe('PurchaseOrdersView', () => {
     expect(menu.find('[data-testid="delete-purchase-order"]').exists()).toBe(true)
     await menu.get('[data-testid="cancel-purchase-order"]').trigger('click')
     await flushPromises()
-    expect(fake.api.runPurchaseOrderAction).toHaveBeenCalledWith('acme', 7, 'cancel')
+    expect(fake.api.runPurchaseOrderAction).toHaveBeenCalledWith('acme', 7, 'cancel', lease)
     expect(trigger.attributes('aria-expanded')).toBe('false')
     expect(wrapper.find(create).exists()).toBe(false)
     wrapper.unmount()
@@ -308,7 +320,7 @@ describe('PurchaseOrdersView', () => {
     await wrapper.get('[data-testid="receive-purchase-order"]').trigger('click')
     await wrapper.get('[data-testid="confirm-receive"]').trigger('click')
     await flushPromises()
-    expect(fake.receivePurchaseOrder).toHaveBeenCalledWith('acme', 7, [{ line_id: 11, quantity: '6' }])
+    expect(fake.receivePurchaseOrder).toHaveBeenCalledWith('acme', 7, [{ line_id: 11, quantity: '6' }], lease)
     expect(router.currentRoute.value.name).toBe('purchases-bills')
   })
 })
@@ -498,7 +510,7 @@ describe('VendorCreditsView', () => {
     const show = await mountCredit(fake, '/acme/vendor-credits/9')
     await show.wrapper.get('[data-testid="post-vendor-credit"]').trigger('click')
     await flushPromises()
-    expect(fake.runVendorCreditAction).toHaveBeenCalledWith('acme', 9, 'post')
+    expect(fake.runVendorCreditAction).toHaveBeenCalledWith('acme', 9, 'post', lease)
     expect(show.wrapper.get('[data-testid="vendor-credit-status"]').text()).toContain('Posted')
   })
 })

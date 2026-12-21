@@ -42,7 +42,7 @@ func TestBaselineFreshInstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply app migrations on fresh DB: %v", err)
 	}
-	if !slices.Equal(applied, []string{"1795700000_baseline.go", "1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go"}) {
+	if !slices.Equal(applied, []string{"1795700000_baseline.go", "1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go", "1795700004_users_signup_rules.go", "1795700005_payroll_cheques_partial_unique.go"}) {
 		t.Fatalf("applied migrations = %v, want baseline, file cleanup, staff passkey and account 1099 box migrations", applied)
 	}
 	if users, err := app.FindCollectionByNameOrId("users"); err != nil {
@@ -424,6 +424,26 @@ func TestBaselineFreshInstall(t *testing.T) {
 		t.Fatalf("declarative users.CreateRule allowed signup while registrations_enabled=false: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
+	cheques, err := app.FindCollectionByNameOrId("payroll_cheques")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(cheques.Indexes, "CREATE UNIQUE INDEX `idx_payroll_cheques_run_item` ON `payroll_cheques` (pay_run_item) WHERE status != 'voided'") {
+		t.Fatalf("payroll cheque run-item index is not partial: %v", cheques.Indexes)
+	}
+	if _, err := runner.Down(1); err != nil {
+		t.Fatalf("roll back payroll cheque partial unique migration: %v", err)
+	}
+	cheques, err = app.FindCollectionByNameOrId("payroll_cheques")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(cheques.Indexes, "CREATE UNIQUE INDEX `idx_payroll_cheques_run_item` ON `payroll_cheques` (pay_run_item)") {
+		t.Fatalf("payroll cheque run-item index not restored: %v", cheques.Indexes)
+	}
+	if _, err := runner.Down(1); err != nil {
+		t.Fatalf("roll back users signup rules migration: %v", err)
+	}
 	if _, err := runner.Down(1); err != nil {
 		t.Fatalf("roll back account 1099 box migration: %v", err)
 	}
@@ -436,7 +456,7 @@ func TestBaselineFreshInstall(t *testing.T) {
 	if _, err := runner.Down(1); err == nil || !strings.Contains(err.Error(), "baseline cannot be rolled back") {
 		t.Fatalf("baseline rollback error = %v", err)
 	}
-	if reapplied, err := runner.Up(); err != nil || !slices.Equal(reapplied, []string{"1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go"}) {
+	if reapplied, err := runner.Up(); err != nil || !slices.Equal(reapplied, []string{"1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go", "1795700004_users_signup_rules.go", "1795700005_payroll_cheques_partial_unique.go"}) {
 		t.Fatalf("migration history changed after rejected rollback: %v, %v", reapplied, err)
 	}
 }

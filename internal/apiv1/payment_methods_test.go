@@ -366,18 +366,31 @@ func TestPaymentMethodDeleteClearsNullableRelationsAndRefusesRequiredOrForeignOn
 		"deposit_to_account": account.Id, "status": "draft", "payment_method": receiptMethodRow.Id, "amount_cents": 7890,
 	})
 
-	a.request(http.MethodDelete, fmt.Sprintf("%s/%d", paymentMethodsURL, billMethod.ID), writer.Plaintext, "", "", 204)
+	// A payment method recorded on a bill payment or receipt is history: the
+	// delete is refused and the document keeps its method.
+	a.request(http.MethodDelete, fmt.Sprintf("%s/%d", paymentMethodsURL, billMethod.ID), writer.Plaintext, "", "", 409)
 	reloadedBill, err := a.app.FindRecordById("bill_payments", billPayment.Id)
-	if err != nil || reloadedBill.GetString("payment_method") != "" || reloadedBill.GetString("payment_no") != "BP-1" ||
-		reloadedBill.GetInt64("amount_cents") != 4567 {
-		t.Fatalf("optional bill payment relation was not cleared: %v %q", err, reloadedBill.GetString("payment_method"))
+	if err != nil || reloadedBill.GetString("payment_method") != billMethodRow.Id {
+		t.Fatalf("bill payment lost its payment method: %v %q", err, reloadedBill.GetString("payment_method"))
+	}
+	a.request(http.MethodDelete, fmt.Sprintf("%s/%d", paymentMethodsURL, receiptMethod.ID), writer.Plaintext, "", "", 409)
+	reloadedReceipt, err := a.app.FindRecordById("customer_receipts", receipt.Id)
+	if err != nil || reloadedReceipt.GetString("payment_method") != receiptMethodRow.Id {
+		t.Fatalf("customer receipt lost its payment method: %v %q", err, reloadedReceipt.GetString("payment_method"))
 	}
 
-	a.request(http.MethodDelete, fmt.Sprintf("%s/%d", paymentMethodsURL, receiptMethod.ID), writer.Plaintext, "", "", 204)
-	reloadedReceipt, err := a.app.FindRecordById("customer_receipts", receipt.Id)
-	if err != nil || reloadedReceipt.GetString("payment_method") != "" || reloadedReceipt.GetString("receipt_no") != "CR-1" ||
-		reloadedReceipt.GetInt64("amount_cents") != 7890 {
-		t.Fatalf("optional customer receipt relation was not cleared: %v %q", err, reloadedReceipt.GetString("payment_method"))
+	// A contact's preferred method is only a default: deleting the method clears it.
+	if err := a.app.Delete(billPayment); err != nil {
+		t.Fatal(err)
+	}
+	contact.Set("preferred_payment_method", billMethodRow.Id)
+	if err := a.app.Save(contact); err != nil {
+		t.Fatal(err)
+	}
+	a.request(http.MethodDelete, fmt.Sprintf("%s/%d", paymentMethodsURL, billMethod.ID), writer.Plaintext, "", "", 204)
+	reloadedContact, err := a.app.FindRecordById("contacts", contact.Id)
+	if err != nil || reloadedContact.GetString("preferred_payment_method") != "" {
+		t.Fatalf("contact default payment method was not cleared: %v %q", err, reloadedContact.GetString("preferred_payment_method"))
 	}
 
 	requiredCol := addPaymentMethodConsumer(t, a, "pm_required_consumer", true)

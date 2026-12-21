@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { identifierLabel } from '@/format'
 import UiModal from '@/components/ui/UiModal.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { attachmentsApi, type AttachmentsApi } from '@/attachments/api'
@@ -30,16 +30,21 @@ const statusText = ref('')
 const editing = ref<FolderFile | null>(null)
 const description = ref('')
 let searchTimer: ReturnType<typeof setTimeout> | null = null
+let loadGeneration = 0
 
 async function load(pageNumber = 1): Promise<void> {
+  const generation = ++loadGeneration
   loading.value = true
   errorText.value = ''
   try {
-    page.value = await api.attachmentIndex(slug.value, search.value, pageNumber)
+    const next = await api.attachmentIndex(slug.value, search.value, pageNumber)
+    if (generation === loadGeneration) page.value = next
   } catch (error) {
-    errorText.value = error instanceof DocumentsApiError ? error.message : t('documentsLoadError')
+    if (generation === loadGeneration) {
+      errorText.value = error instanceof DocumentsApiError ? error.message : t('documentsLoadError')
+    }
   } finally {
-    loading.value = false
+    if (generation === loadGeneration) loading.value = false
   }
 }
 
@@ -122,6 +127,12 @@ function formatSize(bytes: number): string {
 const totalPages = computed(() => Math.max(1, Math.ceil(page.value.total / page.value.per_page)))
 watch(() => route.params.company, () => void load(1))
 onMounted(() => load(1))
+onBeforeUnmount(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = null
+  // Drop any response that lands after the page is gone.
+  loadGeneration++
+})
 </script>
 
 <template>

@@ -1,9 +1,9 @@
 package web
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -144,16 +144,24 @@ func RegisterQuickBooksReplay(r *router.Router[*core.RequestEvent], policy *acce
 			return e.BadRequestError("Could not open uploaded file.", nil)
 		}
 		defer file.Close()
-		first, err := io.ReadAll(file)
-		if err != nil {
-			return e.BadRequestError("Could not read uploaded file.", nil)
+		// Stream the upload (multipart spools large parts to disk) instead of
+		// copying up to the body limit into memory; each pass rewinds it.
+		rewind := func() (io.Reader, error) {
+			if _, err := file.Seek(0, io.SeekStart); err != nil {
+				return nil, err
+			}
+			return file, nil
 		}
 		hints := quickbooks.TypeHints{
 			ByCode: make(map[string]quickbooks.Subtype),
 			ByName: make(map[string]quickbooks.Subtype),
 		}
 		if autoCreate && format == "iif" {
-			if iifTypes, err := quickbooks.ParseIIFAccountTypes(bytes.NewReader(first)); err == nil {
+			first, err := rewind()
+			if err != nil {
+				return e.BadRequestError("Could not read uploaded file.", nil)
+			}
+			if iifTypes, err := quickbooks.ParseIIFAccountTypes(first); err == nil {
 				hints.ByName = iifTypes
 			}
 		} else if accountTypesHeader != nil && accountTypesHeader.Size > 0 {
@@ -168,10 +176,14 @@ func RegisterQuickBooksReplay(r *router.Router[*core.RequestEvent], policy *acce
 		}
 
 		var source ledger.QuickBooksReplaySource = func() (ledger.QuickBooksTransactionStream, error) {
-			if format == "iif" {
-				return quickbooks.NewIIFReader(bytes.NewReader(first))
+			first, err := rewind()
+			if err != nil {
+				return nil, errors.New("Could not read uploaded file.")
 			}
-			return quickbooks.NewJournalCSVReader(bytes.NewReader(first))
+			if format == "iif" {
+				return quickbooks.NewIIFReader(first)
+			}
+			return quickbooks.NewJournalCSVReader(first)
 		}
 
 		result, err := service.PreviewQuickBooksReplay(e.Request.Context(), tenant.Principal, tenant.Company.Id, []ledger.QuickBooksReplaySource{source}, ledger.QuickBooksReplayOptions{

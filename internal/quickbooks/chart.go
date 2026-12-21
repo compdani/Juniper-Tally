@@ -135,6 +135,9 @@ func ParseChart(r io.Reader) (Chart, error) {
 			continue
 		}
 
+		if len(chart.Rows) >= MaxCSVRows {
+			return Chart{}, ErrTooManyRows
+		}
 		row.Row = len(chart.Rows) + 2
 		chart.Rows = append(chart.Rows, row)
 

@@ -4,7 +4,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { formatCents } from '@/accounting/api'
 import Notice from '@/components/Notice.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
-import { stripeRequest } from '@/stripe/api'
+import { isStripeRedirectURL, stripeRequest } from '@/stripe/api'
 import { createPortalApi, type PortalApi, type PortalInvoiceListResponse } from './api'
 
 const props = defineProps<{ slug: string; api?: PortalApi }>()
@@ -33,6 +33,7 @@ async function pay(): Promise<void> {
   error.value = ''
   try {
     const { url } = await stripeRequest<{ url: string }>('customer', `/pay/${encodeURIComponent(props.slug)}/pay`, 'POST', {})
+    if (!isStripeRedirectURL(url)) throw new Error('Stripe returned an unexpected payment link.')
     window.location.assign(url)
   } catch (err) {
     await load()

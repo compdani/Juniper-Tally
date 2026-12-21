@@ -219,7 +219,7 @@ func (s *Service) consent(e *core.RequestEvent) error {
 	status = http.StatusInternalServerError
 	code := "invalid_request"
 	err = e.App.RunInTransaction(func(tx core.App) error {
-		user, actor, err := s.staff(tx, e.Request)
+		user, actor, err := s.staff(tx, e)
 		if err != nil {
 			status = http.StatusUnauthorized
 			return err

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/backup"
 	"github.com/spf13/cobra"
@@ -30,11 +32,11 @@ func registerBackupCLI(app *pocketbase.PocketBase, operations *backup.Operations
 				return err
 			}
 			if !exportSync {
-				owner, err := app.FindFirstRecordByFilter("company_members", "company = {:company} && active = true && role = 'owner'", dbx.Params{"company": c.Id})
+				owner, err := exportOwner(app, c.Id)
 				if err != nil {
 					return err
 				}
-				status, err := operations.StartExport(app, c.Id, owner.GetString("user"))
+				status, err := operations.StartExport(app, c.Id, owner)
 				if err != nil {
 					return err
 				}
@@ -129,4 +131,28 @@ func registerBackupCLI(app *pocketbase.PocketBase, operations *backup.Operations
 		},
 	}
 	app.RootCmd.AddCommand(export, restore, prune, publicKey)
+}
+
+// exportOwner picks the owner an async export runs as: the earliest owner
+// membership that is active and not revoked, whose account can still sign in.
+func exportOwner(app core.App, companyID string) (string, error) {
+	members, err := app.FindRecordsByFilter("company_members",
+		"company = {:company} && active = true && revoked_at = '' && role = 'owner'", "created", 0, 0,
+		dbx.Params{"company": companyID})
+	if err != nil {
+		return "", err
+	}
+	for _, member := range members {
+		user, err := app.FindRecordById("users", member.GetString("user"))
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if auth.IsStaffEligible(user) {
+			return user.Id, nil
+		}
+	}
+	return "", errors.New("the company has no active owner to run the export as; use --sync")
 }

@@ -174,7 +174,7 @@ Two limits apply, whichever is hit first:
 | **120 / minute** | per client IP |
 | **60 / minute** | per API key |
 
-Exceeding either returns `429` with `Retry-After` and `X-RateLimit-*` headers. The
+Exceeding either returns `429` with a `Retry-After` header. The
 throttle runs *before* key authentication, so requests with bad keys are limited too
 — which is the point: it caps brute-forcing the key lookup.
 

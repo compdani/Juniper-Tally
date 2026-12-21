@@ -493,8 +493,11 @@ func decodeBillPaymentWrite(e *core.RequestEvent, existingType string) (ledger.B
 		}
 		if app.AmountCents < 1 {
 			fields[prefix+".amount_cents"] = []string{"The amount cents field must be at least 1."}
+		} else if app.AmountCents > 999999999999 {
+			fields[prefix+".amount_cents"] = []string{"The amount cents field must not be greater than 999999999999."}
+		} else {
+			applied += app.AmountCents
 		}
-		applied += app.AmountCents
 		apps = append(apps, ledger.BillPaymentApplicationInput{BillID: app.BillID, AmountCents: ledger.Cents(app.AmountCents)})
 	}
 	if applied > body.AmountCents && body.AmountCents > 0 {

@@ -335,6 +335,7 @@ function openPay(): void {
 }
 
 async function submitPay(): Promise<void> {
+  if (busy.value) return
   const current = reimbursement.value
   if (!current || !payAccount.value) {
     payError.value = 'Select the account the reimbursement was paid from.'

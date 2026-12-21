@@ -72,6 +72,14 @@ describe('LegalSettingsView', () => {
     expect(wrapper.get('[data-testid="legal-documents"]').text()).toContain('You agreed on')
     expect(wrapper.get('[data-testid="legal-documents"]').text()).not.toContain('Not yet accepted')
   })
+
+  it('links only safe document URLs and shows the title of any other', async () => {
+    const unsafe = { ...documents[0]!, key: 'bad', title: 'Odd notice', url: 'javascript:alert(1)' }
+    const { wrapper } = await mountWithRouter(LegalSettingsView, '/settings/legal', makeApi({ getLegal: vi.fn(async () => [documents[0]!, unsafe]) }))
+    const links = wrapper.findAll('[data-testid="legal-documents"] a').map((link) => link.attributes('href'))
+    expect(links).toEqual(['/terms.html'])
+    expect(wrapper.get('[data-testid="legal-documents"]').text()).toContain('Odd notice')
+  })
 })
 
 const security: SecurityInfo = {

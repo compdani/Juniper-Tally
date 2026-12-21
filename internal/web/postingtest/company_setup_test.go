@@ -871,3 +871,56 @@ func assertLookupsMatchGolden(t *testing.T, app core.App, companyID string, gold
 		}
 	}
 }
+
+// TestCompanyHomeCurrencyLocksAfterActivity proves the home currency can be
+// changed on a fresh company but not once multi-currency is enabled or the
+// company has postings or account balances.
+func TestCompanyHomeCurrencyLocksAfterActivity(t *testing.T) {
+	env := newCompanyTestEnv(t)
+	recordCompanyStepUp(t, env.app, env.token)
+	created := env.doJSON(t, http.MethodPost, "/api/lineledger/companies", `{"name":"Currency Lock Co","region":"WA","start_mode":"fresh"}`, http.StatusCreated)
+	path := "/api/lineledger/companies/" + created["slug"].(string) + "/settings"
+	updated := created["updated"].(string)
+	put := func(fields string, want int) map[string]any {
+		t.Helper()
+		got := env.doJSON(t, http.MethodPut, path, `{`+fields+`,"expected_updated":"`+updated+`"}`, want)
+		if want == http.StatusOK {
+			updated = got["updated"].(string)
+		}
+		return got
+	}
+	// A fresh company can still pick its home currency.
+	if got := put(`"currency_code":"CAD"`, http.StatusOK); got["currency_code"] != "CAD" {
+		t.Fatalf("fresh currency change = %v", got)
+	}
+	// Re-sending the stored code is not a change.
+	put(`"currency_code":"CAD"`, http.StatusOK)
+
+	company, err := env.app.FindRecordById("companies", created["id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := env.app.FindAllRecords("accounts", dbx.HashExp{"company": company.Id})
+	if err != nil || len(accounts) == 0 {
+		t.Fatalf("seeded accounts = %d, %v", len(accounts), err)
+	}
+	accounts[0].Set("balance_cents", int64(1250))
+	if err := env.app.Save(accounts[0]); err != nil {
+		t.Fatal(err)
+	}
+	got := put(`"currency_code":"USD"`, http.StatusUnprocessableEntity)
+	if _, ok := got["errors"].(map[string]any)["currency_code"]; !ok {
+		t.Fatalf("locked currency response = %v", got)
+	}
+	accounts[0].Set("balance_cents", int64(0))
+	if err := env.app.Save(accounts[0]); err != nil {
+		t.Fatal(err)
+	}
+	company, _ = env.app.FindRecordById("companies", company.Id)
+	company.Set("multicurrency_enabled", true)
+	if err := env.app.Save(company); err != nil {
+		t.Fatal(err)
+	}
+	updated = company.GetString("updated")
+	put(`"currency_code":"USD"`, http.StatusUnprocessableEntity)
+}

@@ -414,7 +414,8 @@ func (s ParsedStatement) Paginate(opts PageOptions) (TransactionPage, error) {
 		start = total
 	}
 	end := total
-	if opts.Limit > 0 && start+opts.Limit < end {
+	// Compare against the remaining span so a huge Limit cannot overflow.
+	if opts.Limit > 0 && opts.Limit < end-start {
 		end = start + opts.Limit
 	}
 

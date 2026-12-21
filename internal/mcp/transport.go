@@ -351,12 +351,26 @@ func (s server) handle(e *core.RequestEvent, tenant *access.AuthorizedTenant, re
 func (s server) allowed(app core.App, tenant *access.AuthorizedTenant, abilities []string, sections []auth.Section) bool {
 	switch tenant.Principal.Kind {
 	case access.ActorAPIKey:
+		scoped := len(abilities) == 0
 		for _, ability := range abilities {
 			if tenant.Principal.HasScope(ability) {
-				return true
+				scoped = true
+				break
 			}
 		}
-		return len(abilities) == 0
+		if !scoped {
+			return false
+		}
+		if len(sections) == 0 {
+			return true
+		}
+		// A key's scopes do not override a section the company has turned
+		// off: re-check live section availability like staff calls do.
+		_, err := s.policy.AuthorizeCompanyByID(app, tenant.Principal, tenant.Company.Id, access.CompanyAuthOptions{
+			AllowedAudiences: []access.ActorKind{access.ActorAPIKey},
+			AnySection:       sections,
+		})
+		return err == nil
 	case access.ActorStaff:
 		_, err := s.policy.AuthorizeCompanyByID(app, tenant.Principal, tenant.Company.Id, access.CompanyAuthOptions{AnySection: sections})
 		return err == nil

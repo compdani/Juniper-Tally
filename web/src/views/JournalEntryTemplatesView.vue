@@ -4,7 +4,7 @@ import { formReferenceOptions } from '@/reference/api'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { accountingApi, type AccountingApi, type AccountSummary } from '@/accounting/api'
+import { accountingApi, parseDecimalToCents, type AccountingApi, type AccountSummary } from '@/accounting/api'
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
@@ -135,12 +135,10 @@ const totalCredits = computed(() =>
 )
 const difference = computed(() => totalDebits.value - totalCredits.value)
 
+// Running totals only: the server validates the saved amounts, so text that is
+// not yet a valid amount counts as zero while the person types.
 function cents(text: string): number {
-  const clean = text.trim().replace(/,/g, '')
-  if (!/^-?(\d+(\.\d{1,2})?|\.\d{1,2})$/.test(clean)) {
-    return 0
-  }
-  return Math.round(Number(clean) * 100)
+  return parseDecimalToCents(text.replace(/,/g, '')) ?? 0
 }
 
 function money(value: number): string {

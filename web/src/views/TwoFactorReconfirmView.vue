@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { safeInternalPath } from '@/format'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -52,8 +53,7 @@ onMounted(async () => {
 })
 
 function destination(): string {
-  const from = typeof route.query.from === 'string' ? route.query.from : ''
-  return from.startsWith('/') && !from.startsWith('//') ? from : '/settings/security'
+  return safeInternalPath(route.query.from) ?? '/settings/security'
 }
 
 async function leave(): Promise<void> {

@@ -155,6 +155,7 @@ function removeMilestone(index: number): void {
 }
 
 async function savePaymentSchedule(): Promise<void> {
+  if (busy.value) return
   const current = invoice.value
   if (!current) return
   const requests = milestones.value
@@ -796,6 +797,7 @@ function openPayment(): void {
 }
 
 async function submitPayment(): Promise<void> {
+  if (busy.value) return
   const current = invoice.value
   if (!current || !payDeposit.value) {
     payError.value = 'Select the account the money was deposited to.'
@@ -857,6 +859,7 @@ function openRefund(): void {
 }
 
 async function submitRefund(): Promise<void> {
+  if (busy.value) return
   const current = invoice.value
   if (!current || !options.value || !refundSource.value) {
     refundError.value = 'Choose the overpayment to refund.'

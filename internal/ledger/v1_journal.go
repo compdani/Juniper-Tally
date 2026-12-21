@@ -631,6 +631,15 @@ func (s *Service) v1PostInTx(txApp core.App, actor *access.Principal, companyID 
 	if err != nil {
 		return Result{}, err
 	}
+	// Mirror the staff post path: a control-account line needs a live contact
+	// in the matching role, and any contact must belong to this company.
+	if requireActive {
+		for _, line := range lines {
+			if err := validateManualJournalContact(txApp, tenant.Company.Id, accountsByID[line.GetString("account")], line.GetString("contact")); err != nil {
+				return Result{}, err
+			}
+		}
+	}
 
 	var reversedOriginal *core.Record
 	if origID := strings.TrimSpace(entry.GetString("reverses_entry")); origID != "" {

@@ -2,6 +2,8 @@ package scheduler
 
 import (
 	"context"
+	"fmt"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -50,6 +52,10 @@ func BindClock(app core.App) {
 			}
 			return nil
 		},
+	})
+	app.OnTerminate().BindFunc(func(e *core.TerminateEvent) error {
+		stopClock()
+		return e.Next()
 	})
 	app.OnBootstrapClear().BindFunc(func(e *core.BootstrapEvent) error {
 		stopClock()
@@ -101,8 +107,8 @@ func (c *cronClock) dispatch(at time.Time) {
 		c.work.Go(func() {
 			defer c.running.Delete(job.Id())
 			defer func() {
-				if recover() != nil {
-					c.app.Logger().Error("scheduled callback panicked", "job", job.Id())
+				if r := recover(); r != nil {
+					c.app.Logger().Error("scheduled callback panicked", "job", job.Id(), "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
 				}
 			}()
 			job.Run()

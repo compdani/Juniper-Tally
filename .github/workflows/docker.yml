@@ -22,13 +22,41 @@ on:
       - 'README.md'
   workflow_dispatch:
 
+# Read-only by default. Only the publishing job, which never runs for pull
+# requests, gets packages: write, so PR code never holds a token that can push
+# to the registry.
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  build:
+  # Pull requests only prove the image builds (amd64, nothing pushed).
+  pr-build:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: deploy/pocketbase/Dockerfile
+          build-args: |
+            VERSION=${{ github.sha }}
+            SOURCE_URL=${{ github.server_url }}/${{ github.repository }}/tree/${{ github.sha }}
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha
+
+  build:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
@@ -42,7 +70,6 @@ jobs:
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: github.event_name != 'pull_request'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -83,7 +110,7 @@ jobs:
             SOURCE_URL=${{ github.server_url }}/${{ github.repository }}/tree/${{ github.sha }}
           # amd64 always; arm64 only on release tags (see the QEMU step above).
           platforms: ${{ startsWith(github.ref, 'refs/tags/v') && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

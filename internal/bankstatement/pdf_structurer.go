@@ -2,6 +2,7 @@ package bankstatement
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,11 +64,11 @@ type pdfStructure struct {
 // structurePDFText parses extracted statement text.
 func structurePDFText(text string) pdfStructure {
 	lines := splitPDFLines(text)
-	year := inferPDFYear(lines, time.Now().UTC().Year())
+	dates := newPDFDateContext(lines, time.Now().UTC().Year())
 
 	events := make([]pdfEvent, 0, len(lines))
 	for _, line := range lines {
-		date, end, ok := leadingPDFDate(line, year)
+		date, end, ok := dates.leading(line)
 		if !ok {
 			continue
 		}
@@ -89,6 +90,91 @@ func structurePDFText(text string) pdfStructure {
 		out.endBalance = pdfClosingBalance(lines)
 	}
 	return out
+}
+
+// pdfDateContext carries document-wide date inference so every row of one
+// statement is read the same way: one year rule (with Dec→Jan wrap-around)
+// and one numeric day/month order.
+type pdfDateContext struct {
+	year     int
+	endYear  int
+	wraps    bool
+	dayFirst bool
+}
+
+var pdfNumericDate = regexp.MustCompile(`^(\d{1,2})[\/.](\d{1,2})[\/.](\d{2,4})$`)
+
+func newPDFDateContext(lines []string, fallback int) pdfDateContext {
+	ctx := pdfDateContext{}
+	ctx.year, ctx.endYear = inferPDFYears(lines, fallback)
+
+	// Collect the months of yearless rows and the numeric date shapes.
+	probe := pdfDateContext{year: ctx.year, endYear: ctx.year}
+	late, early := false, false
+	monthFirstVotes, dayFirstVotes := 0, 0
+	for _, line := range lines {
+		if month, ok := probe.yearlessMonth(line); ok {
+			if month >= 10 {
+				late = true
+			}
+			if month <= 3 {
+				early = true
+			}
+			continue
+		}
+		m := pdfFullDatePattern.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		parts := pdfNumericDate.FindStringSubmatch(strings.TrimSpace(m[1]))
+		if parts == nil {
+			continue
+		}
+		first, second := parseSmallInt(parts[1]), parseSmallInt(parts[2])
+		switch {
+		case first > 12 && second <= 12:
+			dayFirstVotes++
+		case second > 12 && first <= 12:
+			monthFirstVotes++
+		}
+	}
+	// A statement period that crosses a year boundary, either stated in the
+	// period line or visible from December and January rows, dates the late
+	// months in the earlier year.
+	ctx.wraps = ctx.endYear > ctx.year || (late && early)
+	// When only one year is printed (late && early rows), it is taken as the
+	// year of the January rows: statements are dated by their closing date.
+	ctx.dayFirst = dayFirstVotes > monthFirstVotes
+	return ctx
+}
+
+// yearFor returns the year for a yearless month.
+func (c pdfDateContext) yearFor(month int) int {
+	if c.wraps {
+		if month >= 7 {
+			return c.endYear - 1
+		}
+		return c.endYear
+	}
+	return c.year
+}
+
+// yearlessMonth reports the month of a leading yearless date.
+func (c pdfDateContext) yearlessMonth(line string) (int, bool) {
+	if m := pdfMonthFirstPattern.FindStringSubmatchIndex(line); m != nil {
+		tokenEnd := m[5]
+		if tokenEnd >= len(line) || line[tokenEnd] < '0' || line[tokenEnd] > '9' {
+			if month, ok := pdfMonthAbbrev[strings.ToLower(line[m[2]:m[3]])]; ok {
+				return month, true
+			}
+		}
+	}
+	if m := pdfDayFirstPattern.FindStringSubmatchIndex(line); m != nil {
+		if month, ok := pdfMonthAbbrev[strings.ToLower(line[m[4]:m[5]])]; ok {
+			return month, true
+		}
+	}
+	return 0, false
 }
 
 func splitPDFLines(text string) []string {
@@ -231,17 +317,29 @@ func pdfClosingBalance(lines []string) *int64 {
 	return nil
 }
 
-func inferPDFYear(lines []string, fallback int) int {
+// inferPDFYears returns the statement year used for yearless dates and the
+// latest year printed on the statement period line. They differ only when the
+// period crosses a year boundary ("Dec 15, 2025 - Jan 14, 2026").
+func inferPDFYears(lines []string, fallback int) (int, int) {
 	for _, line := range lines {
-		m := pdfYearPattern.FindStringSubmatch(line)
-		if m == nil {
+		if !pdfPeriodPattern.MatchString(line) {
 			continue
 		}
-		if pdfPeriodPattern.MatchString(line) {
-			if year, err := strconv.Atoi(m[1]); err == nil {
-				return year
+		found := pdfYearPattern.FindAllString(line, -1)
+		if len(found) == 0 {
+			continue
+		}
+		first, err := strconv.Atoi(found[0])
+		if err != nil {
+			continue
+		}
+		last := first
+		for _, raw := range found[1:] {
+			if year, err := strconv.Atoi(raw); err == nil && year > last && year-first <= 1 {
+				last = year
 			}
 		}
+		return first, last
 	}
 
 	counts := make(map[int]int)
@@ -259,14 +357,14 @@ func inferPDFYear(lines []string, fallback int) int {
 		}
 	}
 	if best > 0 {
-		return best
+		return best, best
 	}
-	return fallback
+	return fallback, fallback
 }
 
-// leadingPDFDate returns the parsed ISO date and the byte offset where the
-// date token ends.
-func leadingPDFDate(line string, year int) (string, int, bool) {
+// leading returns the parsed ISO date and the byte offset where the date
+// token ends.
+func (c pdfDateContext) leading(line string) (string, int, bool) {
 	// "Mar 09" / "Mar. 9" — month abbreviation then day, no year.
 	if m := pdfMonthFirstPattern.FindStringSubmatchIndex(line); m != nil {
 		tokenEnd := m[5]
@@ -274,7 +372,7 @@ func leadingPDFDate(line string, year int) (string, int, bool) {
 			month, ok := pdfMonthAbbrev[strings.ToLower(line[m[2]:m[3]])]
 			if ok {
 				day := parseSmallInt(line[m[4]:m[5]])
-				if date, valid := makePDFDate(year, month, day); valid {
+				if date, valid := makePDFDate(c.yearFor(month), month, day); valid {
 					return date, tokenEnd, true
 				}
 			}
@@ -286,7 +384,7 @@ func leadingPDFDate(line string, year int) (string, int, bool) {
 		month, ok := pdfMonthAbbrev[strings.ToLower(line[m[4]:m[5]])]
 		if ok {
 			day := parseSmallInt(line[m[2]:m[3]])
-			if date, valid := makePDFDate(year, month, day); valid {
+			if date, valid := makePDFDate(c.yearFor(month), month, day); valid {
 				return date, m[5], true
 			}
 		}
@@ -294,7 +392,7 @@ func leadingPDFDate(line string, year int) (string, int, bool) {
 
 	// Full dates that carry their own year.
 	if m := pdfFullDatePattern.FindStringSubmatchIndex(line); m != nil {
-		parsed := parsePDFFullDate(strings.TrimSpace(line[m[2]:m[3]]))
+		parsed := parsePDFFullDate(strings.TrimSpace(line[m[2]:m[3]]), c.dayFirst)
 		if parsed != "" {
 			return parsed, m[3], true
 		}
@@ -324,20 +422,25 @@ func makePDFDate(year, month, day int) (string, bool) {
 	return t.Format(time.DateOnly), true
 }
 
-func parsePDFFullDate(value string) string {
+// parsePDFFullDate parses a dated token. Numeric dates use one document-wide
+// order (month-first unless the statement shows day-first evidence) for both
+// two- and four-digit years.
+func parsePDFFullDate(value string, dayFirst bool) string {
 	if value == "" {
 		return ""
 	}
-	layouts := []string{
-		"2006-01-02", "2006-1-2",
-		"01/02/2006", "1/2/2006",
-		"02/01/2006", "2/1/2006",
+	monthFirst := []string{"01/02/2006", "1/2/2006", "01/02/06", "1/2/06", "01.02.2006", "1.2.2006", "01.02.06", "1.2.06"}
+	dayFirstLayouts := []string{"02/01/2006", "2/1/2006", "02/01/06", "2/1/06", "02.01.2006", "2.1.2006", "02.01.06", "2.1.06"}
+	numeric := append(slices.Clone(monthFirst), dayFirstLayouts...)
+	if dayFirst {
+		numeric = append(slices.Clone(dayFirstLayouts), monthFirst...)
+	}
+	layouts := append([]string{"2006-01-02", "2006-1-2"}, numeric...)
+	layouts = append(layouts,
 		"Jan 2, 2006", "Jan 2 2006",
 		"2 Jan 2006", "02 Jan 2006",
 		"2-Jan-2006", "02-Jan-2006",
-		"02/01/06", "2/1/06",
-		"01/02/06", "1/2/06",
-	}
+	)
 	for _, layout := range layouts {
 		if t, err := time.Parse(layout, value); err == nil && t.Year() > 0 {
 			return t.Format(time.DateOnly)

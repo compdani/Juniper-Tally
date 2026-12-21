@@ -862,9 +862,18 @@ func TestMachineWriteExact423AndConflictVersion(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("failed write = %v", err)
 	}
+	unmoved, err := e.mgr.CurrentVersion(e.app, e.company.Id, editlock.ResourceAccounts, e.account.Id)
+	if err != nil || unmoved != lease.Version {
+		t.Fatalf("version after failed write = %q err=%v, want unchanged %q", unmoved, err, lease.Version)
+	}
+	if err := e.mgr.GuardMachineWrite(e.app, e.company.Id, editlock.ResourceAccounts, e.account.Id, func() error {
+		return nil
+	}); err != nil {
+		t.Fatalf("successful write = %v", err)
+	}
 	moved, err := e.mgr.CurrentVersion(e.app, e.company.Id, editlock.ResourceAccounts, e.account.Id)
 	if err != nil || moved == "" || moved == lease.Version {
-		t.Fatalf("version after failed write = %q err=%v", moved, err)
+		t.Fatalf("version after successful write = %q err=%v", moved, err)
 	}
 	err = e.app.RunInTransaction(func(tx core.App) error {
 		return e.mgr.GuardMachineWrite(tx, e.company.Id, editlock.ResourceAccounts, e.account.Id, func() error {

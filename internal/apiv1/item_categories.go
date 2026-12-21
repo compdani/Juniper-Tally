@@ -12,6 +12,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
@@ -217,7 +218,10 @@ func deleteStaffItemCategory(e *core.RequestEvent, app core.App, tenant *access.
 	if err != nil {
 		return 0, nil, err
 	}
-	if _, err := deleteItemCategory(e, app, tenant, existing); err != nil {
+	if err := editlock.GuardMachineWrite(app, tenant.Company.Id, editlock.ResourceItemCategories, existing.Id, func() error {
+		_, err := deleteItemCategory(e, app, tenant, existing)
+		return err
+	}); err != nil {
 		return 0, nil, err
 	}
 	return http.StatusNoContent, nil, nil

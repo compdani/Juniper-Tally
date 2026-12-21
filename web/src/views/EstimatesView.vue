@@ -401,7 +401,10 @@ function changeEstimatePage(page: number): void {
   void refreshList()
 }
 
+let listGeneration = 0
+
 async function refreshList(): Promise<void> {
+  const generation = ++listGeneration
   loading.value = true
   loadError.value = ''
   try {
@@ -411,12 +414,13 @@ async function refreshList(): Promise<void> {
       page: listPage.value,
       per_page: 25,
     })
+    if (generation !== listGeneration) return
     estimates.value = page.items
     listMeta.value = page.meta ?? null
   } catch (err) {
-    loadError.value = describe(err)
+    if (generation === listGeneration) loadError.value = describe(err)
   } finally {
-    loading.value = false
+    if (generation === listGeneration) loading.value = false
   }
 }
 
@@ -477,22 +481,26 @@ function resetForm(): void {
   current.value = null
 }
 
+let detailGeneration = 0
+
 async function loadDetail(): Promise<void> {
   if (!routeID.value) {
     return
   }
+  const generation = ++detailGeneration
   detailLoading.value = true
   loadError.value = ''
   try {
     const estimate = await api.getEstimate(slug.value, routeID.value)
+    if (generation !== detailGeneration) return
     current.value = estimate
     if (isEdit.value) {
       populateForm(estimate)
     }
   } catch (err) {
-    loadError.value = describe(err)
+    if (generation === detailGeneration) loadError.value = describe(err)
   } finally {
-    detailLoading.value = false
+    if (generation === detailGeneration) detailLoading.value = false
   }
 }
 
@@ -510,16 +518,21 @@ async function loadRoute(): Promise<void> {
   await refreshList()
 }
 
+let pageGeneration = 0
+
 async function loadPage(): Promise<void> {
+  const generation = ++pageGeneration
+  const stale = () => generation !== pageGeneration
   loading.value = true
   loadError.value = ''
   try {
     await loadDirectory()
+    if (stale()) return
     await loadRoute()
   } catch (err) {
-    loadError.value = describe(err)
+    if (!stale()) loadError.value = describe(err)
   } finally {
-    loading.value = false
+    if (!stale()) loading.value = false
   }
 }
 

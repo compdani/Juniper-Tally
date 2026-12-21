@@ -24,7 +24,7 @@ func testProductionConfig() Config {
 	cfg := DefaultConfig()
 	cfg.Environment = EnvironmentProduction
 	cfg.PublicURL = "https://ledger.example.test"
-	cfg.SenderAddress = "no-reply@ledger.example.test"
+	cfg.SenderAddress = "no-reply@ledger.juniper-tally.app"
 	cfg.Logs.MaxDays = 30
 	cfg.SMTP = SMTPConfig{
 		Enabled:    true,

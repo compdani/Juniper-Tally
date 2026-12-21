@@ -267,7 +267,7 @@ func (s *Service) SaveEmployeePayrollProfile(ctx context.Context, actor *access.
 	}
 
 	var out EmployeePayrollProfileResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, payrollAuthOptions)
 		if err != nil {
 			return err
@@ -698,7 +698,7 @@ func (s *Service) calculatePayRun(ctx context.Context, actor *access.Principal, 
 		return PayRunResult{}, access.ErrInvalidActor
 	}
 	var out PayRunResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, payrollAuthOptions)
 		if err != nil {
 			return err
@@ -917,7 +917,10 @@ func (s *Service) calculatePayRunInTx(txApp core.App, tenant *access.AuthorizedT
 			return fmt.Errorf("%w: negative reportable earnings", ErrInvalidDocument)
 		}
 		vacBps := int64(prof.GetInt("vacation_rate_bps"))
-		vacPay := (vacationable*vacBps + 5000) / 10000
+		vacPay, err := scaleByBasisPoints(vacationable, vacBps)
+		if err != nil {
+			return err
+		}
 		var vacationAccrued int64
 		if prof.GetBool("accrue_vacation") {
 			vacationAccrued, vacPay = vacPay, 0
@@ -1098,7 +1101,7 @@ func (s *Service) PostPayRun(ctx context.Context, actor *access.Principal, compa
 		return PayRunResult{}, access.ErrInvalidActor
 	}
 	var out PayRunResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, payrollAuthOptions)
 		if err != nil {
 			return err
@@ -1262,7 +1265,7 @@ func (s *Service) VoidPayRun(ctx context.Context, actor *access.Principal, compa
 		return PayRunResult{}, access.ErrInvalidActor
 	}
 	var out PayRunResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, payrollAuthOptions)
 		if err != nil {
 			return err

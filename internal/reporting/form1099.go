@@ -114,6 +114,7 @@ const form1099PaymentLines = `
 		LEFT JOIN accounts a ON a.id = p.paid_from_account AND a.company = p.company
 		LEFT JOIN payment_methods m ON m.id = p.payment_method AND m.company = p.company
 		WHERE p.company = {:company} AND p.status = 'posted' AND p.deleted_at = ''
+			AND p.payment_type = 'vendor'
 			AND p.payment_date BETWEEN {:start} AND {:end}
 			AND COALESCE(a.subtype, '') != 'credit_card' AND COALESCE(m.is_card, FALSE) = FALSE
 	), payment_lines AS (
@@ -125,12 +126,21 @@ const form1099PaymentLines = `
 		FROM bill_cash p
 		LEFT JOIN bill_payment_applications ap ON ap.bill_payment = p.id AND ap.company = {:company}
 		LEFT JOIN bills b ON b.id = ap.bill AND b.company = ap.company AND b.status IN ('posted', 'partial', 'paid') AND b.deleted_at = ''
+			AND b.bill_type = 'vendor'
 		LEFT JOIN bill_lines l ON l.bill = b.id AND l.company = b.company
 		LEFT JOIN items i ON i.id = l.item AND i.company = l.company
+		LEFT JOIN companies co ON co.id = l.company
 		LEFT JOIN accounts a ON a.company = l.company
-			AND a.id = COALESCE(NULLIF(l.account, ''), i.expense_account)
+			AND a.id = CASE WHEN COALESCE(i.track_inventory, FALSE)
+				THEN COALESCE(NULLIF(i.inventory_asset_account, ''), NULLIF(co.default_inventory_asset_account, ''), NULLIF(l.account, ''), i.expense_account)
+				ELSE COALESCE(NULLIF(l.account, ''), i.expense_account) END
 		UNION ALL
-		SELECT v.public_id, 'check', c.id, c.amount_cents, 0, '', 0,
+		SELECT v.public_id, 'check', c.id,
+			-- A foreign cheque reports the home cents its posting took out of
+			-- the bank, not its raw foreign amount.
+			COALESCE((SELECT SUM(jl.credit_cents - jl.debit_cents) FROM journal_lines jl
+				WHERE jl.company = c.company AND jl.journal_entry = c.journal_entry AND jl.account = c.bank_account
+					AND c.journal_entry != ''), c.amount_cents), 0, '', 0,
 			COALESCE(a.form1099_box, ''), COALESCE(l.amount_cents, 0), 0, l.line_order, l.public_id
 		FROM cheques c
 		JOIN vendors v ON v.id = c.payee_contact

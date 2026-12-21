@@ -74,3 +74,46 @@ func TestTenantBackupCLICommands(t *testing.T) {
 	}
 	run("backups:prune-expired")
 }
+
+func TestExportOwnerSkipsRevokedAndIneligibleOwners(t *testing.T) {
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: pbtest.Dir(t)})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.ClearBootstrap() })
+	save := func(name string, data map[string]any) *core.Record {
+		t.Helper()
+		collection, err := app.FindCollectionByNameOrId(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := core.NewRecord(collection)
+		for key, value := range data {
+			record.Set(key, value)
+		}
+		if err := app.Save(record); err != nil {
+			t.Fatal(err)
+		}
+		return record
+	}
+	company := save("companies", map[string]any{
+		"name": "Owner Pick Co", "slug": "owner-pick-co", "address_country": "US", "address_region": "WA",
+		"currency_code": "USD", "fiscal_year_start_month": 1, "timezone": "UTC", "active": true,
+	})
+	user := func(email string, active bool) *core.Record {
+		return save("users", map[string]any{"email": email, "name": email, "password": "ExampleTesting!31", "verified": true, "active": active})
+	}
+	revoked := user("revoked-owner@example.test", true)
+	disabled := user("disabled-owner@example.test", false)
+	current := user("current-owner@example.test", true)
+	save("company_members", map[string]any{"company": company.Id, "user": revoked.Id, "role": "owner", "active": true, "revoked_at": time.Now()})
+	save("company_members", map[string]any{"company": company.Id, "user": disabled.Id, "role": "owner", "active": true})
+	if _, err := exportOwner(app, company.Id); err == nil {
+		t.Fatal("picked a revoked or disabled owner")
+	}
+	save("company_members", map[string]any{"company": company.Id, "user": current.Id, "role": "owner", "active": true})
+	got, err := exportOwner(app, company.Id)
+	if err != nil || got != current.Id {
+		t.Fatalf("owner = %q, %v", got, err)
+	}
+}

@@ -18,6 +18,10 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
+// recurringSchedule runs after 11:00 UTC so US companies generate on their
+// own calendar date (see Service.Bind).
+var recurringSchedule = jobs.Schedule{Kind: RecurringKind, Hour: 11}
+
 const (
 	RecurringKind        = "recurring.generate"
 	RecurringCompanyKind = "recurring.generate-for-company"
@@ -27,8 +31,8 @@ const (
 func (s *Service) fanOutRecurring(ctx context.Context, lease *jobs.Lease) error {
 	return fanOutCompanies(ctx, lease, RecurringCompanyKind, `
 		SELECT c.id FROM companies c WHERE c.active = 1 AND c.deleted_at = ''
-		 AND (EXISTS (SELECT 1 FROM recurring_documents d WHERE d.company = c.id AND d.is_active = 1)
-		   OR EXISTS (SELECT 1 FROM recurring_journal_entries j WHERE j.company = c.id AND j.is_active = 1))
+		 AND (EXISTS (SELECT 1 FROM recurring_documents d WHERE d.company = c.id AND d.is_active = 1 AND d.deleted_at = '')
+		   OR EXISTS (SELECT 1 FROM recurring_journal_entries j WHERE j.company = c.id AND j.is_active = 1 AND j.deleted_at = ''))
 		ORDER BY c.id
 	`)
 }
@@ -42,7 +46,7 @@ func (s *Service) recurringForCompany(ctx context.Context, lease *jobs.Lease) er
 	var problems []error
 	for _, table := range []string{"recurring_documents", "recurring_journal_entries"} {
 		var ids []string
-		err := s.app.DB().NewQuery("SELECT id FROM " + table + " WHERE company = {:company} AND is_active = 1 AND next_run_date != '' ORDER BY id").
+		err := s.app.DB().NewQuery("SELECT id FROM " + table + " WHERE company = {:company} AND is_active = 1 AND deleted_at = '' AND next_run_date != '' ORDER BY id").
 			WithContext(ctx).Bind(dbx.Params{"company": companyID}).Column(&ids)
 		if err != nil {
 			return err
@@ -149,7 +153,7 @@ func generateRecurringOneInTx(ctx context.Context, tx core.App, actor *access.Pr
 	if err != nil {
 		return GeneratedRecurring{}, err
 	}
-	if template.GetString("company") != company.Id {
+	if template.GetString("company") != company.Id || template.GetString("deleted_at") != "" {
 		return GeneratedRecurring{}, ErrRecurringNotFound
 	}
 	if !template.GetBool("is_active") {
@@ -301,7 +305,7 @@ func generateRecurring(ctx context.Context, tx core.App, actor *access.Principal
 		return err
 	}
 	next := template.GetString("next_run_date")
-	if template.GetString("company") != company.Id || !template.GetBool("is_active") || next == "" || next > today {
+	if template.GetString("company") != company.Id || template.GetString("deleted_at") != "" || !template.GetBool("is_active") || next == "" || next > today {
 		return nil
 	}
 	var document recurringDocumentTemplate

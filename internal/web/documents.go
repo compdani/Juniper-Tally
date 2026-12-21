@@ -166,6 +166,9 @@ func attachedDocumentIndex(e *core.RequestEvent, policy *access.Access, service 
 	if perPage <= 0 || perPage > 100 {
 		perPage = 25
 	}
+	// Clamp page so (page-1)*perPage can neither go negative nor overflow.
+	const maxDocumentPage = 1_000_000
+	page = min(max(page, 1), maxDocumentPage)
 	items, total, err := service.AttachmentIndex(tenant, search, perPage, (page-1)*perPage)
 	if err != nil {
 		return documentError(e, err)

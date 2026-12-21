@@ -1005,6 +1005,15 @@ func TestWebTransfersIndexRow(t *testing.T) {
 	if len(page.Items) != 25 || page.Meta.Total != 28 {
 		t.Fatalf("transfers page = %d/%d", len(page.Items), page.Meta.Total)
 	}
+	// The list carries the home currency even when it has no rows, so a
+	// non-USD company renders its own currency before any transfer exists.
+	if home := decodeJSON[map[string]any](t, data)["home_currency_code"]; home == nil || home == "" {
+		t.Fatalf("transfers list home_currency_code = %v", home)
+	}
+	_, empty := p.do(t, http.MethodGet, p.base+"/transfers?q=NO-SUCH-TRANSFER", "", p.ownerTok, http.StatusOK)
+	if home := decodeJSON[map[string]any](t, empty)["home_currency_code"]; home == nil || home == "" {
+		t.Fatalf("empty transfers list home_currency_code = %v", home)
+	}
 	_, data = p.do(t, http.MethodGet, p.base+"/transfers?q=TR-027", "", p.ownerTok, http.StatusOK)
 	page = decodeJSON[struct {
 		Items []map[string]any `json:"items"`

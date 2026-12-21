@@ -71,7 +71,7 @@ func (s *Service) SaveTransfer(ctx context.Context, actor *access.Principal, com
 		return TransferResult{}, fmt.Errorf("%w: invalid transfer_date", ErrInvalidDocument)
 	}
 	var out TransferResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, transferAuthOptions)
 		if err != nil {
 			return err
@@ -118,7 +118,7 @@ func (s *Service) GetTransfer(ctx context.Context, actor *access.Principal, comp
 		return TransferResult{}, access.ErrInvalidActor
 	}
 	var out TransferResult
-	err := s.app.RunInTransaction(func(txApp core.App) error {
+	err := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, transferAuthOptions)
 		if err != nil {
 			return err
@@ -143,7 +143,7 @@ func (s *Service) PostTransfer(ctx context.Context, actor *access.Principal, com
 		return TransferResult{}, access.ErrInvalidActor
 	}
 	var out TransferResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, transferAuthOptions)
 		if err != nil {
 			return err
@@ -225,7 +225,7 @@ func (s *Service) VoidTransfer(ctx context.Context, actor *access.Principal, com
 		return TransferResult{}, access.ErrInvalidActor
 	}
 	var out TransferResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, transferAuthOptions)
 		if err != nil {
 			return err
@@ -269,7 +269,7 @@ func (s *Service) DeleteDraftTransfer(ctx context.Context, actor *access.Princip
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return access.ErrInvalidActor
 	}
-	return s.app.RunInTransaction(func(txApp core.App) error {
+	return s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, transferAuthOptions)
 		if err != nil {
 			return err

@@ -111,6 +111,9 @@ func appendIIFLine(txn *JournalTransaction, cells []string, cols map[string]int)
 	if account == "" {
 		return nil
 	}
+	if len(txn.Lines) >= MaxTransactionLines {
+		return ErrTooManyTransactionLines
+	}
 
 	amount, err := journalAmount(iifCell(cells, cols, "AMOUNT"))
 	if err != nil {
@@ -181,18 +184,29 @@ func ParseIIFAccountTypes(r io.Reader) (map[string]Subtype, error) {
 }
 
 // readIIFLine returns one IIF record with its trailing CR/LF removed. A long
-// line is assembled by bufio.Reader, which grows past its initial buffer.
+// line is assembled from bufio.Reader chunks up to MaxIIFLineBytes.
 // io.EOF is returned only when no bytes remain. A final line without a
 // newline is still returned.
 func readIIFLine(r *bufio.Reader) (string, error) {
-	line, err := r.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("quickbooks: read IIF: %w", err)
+	var line []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if len(line)+len(chunk) > MaxIIFLineBytes {
+			return "", ErrIIFLineTooLong
+		}
+		line = append(line, chunk...)
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", fmt.Errorf("quickbooks: read IIF: %w", err)
+		}
+		break
 	}
-	if line == "" {
+	if len(line) == 0 {
 		return "", io.EOF
 	}
-	return strings.TrimRight(line, "\r\n"), nil
+	return strings.TrimRight(string(line), "\r\n"), nil
 }
 
 // iifCells splits a tab-delimited IIF line. Each cell loses leading and

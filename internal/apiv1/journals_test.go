@@ -908,8 +908,8 @@ func TestJournalEntriesTaxCodeRoundTripNullDeleteAndReversal(t *testing.T) {
 		t.Fatalf("void reversal did not preserve tax_code_id and swapped amounts: %+v", voidRev.Lines)
 	}
 
-	// 5. Draft -> /post retains tax_code_id, and deleting the referenced tax_code record natively clears
-	//    journal_lines.tax_code to '' (nullOnDelete semantics) without deleting the journal line.
+	// 5. Draft -> /post retains tax_code_id, and deleting the referenced tax_code record is refused
+	//    while a journal line still uses it.
 	draftWithRemovable := `{"post":false,"entry_date":"2026-05-22","memo":"Draft with removable tax","lines":[
 		{"account_id":101,"debit_cents":2500,"credit_cents":0,"tax_code_id":704},
 		{"account_id":102,"debit_cents":0,"credit_cents":2500}
@@ -925,9 +925,11 @@ func TestJournalEntriesTaxCodeRoundTripNullDeleteAndReversal(t *testing.T) {
 	}
 
 	taxWriter := a.issue(a.path, a.token, `["tax-codes:write"]`)
-	a.request(http.MethodDelete, taxCodesURL+"/704", taxWriter.Plaintext, "", "", http.StatusNoContent)
+	// A tax code on a posted journal line is history: the delete is refused
+	// and the line keeps its tax code.
+	a.request(http.MethodDelete, taxCodesURL+"/704", taxWriter.Plaintext, "", "", http.StatusConflict)
 	afterTaxDelete := readData[journalEntryResource](t, a.request(http.MethodGet, draftPath, reader.Plaintext, "", "", http.StatusOK))
-	if len(afterTaxDelete.Lines) != 2 || afterTaxDelete.Lines[0].TaxCodeID != nil ||
+	if len(afterTaxDelete.Lines) != 2 || afterTaxDelete.Lines[0].TaxCodeID == nil || *afterTaxDelete.Lines[0].TaxCodeID != 704 ||
 		afterTaxDelete.Lines[0].DebitCents != 2500 || afterTaxDelete.Lines[1].CreditCents != 2500 {
 		t.Fatalf("deleting tax_code broke or cascaded journal line: %+v", afterTaxDelete)
 	}

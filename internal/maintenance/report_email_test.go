@@ -381,9 +381,9 @@ func TestScheduledReportEmailSyncSharesTheQueue(t *testing.T) {
 	}
 }
 
-func TestScheduledReportEmailDispatchesAtSevenUTC(t *testing.T) {
+func TestScheduledReportEmailDispatchesAtNoonUTC(t *testing.T) {
 	app := maintenanceApp(t)
-	at := time.Date(2026, 6, 22, 7, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 6, 22, 12, 0, 0, 0, time.UTC)
 	for _, now := range []time.Time{at.Add(-time.Minute), at, at.Add(time.Minute)} {
 		if err := reportEmailSchedule.EnqueueDue(app, now); err != nil {
 			t.Fatal(err)

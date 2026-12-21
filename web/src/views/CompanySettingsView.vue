@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { companyBySlug } from '@/auth/me'
@@ -795,6 +795,13 @@ async function deleteCompany(): Promise<void> {
     deleting.value = false
   }
 }
+
+onBeforeUnmount(() => {
+  for (const kind of Object.keys(logoPreviews) as BrandingLogoKind[]) {
+    if (logoPreviews[kind]) URL.revokeObjectURL?.(logoPreviews[kind])
+    logoPreviews[kind] = ''
+  }
+})
 
 onMounted(() => {
   void load()

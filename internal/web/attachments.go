@@ -309,12 +309,19 @@ func downloadAttachmentRecord(e *core.RequestEvent, policy *access.Access) error
 	}
 	e.Response.Header().Set("Cache-Control", "no-store")
 	e.Response.Header().Set("X-Content-Type-Options", "nosniff")
+	// User-uploaded files opened inline (PDFs especially) must not run
+	// script or load anything, and may only be framed by the app itself.
+	e.Response.Header().Set("Content-Security-Policy", inlineDocumentCSP)
 	e.Response.Header().Set("Content-Type", mime)
 	e.Response.Header().Set("Content-Disposition", disposition+`; filename="`+filename+`"`)
 	e.Response.WriteHeader(http.StatusOK)
 	_, err = io.Copy(e.Response, reader)
 	return err
 }
+
+// inlineDocumentCSP locks down files served for inline viewing. "sandbox" is
+// not used because Chromium refuses to render PDFs in a sandboxed document.
+const inlineDocumentCSP = "default-src 'none'; frame-ancestors 'self'"
 
 func inlineAttachmentMIME(mime string) bool {
 	switch mime {
@@ -545,6 +552,12 @@ func requireAttachmentSection(e *core.RequestEvent, policy *access.Access, tenan
 
 func readAttachmentUpload(e *core.RequestEvent, repository bool) ([]preparedAttachment, error) {
 	e.Request.Body = http.MaxBytesReader(e.Response, e.Request.Body, attachmentMaxRequestBytes)
+	// Remove any parts spooled to disk once this request is done with them.
+	defer func() {
+		if e.Request.MultipartForm != nil {
+			_ = e.Request.MultipartForm.RemoveAll()
+		}
+	}()
 	if err := e.Request.ParseMultipartForm(16 << 20); err != nil {
 		return nil, &attachmentValidationError{Field: "files", Message: "Choose a supported file up to 10 MB."}
 	}

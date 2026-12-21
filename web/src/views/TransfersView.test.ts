@@ -140,6 +140,26 @@ describe('TransfersView', () => {
     expect(same.get('[data-testid="transfer-detail"]').text()).not.toContain('Home value')
   })
 
+  it('treats accounts in the company home currency as one currency', async () => {
+    const fake = makeFake()
+    // A CAD-home company: the API reports the home currency on each transfer.
+    fake.listTransfers.mockResolvedValue({ items: [transfer({ home_currency_code: 'CAD' })] })
+    const wrapper = await mountView(fake, [
+      account(1, '1000', 'Chequing'),
+      account(2, '1010', 'CAD savings', { currency_code: 'CAD' }),
+      account(3, '1020', 'USD account', { currency_code: 'USD' }),
+    ])
+
+    await wrapper.get('[data-testid="new-transfer"]').trigger('click')
+    await wrapper.get('[data-testid="transfer-from"]').setValue('1')
+    await wrapper.get('[data-testid="transfer-to"]').setValue('2')
+    expect(wrapper.find('[data-testid="transfer-to-amount"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="transfer-to"]').setValue('3')
+    expect(wrapper.find('[data-testid="transfer-to-amount"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Amount sent (CAD)')
+  })
+
   it('creates a transfer and posts a draft under an edit lease', async () => {
     const fake = makeFake()
     const wrapper = await mountView(fake)

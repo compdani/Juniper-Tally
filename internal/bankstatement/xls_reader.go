@@ -575,7 +575,52 @@ func (c *sstCursor) readRawByte() (byte, bool) {
 	return b, true
 }
 
+// remaining reports whether at least n bytes remain across all parts without
+// allocating.
+func (c *sstCursor) hasRemaining(n int) bool {
+	if n < 0 {
+		return false
+	}
+	total := 0
+	for i := c.part; i < len(c.parts); i++ {
+		avail := len(c.parts[i])
+		if i == c.part {
+			avail -= c.off
+		}
+		if avail > 0 {
+			total += avail
+		}
+		if total >= n {
+			return true
+		}
+	}
+	return total >= n
+}
+
+// skip advances the cursor by n bytes without allocating.
+func (c *sstCursor) skip(n int) bool {
+	if !c.hasRemaining(n) {
+		return false
+	}
+	for n > 0 {
+		if c.atEnd() {
+			return false
+		}
+		remaining := len(c.parts[c.part]) - c.off
+		take := n
+		if take > remaining {
+			take = remaining
+		}
+		c.off += take
+		n -= take
+	}
+	return true
+}
+
 func (c *sstCursor) readRaw(n int) ([]byte, bool) {
+	if !c.hasRemaining(n) {
+		return nil, false
+	}
 	out := make([]byte, 0, n)
 	for len(out) < n {
 		if c.atEnd() {
@@ -664,11 +709,12 @@ func parseBIFFSharedStrings(parts [][]byte, limits Limits) ([]string, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: invalid shared string table", ErrMalformedWorkbook)
 	}
-	if unique > uint32(limits.MaxRows*limits.MaxColumns) {
+	maxUnique := uint64(limits.MaxRows) * uint64(limits.MaxColumns)
+	if limits.MaxRows < 0 || limits.MaxColumns < 0 || uint64(unique) > maxUnique {
 		return nil, fmt.Errorf("%w: shared string table is too large", ErrFileTooLarge)
 	}
 
-	out := make([]string, 0, unique)
+	out := make([]string, 0, min(uint64(unique), 1024))
 	for i := uint32(0); i < unique; i++ {
 		cch, ok := cur.readUint16()
 		if !ok {
@@ -680,7 +726,7 @@ func parseBIFFSharedStrings(parts [][]byte, limits Limits) ([]string, error) {
 		}
 		high := flags&0x01 != 0
 		richRuns := 0
-		extBytes := 0
+		var extBytes uint64
 		if flags&0x08 != 0 {
 			runs, runOK := cur.readUint16()
 			if !runOK {
@@ -693,19 +739,19 @@ func parseBIFFSharedStrings(parts [][]byte, limits Limits) ([]string, error) {
 			if !extOK {
 				return nil, fmt.Errorf("%w: truncated shared string table", ErrMalformedWorkbook)
 			}
-			extBytes = int(ext)
+			extBytes = uint64(ext)
 		}
 		value, charsOK := cur.readChars(int(cch), high)
 		if !charsOK {
 			return nil, fmt.Errorf("%w: truncated shared string", ErrMalformedWorkbook)
 		}
 		if richRuns > 0 {
-			if _, skipOK := cur.readRaw(richRuns * 4); !skipOK {
+			if !cur.skip(richRuns * 4) {
 				return nil, fmt.Errorf("%w: truncated shared string runs", ErrMalformedWorkbook)
 			}
 		}
 		if extBytes > 0 {
-			if _, skipOK := cur.readRaw(extBytes); !skipOK {
+			if extBytes > uint64(math.MaxInt32) || !cur.skip(int(extBytes)) {
 				return nil, fmt.Errorf("%w: truncated shared string metadata", ErrMalformedWorkbook)
 			}
 		}

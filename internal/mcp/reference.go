@@ -9,6 +9,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/reporting"
 )
 
@@ -177,7 +178,14 @@ func itemsCatalog(_ context.Context, app core.App, tenant *access.AuthorizedTena
 }
 
 func contactsDirectory(_ context.Context, app core.App, tenant *access.AuthorizedTenant, _ arguments) (string, error) {
-	contacts, err := records(app, tenant, "contacts", "is_customer = true || is_vendor = true", "display_name,public_id", 0, nil)
+	scope, err := contactAccessFor(app, tenant)
+	if err != nil {
+		return "", err
+	}
+	if !scope.customers && !scope.vendors {
+		return "", &actionError{"This credential does not have permission to read customers or vendors."}
+	}
+	contacts, err := records(app, tenant, "contacts", scope.filter(), "display_name,public_id", 0, nil)
 	if err != nil {
 		return "", err
 	}
@@ -187,7 +195,7 @@ func contactsDirectory(_ context.Context, app core.App, tenant *access.Authorize
 	}
 	out := []string{fmt.Sprintf("Customers & vendors for %s (%d):", name, len(contacts)), idNote("contact_id"), ""}
 	for _, contact := range contacts {
-		label := contact.GetString("display_name") + " — " + contactRoles(contact)
+		label := contact.GetString("display_name") + " — " + scope.roles(contact)
 		if email := contact.GetString("email"); email != "" {
 			label += " <" + email + ">"
 		}
@@ -305,4 +313,85 @@ func sortedRows(rows []reporting.Row, field string) []reporting.Row {
 		return amount(rows[i].Values, field) > amount(rows[j].Values, field)
 	})
 	return rows
+}
+
+// contactAccess records which side of the contact list a caller may read:
+// customers (sales:read / Customers section) and vendors (purchases:read /
+// Vendors section). Tools that serve both must not disclose the other side.
+type contactAccess struct {
+	customers bool
+	vendors   bool
+}
+
+func contactAccessFor(app core.App, tenant *access.AuthorizedTenant) (contactAccess, error) {
+	var out contactAccess
+	if tenant == nil || tenant.Principal == nil || tenant.Company == nil {
+		return out, nil
+	}
+	sides := []struct {
+		section auth.Section
+		scope   string
+		target  *bool
+	}{
+		{auth.SectionCustomers, "sales:read", &out.customers},
+		{auth.SectionVendors, "purchases:read", &out.vendors},
+	}
+	for _, side := range sides {
+		var granted bool
+		switch tenant.Principal.Kind {
+		case access.ActorAPIKey, access.ActorIntegration:
+			granted = tenant.Principal.HasScope(side.scope)
+		case access.ActorStaff:
+			granted = tenant.Principal.CanAccessSection(side.section)
+		}
+		if !granted {
+			continue
+		}
+		enabled, err := access.SectionEnabled(app, tenant.Company, side.section)
+		if err != nil {
+			return contactAccess{}, err
+		}
+		*side.target = enabled
+	}
+	return out, nil
+}
+
+// filter returns the PocketBase filter limiting contacts to the readable side.
+func (a contactAccess) filter() string {
+	switch {
+	case a.customers && a.vendors:
+		return "is_customer = true || is_vendor = true"
+	case a.customers:
+		return "is_customer = true"
+	case a.vendors:
+		return "is_vendor = true"
+	default:
+		return "id = ''"
+	}
+}
+
+// sql returns the equivalent raw SQL condition.
+func (a contactAccess) sql() string {
+	switch {
+	case a.customers && a.vendors:
+		return "(is_customer = 1 OR is_vendor = 1)"
+	case a.customers:
+		return "is_customer = 1"
+	case a.vendors:
+		return "is_vendor = 1"
+	default:
+		return "0"
+	}
+}
+
+// roles labels a contact with only the roles the caller may see.
+func (a contactAccess) roles(contact *core.Record) string {
+	var roles []string
+	if a.customers && contact.GetBool("is_customer") {
+		roles = append(roles, "Customer")
+	}
+	if a.vendors && contact.GetBool("is_vendor") {
+		roles = append(roles, "Vendor")
+	}
+	return strings.Join(roles, " & ")
 }

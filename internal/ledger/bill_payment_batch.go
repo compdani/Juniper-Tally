@@ -42,7 +42,8 @@ func (s *Service) SaveBillPaymentBatch(ctx context.Context, actor *access.Princi
 		return nil, fmt.Errorf("%w: invalid payment_date", ErrInvalidDocument)
 	}
 	output := make([]BillPaymentResult, 0)
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
+		output = output[:0]
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, billPaymentAuthOptions)
 		if err != nil {
 			return err

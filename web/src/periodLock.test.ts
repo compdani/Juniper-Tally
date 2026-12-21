@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { periodLockPrompt, withPeriodLock } from './periodLock'
+import { cancelPeriodLockPrompts, periodLockPrompt, withPeriodLock } from './periodLock'
 
 const url = '/api/lineledger/companies/acme/bills/1/actions/post'
 
@@ -34,5 +34,37 @@ it('returns the refusal when the user cancels', async () => {
   await vi.waitFor(() => expect(periodLockPrompt.value).not.toBeNull())
   periodLockPrompt.value?.cancel()
   expect((await pending).status).toBe(423)
+  expect(periodLockPrompt.value).toBeNull()
+})
+
+it('queues a second locked request behind the open prompt', async () => {
+  const next = server()
+  const fetchLocked = withPeriodLock(next as typeof fetch)
+  const first = fetchLocked(url, { method: 'POST' })
+  await vi.waitFor(() => expect(periodLockPrompt.value).not.toBeNull())
+  const firstPrompt = periodLockPrompt.value
+  const second = fetchLocked(url, { method: 'POST' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  // The second request waits; it does not replace the first question.
+  expect(periodLockPrompt.value).toBe(firstPrompt)
+
+  firstPrompt?.cancel()
+  expect((await first).status).toBe(423)
+  await vi.waitFor(() => expect(periodLockPrompt.value).not.toBeNull())
+  expect(periodLockPrompt.value).not.toBe(firstPrompt)
+  expect(await periodLockPrompt.value?.confirm('right')).toBe('')
+  expect((await second).status).toBe(200)
+  expect(periodLockPrompt.value).toBeNull()
+})
+
+it('declines every open prompt when the page changes', async () => {
+  const fetchLocked = withPeriodLock(server() as typeof fetch)
+  const first = fetchLocked(url, { method: 'POST' })
+  const second = fetchLocked(url, { method: 'POST' })
+  await vi.waitFor(() => expect(periodLockPrompt.value).not.toBeNull())
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  cancelPeriodLockPrompts()
+  expect((await first).status).toBe(423)
+  expect((await second).status).toBe(423)
   expect(periodLockPrompt.value).toBeNull()
 })

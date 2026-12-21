@@ -83,6 +83,34 @@ func validateBillPaymentAccountInTx(company *core.Record, paidFrom *core.Record)
 	return nil
 }
 
+// freezePostedDocumentCurrency mirrors assignSalesCurrency for purchasing
+// documents: once a bill or bill payment carries a journal entry its
+// denomination and locked fx_rate are frozen. Omitted values keep the posted
+// ones; an attempt to change either is refused.
+func freezePostedDocumentCurrency(company, existing *core.Record, rawCurrencyCode, rawFXRate string) (currency, rate string, posted bool, err error) {
+	if existing == nil || strings.TrimSpace(existing.GetString("journal_entry")) == "" {
+		return rawCurrencyCode, rawFXRate, false, nil
+	}
+	current := effectiveBillCurrency(company, existing)
+	explicit := strings.ToUpper(strings.TrimSpace(rawCurrencyCode))
+	if explicit != "" && explicit != current {
+		return "", "", true, fmt.Errorf("%w: the currency of a posted document cannot be changed", ErrInvalidDocument)
+	}
+	lockedRate := strings.TrimSpace(existing.GetString("fx_rate"))
+	trimmedRate := strings.TrimSpace(rawFXRate)
+	if trimmedRate != "" {
+		norm, ok := NormalizeFXRate(trimmedRate)
+		lockedNorm := lockedRate
+		if n, ok := NormalizeFXRate(lockedRate); ok {
+			lockedNorm = n
+		}
+		if !ok || norm != lockedNorm {
+			return "", "", true, fmt.Errorf("%w: the locked exchange rate of a posted document cannot be changed", ErrInvalidDocument)
+		}
+	}
+	return current, lockedRate, true, nil
+}
+
 // Resolve the payment currency from the explicit input, saved currency, or payee.
 func resolveBillPaymentCurrencyOnSave(
 	company *core.Record,
@@ -92,6 +120,16 @@ func resolveBillPaymentCurrencyOnSave(
 	rawFXRate string,
 ) (storedCurrency string, storedRate string, effectiveCurrency string, isForeign bool, err error) {
 	homeCurrency := normalizedCompanyHomeCurrency(company)
+	frozenCurr, frozenRate, posted, err := freezePostedDocumentCurrency(company, existingDraft, rawCurrencyCode, rawFXRate)
+	if err != nil {
+		return "", "", "", false, err
+	}
+	if posted {
+		if frozenCurr == homeCurrency {
+			return "", "", homeCurrency, false, nil
+		}
+		return frozenCurr, frozenRate, frozenCurr, true, nil
+	}
 	explicitCurr := strings.ToUpper(strings.TrimSpace(rawCurrencyCode))
 	trimmedRate := strings.TrimSpace(rawFXRate)
 

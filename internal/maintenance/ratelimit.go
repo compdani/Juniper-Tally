@@ -14,6 +14,7 @@ type minuteLimiter struct {
 	limit    int
 	window   time.Duration
 	attempts map[string][]time.Time
+	sweptAt  time.Time
 }
 
 func newMinuteLimiter(limit int) *minuteLimiter {
@@ -25,6 +26,16 @@ func (l *minuteLimiter) allow(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	cutoff := now.Add(-l.window)
+	// Drop keys whose attempts have all aged out, at most once per window, so
+	// one-off client IPs cannot grow the map without bound.
+	if now.Sub(l.sweptAt) >= l.window {
+		for k, times := range l.attempts {
+			if len(times) == 0 || !times[len(times)-1].After(cutoff) {
+				delete(l.attempts, k)
+			}
+		}
+		l.sweptAt = now
+	}
 	existing := l.attempts[key]
 	kept := existing[:0]
 	for _, at := range existing {

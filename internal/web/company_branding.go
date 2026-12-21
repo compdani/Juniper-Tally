@@ -93,6 +93,12 @@ func uploadCompanyBrandingLogo(e *core.RequestEvent, policy *access.Access, serv
 		return companyStepUpError(e, err)
 	}
 	e.Request.Body = http.MaxBytesReader(e.Response, e.Request.Body, companies.MaxBrandingLogoBytes+(1<<20))
+	// Remove any parts spooled to disk once this request is done with them.
+	defer func() {
+		if e.Request.MultipartForm != nil {
+			_ = e.Request.MultipartForm.RemoveAll()
+		}
+	}()
 	if err := e.Request.ParseMultipartForm(companies.MaxBrandingLogoBytes + (1 << 20)); err != nil {
 		return validationError(e, "logo", "Upload a PNG, JPEG or WebP image of up to 2 MB.")
 	}

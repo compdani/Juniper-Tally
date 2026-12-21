@@ -142,6 +142,9 @@ func ParseContacts(r io.Reader, role ContactRole) (ContactsFile, error) {
 			continue
 		}
 
+		if len(contacts.Rows) >= MaxCSVRows {
+			return ContactsFile{}, ErrTooManyRows
+		}
 		row.Row = len(contacts.Rows) + 2
 		contacts.Rows = append(contacts.Rows, row)
 	}

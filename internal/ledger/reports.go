@@ -124,31 +124,66 @@ func (s *Service) profitAndLoss(ctx context.Context, actor *access.Principal, co
 			CostOfGoodsSold: []StatementLine{},
 			Expenses:        []StatementLine{},
 		}
+		add := func(total *Cents, value Cents) error {
+			sum, err := total.Add(value)
+			if err != nil {
+				return err
+			}
+			*total = sum
+			return nil
+		}
 		for _, r := range rows {
+			debits, err := NewCents(r.Debits)
+			if err != nil {
+				return err
+			}
+			credits, err := NewCents(r.Credits)
+			if err != nil {
+				return err
+			}
 			if r.Type == accountTypeIncome {
-				bal := r.Credits - r.Debits
+				bal, err := credits.Sub(debits)
+				if err != nil {
+					return err
+				}
 				if bal == 0 {
 					continue
 				}
-				report.Income = append(report.Income, StatementLine{ID: r.ID, Code: r.Code, Name: r.Name, Type: r.Type, Subtype: r.Subtype, BalanceCents: Cents(bal)})
-				report.TotalIncomeCents += Cents(bal)
+				report.Income = append(report.Income, StatementLine{ID: r.ID, Code: r.Code, Name: r.Name, Type: r.Type, Subtype: r.Subtype, BalanceCents: bal})
+				if err := add(&report.TotalIncomeCents, bal); err != nil {
+					return err
+				}
 			} else {
-				bal := r.Debits - r.Credits
+				bal, err := debits.Sub(credits)
+				if err != nil {
+					return err
+				}
 				if bal == 0 {
 					continue
 				}
-				line := StatementLine{ID: r.ID, Code: r.Code, Name: r.Name, Type: r.Type, Subtype: r.Subtype, BalanceCents: Cents(bal)}
-				if r.Subtype == "cost_of_goods_sold" {
+				line := StatementLine{ID: r.ID, Code: r.Code, Name: r.Name, Type: r.Type, Subtype: r.Subtype, BalanceCents: bal}
+				if r.Subtype == "cost_of_goods_sold" || r.Subtype == "cogs" {
 					report.CostOfGoodsSold = append(report.CostOfGoodsSold, line)
-					report.TotalCOGSCents += Cents(bal)
+					if err := add(&report.TotalCOGSCents, bal); err != nil {
+						return err
+					}
 				} else {
 					report.Expenses = append(report.Expenses, line)
-					report.TotalExpensesCents += Cents(bal)
+					if err := add(&report.TotalExpensesCents, bal); err != nil {
+						return err
+					}
 				}
 			}
 		}
-		report.GrossProfitCents = report.TotalIncomeCents - report.TotalCOGSCents
-		report.NetIncomeCents = report.GrossProfitCents - report.TotalExpensesCents
+		gross, err := report.TotalIncomeCents.Sub(report.TotalCOGSCents)
+		if err != nil {
+			return err
+		}
+		net, err := gross.Sub(report.TotalExpensesCents)
+		if err != nil {
+			return err
+		}
+		report.GrossProfitCents, report.NetIncomeCents = gross, net
 		out = report
 		return nil
 	})

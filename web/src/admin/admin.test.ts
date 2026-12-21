@@ -411,6 +411,14 @@ describe('staff support desk', () => {
 })
 
 describe('admin API contract', () => {
+  it('recognizes step-up refusals by their code before the message', async () => {
+    const { isStepUpRequired } = await import('@/admin/api')
+    expect(isStepUpRequired(new AdminApiError(403, 'Please sign in again.', 'recent_auth_required'))).toBe(true)
+    expect(isStepUpRequired(new AdminApiError(403, 'Confirm your identity to continue.'))).toBe(true)
+    expect(isStepUpRequired(new AdminApiError(403, 'Confirm your identity to continue.', 'forbidden'))).toBe(false)
+    expect(isStepUpRequired(new AdminApiError(401, 'x', 'recent_auth_required'))).toBe(false)
+  })
+
   it('reports step-up refusals so the SPA can confirm identity', async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ status: 403, message: 'Confirm your identity to continue.' }), {
       status: 403,

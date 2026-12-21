@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import Notice from '@/components/Notice.vue'
-import { stripeRequest, type StripeStatus } from './api'
+import { isStripeRedirectURL, stripeRequest, type StripeStatus } from './api'
 
 const props = defineProps<{ slug: string }>()
 const state = ref<StripeStatus | null>(null)
@@ -28,6 +28,7 @@ async function connect(): Promise<void> {
   error.value = ''
   try {
     const { url } = await stripeRequest<{ url: string }>('staff', `/${encodeURIComponent(props.slug)}/settings/stripe/connect`)
+    if (!isStripeRedirectURL(url)) throw new Error('Stripe returned an unexpected payment link.')
     window.location.assign(url)
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Couldn’t start the Stripe connection.'

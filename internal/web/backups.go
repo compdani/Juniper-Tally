@@ -105,7 +105,17 @@ func RegisterBackupRoutes(r *router.Router[*core.RequestEvent], policy *access.A
 		defer cancel()
 		status, err := ops.Stage(ctx, e.App, e.Request.Body, actor.ActorID)
 		if err != nil {
-			return e.BadRequestError(err.Error(), nil)
+			var tooLarge *http.MaxBytesError
+			switch {
+			case errors.Is(err, backup.ErrValidation):
+				return e.BadRequestError(backup.ValidationMessage(err), nil)
+			case errors.As(err, &tooLarge):
+				return e.JSON(http.StatusRequestEntityTooLarge, map[string]string{"message": "The backup exceeds the upload size limit."})
+			default:
+				// Filesystem, database and other internal failures are logged,
+				// never echoed to the client.
+				return e.InternalServerError("Could not stage the backup.", err)
+			}
 		}
 		return e.JSON(http.StatusCreated, status)
 	})).Bind(apis.BodyLimit(backup.MaxUploadBytes))

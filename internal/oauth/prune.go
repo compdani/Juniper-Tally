@@ -5,6 +5,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 )
 
 const (
@@ -24,7 +25,7 @@ func pruneExpired(app core.App, cutoff time.Time) error {
 	return app.RunInTransaction(func(tx core.App) error {
 		for _, table := range []string{codes, accesses, refreshes, challenges, consents} {
 			if _, err := tx.DB().NewQuery("DELETE FROM " + table + " WHERE expires_at <= {:now}").
-				Bind(dbx.Params{"now": cutoff}).Execute(); err != nil {
+				Bind(dbx.Params{"now": cutoff.UTC().Format(types.DefaultDateLayout)}).Execute(); err != nil {
 				return err
 			}
 		}
@@ -33,7 +34,7 @@ func pruneExpired(app core.App, cutoff time.Time) error {
 		_, err := tx.DB().NewQuery("DELETE FROM " + clients + " WHERE created <= {:old}" +
 			" AND id NOT IN (SELECT client FROM " + codes + " UNION SELECT client FROM " + accesses +
 			" UNION SELECT client FROM " + refreshes + " UNION SELECT client FROM " + challenges + ")").
-			Bind(dbx.Params{"old": cutoff.Add(-unusedClientAge).Format("2006-01-02 15:04:05.000Z")}).Execute()
+			Bind(dbx.Params{"old": cutoff.Add(-unusedClientAge).UTC().Format(types.DefaultDateLayout)}).Execute()
 		return err
 	})
 }

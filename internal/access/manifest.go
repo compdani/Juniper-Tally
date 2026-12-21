@@ -182,7 +182,11 @@ const (
 		"@request.body.active:isset = false && " +
 		"@request.body.verified:isset = false && " +
 		"@request.body.disabled_at:isset = false && " +
-		"@request.body.disabled_reason:isset = false"
+		"@request.body.disabled_reason:isset = false && " +
+		"@request.body.current_company:isset = false && " +
+		"@request.body.two_factor_enrolled_at:isset = false && " +
+		"@request.body.disabled_by:isset = false && " +
+		"@request.body.id:isset = false"
 
 	ruleSelfCustomerPortal = "id = @request.auth.id && @request.auth.collectionName = 'customer_portal_accounts' && @request.auth.verified = true && @request.auth.active = true && @request.auth.has_active_link = true"
 	ruleSelfEmployeePortal = "id = @request.auth.id && @request.auth.collectionName = 'employee_portal_accounts' && @request.auth.verified = true && @request.auth.active = true && @request.auth.has_active_link = true"

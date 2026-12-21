@@ -33,12 +33,27 @@ type outstandingDocument struct {
 	Bucket    int
 }
 
+// outstandingDocuments lists documents open as of asOf, in their own
+// currency. The paid figure is the stored paid amount less payments dated
+// after asOf, so a document settled after asOf (even one now "paid") is still
+// open on a historical report, while paid amounts recorded without an
+// application row (imports) still count.
 func outstandingDocuments(ctx context.Context, app core.App, company, asOf string, receivable bool) ([]outstandingDocument, error) {
 	source := invoices
+	paidAsOf := `MAX(0, CAST(d.amount_paid_cents AS INTEGER) - COALESCE((SELECT SUM(CAST(ra.amount_cents AS INTEGER))
+			FROM receipt_applications ra
+			JOIN customer_receipts cr ON cr.id = ra.customer_receipt AND cr.company = ra.company
+			WHERE ra.company = d.company AND ra.invoice = d.id AND cr.status = 'posted'
+				AND COALESCE(cr.deleted_at, '') = '' AND cr.receipt_date > {:as_of}), 0))`
 	if !receivable {
 		source = bills
+		paidAsOf = `MAX(0, CAST(d.amount_paid_cents AS INTEGER) - COALESCE((SELECT SUM(CAST(bpa.amount_cents AS INTEGER))
+			FROM bill_payment_applications bpa
+			JOIN bill_payments bp ON bp.id = bpa.bill_payment AND bp.company = bpa.company
+			WHERE bpa.company = d.company AND bpa.bill = d.id AND bp.status = 'posted'
+				AND COALESCE(bp.deleted_at, '') = '' AND bp.payment_date > {:as_of}), 0))`
 	}
-	source.statuses = "'posted', 'partial'"
+	source.statuses = "'posted', 'partial', 'paid'"
 	filter, err := postedDocumentPredicate(app, source, "d")
 	if err != nil {
 		return nil, err
@@ -50,7 +65,7 @@ func outstandingDocuments(ctx context.Context, app core.App, company, asOf strin
 	if err != nil {
 		return nil, err
 	}
-	balance := "(CAST(d.total_cents AS INTEGER) - CAST(d.amount_paid_cents AS INTEGER)"
+	balance := "(CAST(d.total_cents AS INTEGER) - " + paidAsOf
 	if collection.Fields.GetByName("reconciled_cents") != nil {
 		balance += " - CAST(d.reconciled_cents AS INTEGER)"
 	}
@@ -60,7 +75,7 @@ func outstandingDocuments(ctx context.Context, app core.App, company, asOf strin
 		SELECT d.public_id AS doc_id, COALESCE(c.public_id, 0) AS contact_id,
 			COALESCE(j.public_id, 0) AS journal_id, COALESCE(c.display_name, '(unknown)') AS name,
 			d.` + source.number + ` AS doc_no, d.` + source.date + ` AS doc_date, d.due_date,
-			d.currency_code, d.fx_rate, CAST(d.amount_paid_cents AS INTEGER) AS paid,
+			d.currency_code, d.fx_rate, ` + paidAsOf + ` AS paid,
 			CAST(d.total_cents AS INTEGER) AS total, ` + balance + ` AS balance
 		FROM ` + source.table + ` d
 		LEFT JOIN contacts c ON c.id = d.contact AND c.company = d.company
@@ -125,6 +140,10 @@ func OpenDocuments(receivable bool) Builder {
 	return func(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
 		docs, err := outstandingDocuments(ctx, app, tenant.Company.Id, p.AsOf, receivable)
 		if err != nil {
+			return nil, err
+		}
+		// Totals and the GL comparison below are in home currency.
+		if err := convertDocumentsToHome(docs, tenant.Company.GetString("currency_code")); err != nil {
 			return nil, err
 		}
 		controls, err := controlBalances(ctx, app, tenant.Company.Id, p.AsOf, receivable)
@@ -304,6 +323,33 @@ func Aging(receivable bool) Builder {
 		}
 		return agingSummary(contacts, slug, p, receivable)
 	}
+}
+
+// convertDocumentsToHome restates each foreign document's total, paid and
+// balance at its locked rate, the rate its AR/AP control line was posted at.
+func convertDocumentsToHome(docs []outstandingDocument, home string) error {
+	if strings.TrimSpace(home) == "" {
+		home = "USD"
+	}
+	for i := range docs {
+		doc := &docs[i]
+		if doc.Currency == "" || strings.EqualFold(doc.Currency, home) {
+			continue
+		}
+		rate, ok := ledger.NormalizeFXRate(doc.Rate)
+		if !ok {
+			return ledger.ErrInvalidExchangeRate
+		}
+		for _, amount := range []*ledger.Cents{&doc.Total, &doc.Paid, &doc.Balance} {
+			converted, err := amount.MultiplyDecimal(rate, ledger.RoundHalfAwayFromZero)
+			if err != nil {
+				return err
+			}
+			*amount = converted
+		}
+		doc.Currency = ""
+	}
+	return nil
 }
 
 func agingByContact(docs []outstandingDocument, controls []controlBalance, currency string, receivable bool) (map[int64]*contactAging, error) {
@@ -522,7 +568,7 @@ func UnattributedAR(ctx context.Context, app core.App, tenant *access.Authorized
 		FROM journal_lines l
 		JOIN journal_entries j ON j.id = l.journal_entry AND j.company = l.company
 		JOIN accounts a ON a.id = l.account AND a.company = l.company
-		WHERE l.company = {:company} AND l.is_posted = TRUE AND j.is_posted = TRUE AND j.voided_at = ''
+		WHERE l.company = {:company} AND l.is_posted = TRUE AND j.is_posted = TRUE
 			AND l.contact = '' AND a.subtype = 'accounts_receivable'`
 	params := dbx.Params{"company": tenant.Company.Id}
 	var total ledger.Cents

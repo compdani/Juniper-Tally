@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -85,6 +86,16 @@ func isExecutableFile(path string) bool {
 // Extract returns the PDF's text layer. It never interpolates a shell: the
 // executable is the argv[0] and the statement path is a single argument.
 func (x PdftotextExtractor) Extract(ctx context.Context, path string) (string, error) {
+	// pdftotext reads options from any argument that starts with "-"; an
+	// absolute path can never be mistaken for one.
+	if strings.TrimSpace(path) == "" || strings.HasPrefix(path, "-") {
+		return "", fmt.Errorf("%w: invalid statement path", ErrPDFUnreadable)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil || !filepath.IsAbs(abs) || strings.HasPrefix(abs, "-") {
+		return "", fmt.Errorf("%w: invalid statement path", ErrPDFUnreadable)
+	}
+	path = abs
 	binary, err := x.resolveBinary()
 	if err != nil {
 		return "", err
@@ -229,6 +240,9 @@ func (p PDFParser) Parse(r io.Reader, format Format, opts ParseOptions) (ParsedS
 	structured := structurePDFText(text)
 	if len(structured.transactions) == 0 {
 		return ParsedStatement{}, ErrPDFNoTransactions
+	}
+	if len(structured.transactions) > limits.MaxTransactions {
+		return ParsedStatement{}, fmt.Errorf("%w: more than %d transactions", ErrTooManyTransactions, limits.MaxTransactions)
 	}
 
 	statement := ParsedStatement{

@@ -12,6 +12,20 @@ import (
 type column struct {
 	name string
 	kind string
+	// maxSize is the collection schema's per-file byte limit for file
+	// columns; restore and export enforce it so bundles cannot carry files
+	// larger than the live upload path would accept.
+	maxSize int64
+}
+
+// defaultFileLimit applies when a file field leaves MaxSize unset.
+const defaultFileLimit = 10 << 20
+
+func (c column) fileLimit() int64 {
+	if c.maxSize > 0 {
+		return c.maxSize
+	}
+	return defaultFileLimit
 }
 
 type table struct {
@@ -64,7 +78,7 @@ func registry(app core.App) (map[string]table, error) {
 		for _, field := range strings.Fields(spec) {
 			name, kind, _ := strings.Cut(field, ":")
 			approved[name] = kind
-			t.columns = append(t.columns, column{name, kind})
+			t.columns = append(t.columns, column{name: name, kind: kind})
 		}
 		for _, f := range c.Fields {
 			if excludedFields[c.Name][f.GetName()] != "" {
@@ -80,6 +94,13 @@ func registry(app core.App) (map[string]table, error) {
 			}
 			if approved[f.GetName()] != kind {
 				return nil, fmt.Errorf("unclassified backup field: %s.%s (%s)", c.Name, f.GetName(), kind)
+			}
+			if file, ok := f.(*core.FileField); ok {
+				for i := range t.columns {
+					if t.columns[i].name == f.GetName() {
+						t.columns[i].maxSize = file.MaxSize
+					}
+				}
 			}
 			if kind == "json" && !documentFields[c.Name+"."+f.GetName()] {
 				return nil, fmt.Errorf("unclassified JSON references: %s.%s", c.Name, f.GetName())

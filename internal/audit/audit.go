@@ -95,6 +95,9 @@ const (
 	maxActionRunes          = 100
 	maxResourceTypeRunes    = 80
 	maxResourceIDRunes      = 64
+	maxActorIPRunes         = 64
+	maxActorUserAgentRunes  = 512
+	maxAPIKeyIDRunes        = 64
 
 	verifyChunkSize = 1000
 )
@@ -216,6 +219,18 @@ func Append(txApp core.App, event Event) error {
 	if err != nil {
 		return err
 	}
+	// Request details are part of the hashed envelope, so they get the same
+	// checks as the other text columns before they are chained.
+	details := event.RequestDetails
+	if details.ActorIP, err = validateAuditText("actor_ip", details.ActorIP, maxActorIPRunes, false); err != nil {
+		return err
+	}
+	if details.ActorUserAgent, err = validateAuditText("actor_user_agent", details.ActorUserAgent, maxActorUserAgentRunes, false); err != nil {
+		return err
+	}
+	if details.APIKeyID, err = validateAuditText("api_key_id", details.APIKeyID, maxAPIKeyIDRunes, false); err != nil {
+		return err
+	}
 
 	rawOccurredAt := event.OccurredAt
 	if rawOccurredAt.IsZero() {
@@ -266,7 +281,7 @@ func Append(txApp core.App, event Event) error {
 	}
 
 	env := EnvelopeV1{
-		RequestDetails:  event.RequestDetails,
+		RequestDetails:  details,
 		Version:         CurrentEnvelopeVersion,
 		CompanyID:       companyID,
 		Sequence:        nextSeq,
@@ -298,9 +313,9 @@ func Append(txApp core.App, event Event) error {
 	rec.Set("company", companyID)
 	rec.Set("actor_collection", actorCollection)
 	rec.Set("actor_id", actorID)
-	rec.Set("actor_ip", event.ActorIP)
-	rec.Set("actor_user_agent", event.ActorUserAgent)
-	rec.Set("api_key_id", event.APIKeyID)
+	rec.Set("actor_ip", details.ActorIP)
+	rec.Set("actor_user_agent", details.ActorUserAgent)
+	rec.Set("api_key_id", details.APIKeyID)
 	rec.Set("action", action)
 	rec.Set("resource_type", resourceType)
 	rec.Set("resource_id", resourceID)

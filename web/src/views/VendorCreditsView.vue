@@ -163,7 +163,7 @@ async function changeCreditPage(page: number): Promise<void> {
   }
 }
 
-const { withLease } = useRecordActionLease({
+const { lock, withLease } = useRecordActionLease({
   locks: props.locks,
   onBlocked: (message) => {
     errorText.value = message
@@ -350,7 +350,7 @@ function linePayload(): VendorCreditLineInput[] | null {
 }
 
 async function save(): Promise<void> {
-  if (loading.value || loadError.value) return
+  if (busy.value || loading.value || loadError.value) return
   busy.value = true
   formError.value = ''
   try {
@@ -387,14 +387,14 @@ async function save(): Promise<void> {
 }
 
 async function runAction(action: 'post' | 'void'): Promise<void> {
-  if (!current.value) {
+  if (busy.value || !current.value) {
     return
   }
   busy.value = true
   errorText.value = ''
   try {
     await withLease(slug.value, 'vendor_credits', current.value.record_id, async () => {
-      current.value = await api.runVendorCreditAction(slug.value, current.value!.id, action)
+      current.value = await api.runVendorCreditAction(slug.value, current.value!.id, action, lock.credentials.value)
       statusText.value = action === 'post' ? t('vendorCreditsPosted') : t('vendorCreditsVoided')
     })
   } catch (error) {
@@ -405,13 +405,13 @@ async function runAction(action: 'post' | 'void'): Promise<void> {
 }
 
 async function deleteCredit(): Promise<void> {
-  if (!current.value || !window.confirm(t('vendorCreditsConfirmDelete'))) {
+  if (busy.value || !current.value || !window.confirm(t('vendorCreditsConfirmDelete'))) {
     return
   }
   busy.value = true
   try {
     await withLease(slug.value, 'vendor_credits', current.value.record_id, async () => {
-      await api.deleteVendorCredit(slug.value, current.value!.id)
+      await api.deleteVendorCredit(slug.value, current.value!.id, lock.credentials.value)
       await router.push({ name: 'vendor-credits', params: { company: slug.value } })
     })
   } catch (error) {

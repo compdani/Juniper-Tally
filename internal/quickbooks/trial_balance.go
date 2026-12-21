@@ -88,6 +88,9 @@ func ParseTrialBalance(r io.Reader) (TrialBalanceCSV, error) {
 		if !keep {
 			continue
 		}
+		if len(rows) >= MaxCSVRows {
+			return TrialBalanceCSV{}, ErrTooManyRows
+		}
 
 		debitCents, err := journalAmount(debit)
 		if err != nil {

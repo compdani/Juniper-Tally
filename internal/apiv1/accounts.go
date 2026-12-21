@@ -541,15 +541,68 @@ func deleteAccount(e *core.RequestEvent, app core.App, tenant *access.Authorized
 	return http.StatusNoContent, nil, err
 }
 
+// accountDeleteUses lists the live records that still depend on an account. A
+// soft delete would leave each of them pointing at a hidden account.
+var accountDeleteUses = []struct {
+	query   string
+	message string
+}{
+	{`SELECT 1 FROM accounts WHERE company = {:company} AND parent = {:account} AND deleted_at = '' LIMIT 1`,
+		"Account has sub-accounts; move or delete them first."},
+	{`SELECT 1 FROM items WHERE company = {:company} AND deleted_at = ''
+		AND {:account} IN (income_account, expense_account, inventory_asset_account, cogs_account) LIMIT 1`,
+		"Account is used by an item; reassign the item first."},
+	{`SELECT 1 FROM tax_agencies WHERE company = {:company} AND liability_account = {:account} LIMIT 1`,
+		"Account is the liability account of a tax agency; reassign it first."},
+	{`SELECT 1 FROM bank_reconciliations WHERE company = {:company}
+		AND {:account} IN (account, service_charge_account, interest_earned_account) LIMIT 1`,
+		"Account has bank reconciliations; deactivate instead."},
+	{`SELECT 1 FROM bill_payments WHERE company = {:company} AND deleted_at = '' AND paid_from_account = {:account}
+		UNION ALL SELECT 1 FROM cheques WHERE company = {:company} AND deleted_at = '' AND bank_account = {:account}
+		UNION ALL SELECT 1 FROM customer_receipts WHERE company = {:company} AND deleted_at = '' AND deposit_to_account = {:account}
+		UNION ALL SELECT 1 FROM deposits WHERE company = {:company} AND deleted_at = '' AND bank_account = {:account}
+		UNION ALL SELECT 1 FROM expenses WHERE company = {:company} AND deleted_at = '' AND payment_account = {:account}
+		UNION ALL SELECT 1 FROM sales_receipts WHERE company = {:company} AND deleted_at = '' AND deposit_to_account = {:account}
+		UNION ALL SELECT 1 FROM transfers WHERE company = {:company} AND deleted_at = '' AND {:account} IN (from_account, to_account)
+		LIMIT 1`,
+		"Account is used by a document; deactivate instead."},
+	{`SELECT 1 FROM bill_lines WHERE company = {:company} AND account = {:account}
+		UNION ALL SELECT 1 FROM cheque_lines WHERE company = {:company} AND account = {:account}
+		UNION ALL SELECT 1 FROM credit_memo_lines WHERE company = {:company} AND account = {:account}
+		UNION ALL SELECT 1 FROM deposit_lines WHERE company = {:company} AND account = {:account}
+		UNION ALL SELECT 1 FROM estimate_lines WHERE company = {:company} AND account = {:account}
+		UNION ALL SELECT 1 FROM expense_lines WHERE company = {:company} AND account = {:account}
+		UNION ALL SELECT 1 FROM invoice_lines WHERE company = {:company} AND account = {:account}
+		UNION ALL SELECT 1 FROM purchase_order_lines WHERE company = {:company} AND account = {:account}
+		UNION ALL SELECT 1 FROM sales_order_lines WHERE company = {:company} AND account = {:account}
+		UNION ALL SELECT 1 FROM sales_receipt_lines WHERE company = {:company} AND account = {:account}
+		UNION ALL SELECT 1 FROM vendor_credit_lines WHERE company = {:company} AND account = {:account}
+		LIMIT 1`,
+		"Account is used by a document line; deactivate instead."},
+}
+
 func softDeleteAccount(app core.App, tenant *access.AuthorizedTenant, rec *core.Record, id int64) error {
+	if rec.GetBool("is_system") {
+		return &clientError{http.StatusConflict, "System accounts cannot be deleted."}
+	}
+	params := dbx.Params{"company": tenant.Company.Id, "account": rec.Id}
 	var referenced int
 	err := app.DB().NewQuery(`SELECT 1 FROM journal_lines WHERE company = {:company} AND account = {:account} LIMIT 1`).
-		Bind(dbx.Params{"company": tenant.Company.Id, "account": rec.Id}).Row(&referenced)
+		Bind(params).Row(&referenced)
 	if err == nil {
 		return &clientError{http.StatusConflict, "Account has transactions; deactivate instead."}
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	for _, use := range accountDeleteUses {
+		err := app.DB().NewQuery(use.query).Bind(params).Row(&referenced)
+		if err == nil {
+			return &clientError{http.StatusConflict, use.message}
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 	}
 	now := types.NowDateTime()
 	if err := ledger.WriteObservedDeletion(app, tenant, rec, "account"); err != nil {

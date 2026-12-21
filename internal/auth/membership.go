@@ -200,6 +200,10 @@ func RemoveMember(app core.App, companyID, actorID, targetUserID string) (*core.
 			return err
 		}
 
+		// A removed member must not keep the company as their workspace.
+		if user.GetString("current_company") == company.Id {
+			user.Set("current_company", "")
+		}
 		if err := invalidateStaffSessionsTx(txApp, user, "membership_removed"); err != nil {
 			return err
 		}

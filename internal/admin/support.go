@@ -84,11 +84,61 @@ func (s *Service) authenticateStaff(e *core.RequestEvent) (*accessCall, error) {
 	if principal.Kind != access.ActorStaff {
 		return nil, e.NotFoundError("The requested resource wasn't found.", nil)
 	}
+	// The staff desk is an account-level surface: the same live-account,
+	// maintenance and current legal acceptance gates as onboarding apply.
+	if _, err := s.policy.AuthorizeStaffOnboarding(s.app, principal); err != nil {
+		return nil, access.ToAPIError(e, err)
+	}
 	user, err := s.app.FindRecordById(auth.CollectionUsers, principal.ActorID)
 	if err != nil {
 		return nil, e.UnauthorizedError("Authentication is required.", nil)
 	}
 	return &accessCall{principal: principal, user: user}, nil
+}
+
+// Support desk write limits. Messages include the first message of each new
+// ticket, so the message window bounds replies and new tickets together.
+const (
+	supportTicketLimit   = 5
+	supportTicketWindow  = time.Hour
+	supportMessageLimit  = 20
+	supportMessageWindow = 10 * time.Minute
+)
+
+// supportRateLimited counts this user's recent staff-desk writes. The rows
+// themselves are the durable counter, so the limit survives restarts and is
+// shared by every app instance.
+func (s *Service) supportRateLimited(userID string, newTicket bool) (bool, error) {
+	// "created" is PocketBase's wall-clock autodate, so compare against the
+	// real clock rather than the overridable s.opts.Now.
+	now := time.Now().UTC()
+	var messages int
+	if err := s.app.DB().NewQuery(`
+		SELECT COUNT(*) FROM support_ticket_messages
+		WHERE user = {:user} AND from_admin = 0 AND created >= {:since}
+	`).Bind(dbx.Params{"user": userID, "since": now.Add(-supportMessageWindow).Format(types.DefaultDateLayout)}).Row(&messages); err != nil {
+		return false, err
+	}
+	if messages >= supportMessageLimit {
+		return true, nil
+	}
+	if !newTicket {
+		return false, nil
+	}
+	var tickets int
+	if err := s.app.DB().NewQuery(`
+		SELECT COUNT(*) FROM support_tickets WHERE user = {:user} AND created >= {:since}
+	`).Bind(dbx.Params{"user": userID, "since": now.Add(-supportTicketWindow).Format(types.DefaultDateLayout)}).Row(&tickets); err != nil {
+		return false, err
+	}
+	return tickets >= supportTicketLimit, nil
+}
+
+func supportTooManyRequests(e *core.RequestEvent) error {
+	return e.JSON(http.StatusTooManyRequests, map[string]any{
+		"message": "Too many support messages. Please wait a few minutes and try again.",
+		"code":    "support_rate_limited",
+	})
 }
 
 type accessCall struct {
@@ -178,10 +228,20 @@ func (s *Service) handleSupportCreate(e *core.RequestEvent) error {
 	if len(fields) != 0 {
 		return validationError(e, fields)
 	}
+	if limited, err := s.supportRateLimited(call.user.Id, true); err != nil {
+		return e.InternalServerError("Couldn't check the support limit.", err)
+	} else if limited {
+		return supportTooManyRequests(e)
+	}
 	companyID := ""
 	if current := call.user.GetString("current_company"); current != "" {
+		// Only attach a company the requester is still an active member of;
+		// a stale current_company must not label (and expose the name of)
+		// another tenant on the ticket.
 		if company, err := s.app.FindRecordById(auth.CollectionCompanies, current); err == nil && auth.IsCompanyActive(company) {
-			companyID = company.Id
+			if _, err := auth.FindActiveMembership(s.app, company.Id, call.user.Id); err == nil {
+				companyID = company.Id
+			}
 		}
 	}
 	var ticketID string
@@ -272,6 +332,11 @@ func (s *Service) handleSupportReply(e *core.RequestEvent) error {
 	body, err := s.replyBody(e)
 	if err != nil {
 		return err
+	}
+	if limited, err := s.supportRateLimited(call.user.Id, false); err != nil {
+		return e.InternalServerError("Couldn't check the support limit.", err)
+	} else if limited {
+		return supportTooManyRequests(e)
 	}
 	err = s.app.RunInTransaction(func(tx core.App) error {
 		message, err := addSupportMessage(tx, ticket.Id, call.user.Id, false, body, s.opts.Now())

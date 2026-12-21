@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isLegalDocumentURL } from '@/format'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppShell from '@/components/AppShell.vue'
@@ -48,9 +49,10 @@ function acceptedText(document: LegalDocumentRow): string {
     <ul v-if="!loading && documents.length" class="mt-6 max-w-2xl divide-y divide-border rounded-lg border border-border bg-card" data-testid="legal-documents">
       <li v-for="document in documents" :key="document.key" class="flex flex-wrap items-start justify-between gap-3 px-4 py-4">
         <div>
-          <a :href="document.url" target="_blank" rel="noopener noreferrer" class="font-medium text-primary underline-offset-2 hover:underline">
+          <a v-if="isLegalDocumentURL(document.url)" :href="document.url" target="_blank" rel="noopener noreferrer" class="font-medium text-primary underline-offset-2 hover:underline">
             {{ document.title }}
           </a>
+          <span v-else class="font-medium">{{ document.title }}</span>
           <p v-if="document.requires_acceptance" class="mt-1 text-sm text-muted-foreground">
             {{ acceptedText(document) }}
           </p>

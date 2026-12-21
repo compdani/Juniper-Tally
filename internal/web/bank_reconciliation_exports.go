@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -63,7 +64,7 @@ func registerBankReconciliationExportRoutes(r *router.Router[*core.RequestEvent]
 				return e.InternalServerError("Couldn't build the reconciliation CSV.", err)
 			}
 			e.Response.Header().Set("Content-Type", "text/csv; charset=utf-8")
-			e.Response.Header().Set("Content-Disposition", `attachment; filename="`+base+`.csv"`)
+			e.Response.Header().Set("Content-Disposition", reconciliationDisposition("attachment", base+".csv"))
 			e.Response.WriteHeader(http.StatusOK)
 			_, err = e.Response.Write(data)
 			return err
@@ -73,7 +74,7 @@ func registerBankReconciliationExportRoutes(r *router.Router[*core.RequestEvent]
 				return e.InternalServerError("Couldn't build the reconciliation workbook.", err)
 			}
 			e.Response.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-			e.Response.Header().Set("Content-Disposition", `attachment; filename="`+base+`.xlsx"`)
+			e.Response.Header().Set("Content-Disposition", reconciliationDisposition("attachment", base+".xlsx"))
 			e.Response.WriteHeader(http.StatusOK)
 			_, err = e.Response.Write(data)
 			return err
@@ -87,7 +88,7 @@ func registerBankReconciliationExportRoutes(r *router.Router[*core.RequestEvent]
 				return e.InternalServerError("Couldn't render the reconciliation PDF.", err)
 			}
 			e.Response.Header().Set("Content-Type", "application/pdf")
-			e.Response.Header().Set("Content-Disposition", `inline; filename="`+base+`.pdf"`)
+			e.Response.Header().Set("Content-Disposition", reconciliationDisposition("inline", base+".pdf"))
 			e.Response.WriteHeader(http.StatusOK)
 			_, err = e.Response.Write(buf.Bytes())
 			return err
@@ -142,15 +143,53 @@ func dbxParams(kv ...any) dbx.Params {
 func authAuthError(e *core.RequestEvent, err error) error { return access.ToAPIError(e, err) }
 
 func reconciliationBaseFilename(detail BankReconciliationDetail) string {
-	code := strings.ReplaceAll(strings.TrimSpace(detail.AccountCode), " ", "-")
-	name := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(detail.AccountName), " ", "-"))
+	code := reconciliationFilenamePart(detail.AccountCode, false)
+	name := reconciliationFilenamePart(detail.AccountName, true)
+	date := reconciliationFilenamePart(detail.StatementDate, false)
 	if code == "" {
 		code = "account"
 	}
 	if name == "" {
 		name = "account"
 	}
-	return "reconciliation-" + code + "-" + name + "-" + detail.StatementDate
+	if date == "" {
+		date = "statement"
+	}
+	return "reconciliation-" + code + "-" + name + "-" + date
+}
+
+// reconciliationFilenamePart keeps only ASCII letters, digits, '.', '_' and
+// '-' so an account name can never inject header syntax or a path.
+func reconciliationFilenamePart(value string, lower bool) string {
+	value = strings.TrimSpace(value)
+	if lower {
+		value = strings.ToLower(value)
+	}
+	var b strings.Builder
+	dash := false
+	for _, r := range value {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_':
+			b.WriteRune(r)
+			dash = false
+		default:
+			if !dash && b.Len() > 0 {
+				b.WriteByte('-')
+				dash = true
+			}
+		}
+		if b.Len() >= 80 {
+			break
+		}
+	}
+	return strings.Trim(b.String(), "-.")
+}
+
+func reconciliationDisposition(kind, filename string) string {
+	if header := mime.FormatMediaType(kind, map[string]string{"filename": filename}); header != "" {
+		return header
+	}
+	return kind
 }
 
 func reconciliationAmount(cents ledger.Cents) string {
@@ -167,14 +206,17 @@ func reconciliationCSV(detail BankReconciliationDetail) ([]byte, error) {
 	var buf bytes.Buffer
 	writer := csv.NewWriter(&buf)
 	write := func(row ...string) { _ = writer.Write(row) }
-	write("Account", detail.AccountCode+" — "+detail.AccountName)
+	// User-entered text is neutralized so a spreadsheet never evaluates it
+	// as a formula; computed amounts are written as numbers.
+	safe := reporting.SpreadsheetSafeText
+	write("Account", safe(detail.AccountCode+" — "+detail.AccountName))
 	if detail.ForeignCurrency != "" {
-		write("Currency", detail.ForeignCurrency)
+		write("Currency", safe(detail.ForeignCurrency))
 	}
-	write("Statement date", detail.StatementDate)
-	write("Status", detail.Status)
-	write("Completed at", detail.CompletedAt)
-	write("Completed by", detail.CompletedByName)
+	write("Statement date", safe(detail.StatementDate))
+	write("Status", safe(detail.Status))
+	write("Completed at", safe(detail.CompletedAt))
+	write("Completed by", safe(detail.CompletedByName))
 	write()
 	write("Summary")
 	write("Beginning balance", "", "", "", "", reconciliationAmount(detail.BeginningBalanceCents))
@@ -189,14 +231,14 @@ func reconciliationCSV(detail BankReconciliationDetail) ([]byte, error) {
 	write("Deposits and Other Credits")
 	write("Date", "Entry #", "Memo", "", "", "Amount")
 	for _, line := range detail.Deposits {
-		write(line.EntryDate, line.EntryNo, line.Memo, "", "", reconciliationAmount(line.AmountCents))
+		write(safe(line.EntryDate), safe(line.EntryNo), safe(line.Memo), "", "", reconciliationAmount(line.AmountCents))
 	}
 	write("Subtotal", "", "", "", "", reconciliationAmount(detail.DepositsTotalCents))
 	write()
 	write("Cheques and Payments")
 	write("Date", "Entry #", "Memo", "", "", "Amount")
 	for _, line := range detail.Payments {
-		write(line.EntryDate, line.EntryNo, line.Memo, "", "", reconciliationAmount(line.AmountCents))
+		write(safe(line.EntryDate), safe(line.EntryNo), safe(line.Memo), "", "", reconciliationAmount(line.AmountCents))
 	}
 	write("Subtotal", "", "", "", "", reconciliationAmount(detail.PaymentsTotalCents))
 	writer.Flush()

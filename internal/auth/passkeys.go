@@ -151,7 +151,7 @@ func ConfirmStaffTwoFactorWithPasskey(app core.App, user *core.Record, rawToken,
 	return app.RunInTransaction(func(tx core.App) error {
 		events, err := tx.FindRecordsByFilter(CollectionSecurityEvents,
 			"event = {:event} && user = {:user} && recorded_at >= {:since}", "-recorded_at", 20, 0,
-			dbx.Params{"event": EventLoginSucceeded, "user": user.Id, "since": now.Add(-passkeyStepUpMaxAge)})
+			dbx.Params{"event": EventLoginSucceeded, "user": user.Id, "since": now.Add(-passkeyStepUpMaxAge).UTC().Format(types.DefaultDateLayout)})
 		if err != nil {
 			return err
 		}

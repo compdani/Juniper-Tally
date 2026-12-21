@@ -68,8 +68,9 @@ func entryMethod(name string) uint16 {
 }
 
 type exportBlob struct {
-	entry string
-	key   string
+	entry   string
+	key     string
+	maxSize int64
 }
 
 func blobPath(t, id, field, filename string) string {
@@ -223,7 +224,7 @@ func exportTable(ctx context.Context, tx *sql.Tx, t table, companyID string, w *
 						return errors.New("unsafe or excess stored files")
 					}
 					id := asString(r["id"])
-					blobs = append(blobs, exportBlob{blobPath(t.name, id, f.name, filename), fileKey(t, id, filename)})
+					blobs = append(blobs, exportBlob{blobPath(t.name, id, f.name, filename), fileKey(t, id, filename), f.fileLimit()})
 				}
 			}
 			if err := writeLine(dst, r); err != nil {
@@ -242,8 +243,16 @@ func exportTable(ctx context.Context, tx *sql.Tx, t table, companyID string, w *
 				return errors.New("a file referenced by the backup snapshot could not be opened")
 			}
 			defer src.Close()
-			_, err = io.Copy(dst, contextReader{ctx, src})
-			return err
+			// Read one byte past the limit so an oversized stored file fails
+			// the export instead of producing a bundle restore would reject.
+			n, err := io.Copy(dst, io.LimitReader(contextReader{ctx, src}, blob.maxSize+1))
+			if err != nil {
+				return err
+			}
+			if n > blob.maxSize {
+				return errors.New("a stored file exceeds its field's size limit")
+			}
+			return nil
 		}); err != nil {
 			return err
 		}

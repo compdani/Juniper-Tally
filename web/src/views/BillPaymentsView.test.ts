@@ -5,11 +5,17 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { en } from '@/i18n/en'
+import { createAudienceClients, resetClients, useClients } from '@/auth/clients'
+import { MemoryStorage } from '@/auth/session-store'
+import { authRecord, tokenWithExp } from '@/auth/testing'
 import type { BillPaymentResult, DocumentsApi } from '@/documents/api'
 import BillPaymentsView from './BillPaymentsView.vue'
 
 afterEach(() => {
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  resetClients()
 })
 
 function payment(overrides: Partial<BillPaymentResult> = {}): BillPaymentResult {
@@ -187,6 +193,60 @@ describe('BillPaymentsView', () => {
       }),
     )
     expect(router.currentRoute.value.name).toBe('purchases-bill-payments-show')
+  })
+
+  it('records a cheque and opens its PDF with the staff Bearer token in a tab opened on click', async () => {
+    const clients = createAudienceClients('http://127.0.0.1:8090', new MemoryStorage())
+    useClients(clients)
+    const token = tokenWithExp(600)
+    clients.staff.authStore.save(token, authRecord())
+    const tab = { opener: {} as unknown, location: { href: '' }, close: vi.fn() }
+    const open = vi.spyOn(window, 'open').mockImplementation(() => tab as unknown as Window)
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:cheque')
+    const fetchMock = vi.fn(async () => new Response(new Blob(['%PDF']), { status: 200, headers: { 'Content-Type': 'application/pdf' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const fake = makeFake()
+    vi.mocked(fake.createBillPayment).mockImplementationOnce(async () => payment({ id: 22, is_cheque: true }))
+    const { wrapper, router } = await mountView(fake, '/acme/purchases/bill-payments/create')
+    await chooseCombo(wrapper.get('[data-testid="bill-payment-contact"]'), '4')
+    await flushPromises()
+    await wrapper.get('[data-testid="bill-payment-apply-7"]').setValue('100.00')
+    await wrapper.get('[data-testid="bill-payment-method"]').setValue('2')
+    await wrapper.get('[data-testid="bill-payment-reference"]').setValue('1001')
+    await wrapper.get('[data-testid="save-print-bill-payment"]').trigger('click')
+    // The tab opens synchronously with the click, before the save is awaited.
+    expect(open).toHaveBeenCalledWith('about:blank', '_blank')
+    expect(tab.opener).toBeNull()
+    await flushPromises()
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/lineledger/companies/acme/bill-payments/22/print-cheque',
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: `Bearer ${token}` }) }),
+    )
+    expect(tab.location.href).toBe('blob:cheque')
+    expect(tab.close).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.name).toBe('purchases-bill-payments-show')
+  })
+
+  it('closes the pending cheque tab when the save fails', async () => {
+    const tab = { opener: {} as unknown, location: { href: '' }, close: vi.fn() }
+    vi.spyOn(window, 'open').mockImplementation(() => tab as unknown as Window)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const fake = makeFake()
+    vi.mocked(fake.createBillPayment).mockRejectedValueOnce(new Error('Period locked'))
+    const { wrapper } = await mountView(fake, '/acme/purchases/bill-payments/create')
+    await chooseCombo(wrapper.get('[data-testid="bill-payment-contact"]'), '4')
+    await flushPromises()
+    await wrapper.get('[data-testid="bill-payment-apply-7"]').setValue('100.00')
+    await wrapper.get('[data-testid="bill-payment-method"]').setValue('2')
+    await wrapper.get('[data-testid="bill-payment-reference"]').setValue('1001')
+    await wrapper.get('[data-testid="save-print-bill-payment"]').trigger('click')
+    await flushPromises()
+
+    expect(tab.close).toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('posts the vendor payment type when paying a vendor', async () => {

@@ -222,6 +222,9 @@ func (r *JournalCSVReader) appendLine(txn *JournalTransaction, row []string) err
 	if account == "" {
 		return nil
 	}
+	if len(txn.Lines) >= MaxTransactionLines {
+		return ErrTooManyTransactionLines
+	}
 
 	debit, credit, err := r.amounts(row)
 	if err != nil {

@@ -134,6 +134,7 @@ async function load(): Promise<void> {
 }
 
 async function onEmail(): Promise<void> {
+  if (pending.value) return
   failure.value = null
   info.value = ''
   passwordFailure.value = ''
@@ -156,6 +157,7 @@ async function onEmail(): Promise<void> {
 }
 
 async function onPassword(): Promise<void> {
+  if (pending.value) return
   if (props.audience !== 'employee') {
     return
   }
@@ -221,6 +223,7 @@ async function onPassword(): Promise<void> {
 }
 
 async function onCode(): Promise<void> {
+  if (pending.value) return
   if (!challenge.value) {
     mode.value = 'email'
     return
@@ -267,6 +270,7 @@ async function onCode(): Promise<void> {
 }
 
 async function onResend(): Promise<void> {
+  if (pending.value) return
   failure.value = null
   passwordFailure.value = ''
   pending.value = true

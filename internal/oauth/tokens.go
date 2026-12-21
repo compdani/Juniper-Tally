@@ -11,6 +11,8 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
+	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/audit"
 	"github.com/ory/fosite"
 	"github.com/ory/fosite/handler/oauth2"
@@ -186,12 +188,12 @@ type authorizedApp struct {
 }
 
 func (s *Service) authorizedApps(e *core.RequestEvent) error {
-	_, principal, err := s.staff(e.App, e.Request)
+	_, principal, err := s.staff(e.App, e)
 	if err != nil {
 		return oauthError(e, http.StatusUnauthorized, "invalid_token")
 	}
 	records, err := e.App.FindRecordsByFilter(refreshes, "user_id = {:user} && inactive = false && expires_at > {:now}", "-created", 0, 0,
-		dbx.Params{"user": principal.ActorID, "now": time.Now().UTC()})
+		dbx.Params{"user": principal.ActorID, "now": time.Now().UTC().Format(types.DefaultDateLayout)})
 	if err != nil {
 		return oauthError(e, http.StatusInternalServerError, "server_error")
 	}
@@ -239,7 +241,7 @@ func (s *Service) revokeApp(e *core.RequestEvent) error {
 	id := e.Request.PathValue("client")
 	ctx := e.Request.Context()
 	err := e.App.RunInTransaction(func(tx core.App) error {
-		_, actor, err := s.staff(tx, e.Request)
+		_, actor, err := s.staff(tx, e)
 		if err != nil {
 			return err
 		}
@@ -276,8 +278,12 @@ func (s *Service) revokeApp(e *core.RequestEvent) error {
 		}
 		return nil
 	})
-	if err != nil {
+	if errors.Is(err, access.ErrUnauthenticated) {
 		return oauthError(e, http.StatusUnauthorized, "invalid_token")
+	}
+	if err != nil {
+		e.App.Logger().Error("oauth: revoke app failed", "client", id, "error", err)
+		return oauthError(e, http.StatusInternalServerError, "server_error")
 	}
 	return e.NoContent(http.StatusNoContent)
 }

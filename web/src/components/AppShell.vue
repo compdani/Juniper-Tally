@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { clientFor } from '@/auth/clients'
 import { cachedMe, signOut } from '@/auth/session'
 import { companyApi } from '@/companies/api'
+import { safeInternalPath } from '@/format'
 import UiDropdown from '@/components/ui/UiDropdown.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiModal from '@/components/ui/UiModal.vue'
@@ -132,6 +133,13 @@ function onDesktopChange(event: MediaQueryListEvent): void {
 }
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 let searchGeneration = 0
+let searchAbort: AbortController | null = null
+let desktopQuery: MediaQueryList | undefined
+
+function abortSearch(): void {
+  searchAbort?.abort()
+  searchAbort = null
+}
 
 const slug = computed(() => typeof route.params.company === 'string' ? route.params.company : me.value?.current_company ?? '')
 const canNavigate = computed(() => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.value))
@@ -268,7 +276,8 @@ onMounted(() => {
   document.addEventListener('keydown', onShellPointer, true)
   document.addEventListener('pointerdown', onShellPointer, true)
   document.addEventListener('pointerdown', onShellOutside)
-  window.matchMedia?.('(min-width: 64rem)').addEventListener('change', onDesktopChange)
+  desktopQuery = window.matchMedia?.('(min-width: 64rem)')
+  desktopQuery?.addEventListener('change', onDesktopChange)
   document.addEventListener('input', onShellEdit, true)
   document.addEventListener('focusin', rememberCalculatorTarget)
   document.addEventListener('change', onShellEdit, true)
@@ -280,7 +289,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onShellPointer, true)
   document.removeEventListener('pointerdown', onShellPointer, true)
   document.removeEventListener('pointerdown', onShellOutside)
-  window.matchMedia?.('(min-width: 64rem)').removeEventListener('change', onDesktopChange)
+  desktopQuery?.removeEventListener('change', onDesktopChange)
+  desktopQuery = undefined
   closeSearch()
   document.removeEventListener('input', onShellEdit, true)
   document.removeEventListener('focusin', rememberCalculatorTarget)
@@ -293,7 +303,7 @@ async function onSwitchCompany(target: string): Promise<void> {
   switchError.value = false
   try {
     const result = await companyApi.switchCompany(target, currentCompanySlug.value)
-    window.location.assign(result.next)
+    window.location.assign(safeInternalPath(result.next) ?? `/${encodeURIComponent(target)}/dashboard`)
   } catch {
     switchError.value = true
   } finally {
@@ -328,6 +338,7 @@ async function openSearch(): Promise<void> {
 
 function scheduleSearch(): void {
   if (searchTimer) clearTimeout(searchTimer)
+  abortSearch()
   const generation = ++searchGeneration
   const term = query.value.trim()
   searchError.value = ''
@@ -341,18 +352,23 @@ function scheduleSearch(): void {
 }
 
 async function runSearch(term: string, generation: number): Promise<void> {
+  abortSearch()
+  const controller = new AbortController()
+  searchAbort = controller
   try {
-    const found = await api.search(slug.value, term)
+    const found = await api.search(slug.value, term, controller.signal)
     if (generation === searchGeneration) results.value = found
   } catch {
     if (generation === searchGeneration) searchError.value = t('searchUnavailable')
   } finally {
     if (generation === searchGeneration) searching.value = false
+    if (searchAbort === controller) searchAbort = null
   }
 }
 
 function closeSearch(): void {
   if (searchTimer) clearTimeout(searchTimer)
+  abortSearch()
   ++searchGeneration
   searchOpen.value = false
   searching.value = false

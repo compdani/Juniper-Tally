@@ -309,7 +309,10 @@ export function createAdminApi(options: AdminApiOptions = {}): AdminApi {
 export const adminApi = createAdminApi()
 
 export function isStepUpRequired(error: unknown): boolean {
-  return error instanceof AdminApiError && error.status === 403 && error.message.toLowerCase().includes('confirm your identity')
+  if (!(error instanceof AdminApiError) || error.status !== 403) return false
+  if (error.code === 'recent_auth_required') return true
+  // Older responses carry no code; fall back to the documented message.
+  return error.code === '' && error.message.toLowerCase().includes('confirm your identity')
 }
 
 export function adminMessage(error: unknown): string {

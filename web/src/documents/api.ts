@@ -1015,18 +1015,21 @@ export interface DocumentsApi {
     slug: string,
     id: number,
     payload: PurchaseOrderWritePayload,
+    lease?: DocumentLease,
   ): Promise<PurchaseOrderResult>
   receivePurchaseOrder(
     slug: string,
     id: number,
     lines: PurchaseOrderReceiveLine[],
+    lease?: DocumentLease,
   ): Promise<BillResult>
   runPurchaseOrderAction(
     slug: string,
     id: number,
     action: 'cancel',
+    lease?: DocumentLease,
   ): Promise<PurchaseOrderResult>
-  deletePurchaseOrder(slug: string, id: number): Promise<void>
+  deletePurchaseOrder(slug: string, id: number, lease?: DocumentLease): Promise<void>
   listVendorCredits(slug: string, filter?: { q?: string; status?: string; page?: number; per_page?: number }): Promise<VendorCreditListResponse>
   getVendorCredit(slug: string, id: number): Promise<VendorCreditResult>
   createVendorCredit(slug: string, payload: VendorCreditWritePayload): Promise<VendorCreditResult>
@@ -1034,13 +1037,15 @@ export interface DocumentsApi {
     slug: string,
     id: number,
     payload: VendorCreditWritePayload,
+    lease?: DocumentLease,
   ): Promise<VendorCreditResult>
   runVendorCreditAction(
     slug: string,
     id: number,
     action: DocumentAction,
+    lease?: DocumentLease,
   ): Promise<VendorCreditResult>
-  deleteVendorCredit(slug: string, id: number): Promise<void>
+  deleteVendorCredit(slug: string, id: number, lease?: DocumentLease): Promise<void>
 }
 
 export interface DocumentsApiOptions {
@@ -1509,29 +1514,35 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       return json<PurchaseOrderResult>(documentPath(slug, 'purchase-orders'), 'POST', payload)
     },
 
-    updatePurchaseOrder(slug, id, payload) {
+    updatePurchaseOrder(slug, id, payload, lease) {
       return json<PurchaseOrderResult>(
         documentPath(slug, 'purchase-orders', id),
         'PUT',
         payload,
+        lease,
       )
     },
 
-    receivePurchaseOrder(slug, id, lines) {
-      return json<BillResult>(`${documentPath(slug, 'purchase-orders', id)}/actions/receive`, 'POST', {
-        lines,
-      })
+    receivePurchaseOrder(slug, id, lines, lease) {
+      return json<BillResult>(
+        `${documentPath(slug, 'purchase-orders', id)}/actions/receive`,
+        'POST',
+        { lines },
+        lease,
+      )
     },
 
-    runPurchaseOrderAction(slug, id, action) {
+    runPurchaseOrderAction(slug, id, action, lease) {
       return json<PurchaseOrderResult>(
         `${documentPath(slug, 'purchase-orders', id)}/actions/${action}`,
         'POST',
+        undefined,
+        lease,
       )
     },
 
-    async deletePurchaseOrder(slug, id) {
-      await request<null>(documentPath(slug, 'purchase-orders', id), { method: 'DELETE' })
+    async deletePurchaseOrder(slug, id, lease) {
+      await json<null>(documentPath(slug, 'purchase-orders', id), 'DELETE', undefined, lease)
     },
 
     listVendorCredits(slug, filter = {}) {
@@ -1552,23 +1563,26 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
       return json<VendorCreditResult>(documentPath(slug, 'vendor-credits'), 'POST', payload)
     },
 
-    updateVendorCredit(slug, id, payload) {
+    updateVendorCredit(slug, id, payload, lease) {
       return json<VendorCreditResult>(
         documentPath(slug, 'vendor-credits', id),
         'PUT',
         payload,
+        lease,
       )
     },
 
-    runVendorCreditAction(slug, id, action) {
+    runVendorCreditAction(slug, id, action, lease) {
       return json<VendorCreditResult>(
         `${documentPath(slug, 'vendor-credits', id)}/actions/${action}`,
         'POST',
+        undefined,
+        lease,
       )
     },
 
-    async deleteVendorCredit(slug, id) {
-      await request<null>(documentPath(slug, 'vendor-credits', id), { method: 'DELETE' })
+    async deleteVendorCredit(slug, id, lease) {
+      await json<null>(documentPath(slug, 'vendor-credits', id), 'DELETE', undefined, lease)
     },
   }
 }

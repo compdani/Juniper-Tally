@@ -137,39 +137,48 @@ function payload(): DonationPayload | null {
   }
 }
 
-function syncDonationQuery(): void {
-  void router.replace({ query: {
+// Changing the query re-runs load through the route watcher; only an
+// unchanged URL (the same search again) needs a direct reload.
+async function syncDonationQuery(): Promise<void> {
+  const before = route.fullPath
+  await router.replace({ query: {
     ...(query.value.trim() ? { q: query.value.trim() } : {}),
     ...(filterStatus.value ? { status: filterStatus.value } : {}),
     ...(listPage.value > 1 ? { page: String(listPage.value) } : {}),
   } })
+  if (route.fullPath === before) await load()
 }
 
 function applyDonationsFilters(): void {
   listPage.value = 1
-  syncDonationQuery()
-  void load()
+  void syncDonationQuery()
 }
 
 function changeDonationsPage(page: number): void {
   listPage.value = Math.max(1, page)
-  syncDonationQuery()
-  void load()
+  void syncDonationQuery()
 }
 
+let loadGeneration = 0
+
 async function load(): Promise<void> {
+  const generation = ++loadGeneration
+  const stale = () => generation !== loadGeneration
   loading.value = true
   error.value = ''
   status.value = ''
   try {
-    options.value = await api.donations.options(slug.value)
+    const loadedOptions = await api.donations.options(slug.value)
+    if (stale()) return
+    options.value = loadedOptions
     if (isCreate.value) {
       resetForm()
-      if (options.value.deposit_accounts.length === 1) {
-        form.value.deposit_to_account_id = options.value.deposit_accounts[0].id
+      if (loadedOptions.deposit_accounts.length === 1) {
+        form.value.deposit_to_account_id = loadedOptions.deposit_accounts[0].id
       }
     } else if (isEdit.value) {
       const donation = await api.donations.get(slug.value, routeID.value)
+      if (stale()) return
       if (donation.status !== 'draft') {
         error.value = t('donationsOnlyDraftsEditable')
         return
@@ -177,21 +186,25 @@ async function load(): Promise<void> {
       hydrate(donation)
       await lock.begin(slug.value, 'donations', donation.record_id)
     } else if (isShow.value) {
-      current.value = await api.donations.get(slug.value, routeID.value)
-      await lock.begin(slug.value, 'donations', current.value.record_id)
+      const donation = await api.donations.get(slug.value, routeID.value)
+      if (stale()) return
+      current.value = donation
+      await lock.begin(slug.value, 'donations', donation.record_id)
     } else {
       const page = await api.donations.list(slug.value, { q: query.value, status: filterStatus.value, page: listPage.value })
+      if (stale()) return
       items.value = page.items
       listMeta.value = page.meta ?? null
     }
   } catch (err) {
-    error.value = describe(err)
+    if (!stale()) error.value = describe(err)
   } finally {
-    loading.value = false
+    if (!stale()) loading.value = false
   }
 }
 
 async function save(): Promise<void> {
+  if (busy.value) return
   const body = payload()
   if (!body) return
   busy.value = true
@@ -209,6 +222,7 @@ async function save(): Promise<void> {
 }
 
 async function post(): Promise<void> {
+  if (busy.value) return
   if (!current.value) return
   busy.value = true
   error.value = ''
@@ -223,6 +237,7 @@ async function post(): Promise<void> {
 }
 
 async function voidDonation(): Promise<void> {
+  if (busy.value) return
   if (!current.value) return
   if (typeof window !== 'undefined' && !window.confirm(t('donationsVoidConfirm'))) return
   busy.value = true

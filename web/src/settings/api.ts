@@ -1,4 +1,5 @@
 import { clientFor } from '@/auth/clients'
+import { isLegalDocumentURL } from '@/format'
 import type { NavigationGroup } from '@/workspace/api'
 
 /**
@@ -177,7 +178,9 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
     },
     async getLegal() {
       const response = await request<{ documents: LegalDocumentRow[] }>(`${API_PREFIX}/settings/legal`)
-      return response.documents ?? []
+      // A link the API should never send (javascript:, http:, another
+      // relative path) is dropped so the page renders the title without it.
+      return (response.documents ?? []).map((row) => ({ ...row, url: isLegalDocumentURL(row.url) ? row.url : '' }))
     },
     getSecurity() {
       return request<SecurityInfo>(`${API_PREFIX}/settings/security`)

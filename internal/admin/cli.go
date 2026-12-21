@@ -62,7 +62,7 @@ func ProvisionFirstSiteAdmin(app core.App, in ProvisionInput) (*core.Record, err
 			}
 			user = core.NewRecord(col)
 			user.SetEmail(email)
-		} else if err := revokeUserCredentials(tx, user.Id, time.Now()); err != nil {
+		} else if err := revokeUserCredentials(tx, user, time.Now()); err != nil {
 			// Someone may have registered this address before the operator did.
 			// Nothing they set up survives: password, sessions, keys and grants.
 			return err

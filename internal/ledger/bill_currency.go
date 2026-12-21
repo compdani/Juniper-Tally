@@ -589,6 +589,16 @@ func resolveBillCurrencyOnSave(
 	rawFXRate string,
 ) (storedCurrency string, storedRate string, effectiveCurrency string, isForeign bool, err error) {
 	homeCurrency := normalizedCompanyHomeCurrency(company)
+	frozenCurr, frozenRate, posted, err := freezePostedDocumentCurrency(company, existingDraft, rawCurrencyCode, rawFXRate)
+	if err != nil {
+		return "", "", "", false, err
+	}
+	if posted {
+		if frozenCurr == homeCurrency {
+			return "", "", homeCurrency, false, nil
+		}
+		return frozenCurr, frozenRate, frozenCurr, true, nil
+	}
 	explicitCurr := strings.ToUpper(strings.TrimSpace(rawCurrencyCode))
 	trimmedRate := strings.TrimSpace(rawFXRate)
 

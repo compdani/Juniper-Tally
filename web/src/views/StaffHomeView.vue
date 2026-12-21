@@ -55,13 +55,25 @@ function insightDismissKey(): string {
 
 function syncInsightDismissal(): void {
   const key = insightDismissKey()
-  insightDismissed.value = key !== '' && globalThis.localStorage?.getItem(key) === '1'
+  let dismissed = false
+  if (key !== '') {
+    try {
+      dismissed = globalThis.localStorage?.getItem(key) === '1'
+    } catch {
+      // Storage can be blocked (private mode, site settings); show the card.
+    }
+  }
+  insightDismissed.value = dismissed
 }
 
 function dismissInsight(): void {
   const key = insightDismissKey()
   if (!key) return
-  globalThis.localStorage?.setItem(key, '1')
+  try {
+    globalThis.localStorage?.setItem(key, '1')
+  } catch {
+    // Storage can be blocked or full; the card still hides for this visit.
+  }
   insightDismissed.value = true
 }
 

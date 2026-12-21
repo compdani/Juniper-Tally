@@ -361,46 +361,67 @@ function salesOrderQuery(): Record<string, string> {
   }
 }
 
+// A changed query reloads through the route watcher; only an unchanged URL
+// (the same search again) needs a direct list refresh.
+async function syncSalesOrderQuery(): Promise<void> {
+  const before = route.fullPath
+  await router.replace({ query: salesOrderQuery() })
+  if (route.fullPath === before) await refreshList()
+}
+
 function applySalesOrderFilters(): void {
   listPage.value = 1
-  void router.replace({ query: salesOrderQuery() })
-  void refreshList()
+  void syncSalesOrderQuery()
 }
 
 function changeSalesOrderPage(page: number): void {
   listPage.value = Math.max(1, page)
-  void router.replace({ query: salesOrderQuery() })
-  void refreshList()
+  void syncSalesOrderQuery()
 }
 
+let listGeneration = 0
+let routeGeneration = 0
+
 async function refreshList(): Promise<void> {
-  await perform(async () => {
+  // Not routed through perform(): a newer page or filter must never be
+  // skipped because an older list request is still in flight.
+  const generation = ++listGeneration
+  errorText.value = ''
+  try {
     const page = await api.listSalesOrders(slug.value, {
       search: search.value,
       status: statusFilter.value,
       page: listPage.value,
       per_page: 25,
     })
+    if (generation !== listGeneration) return
     orders.value = page.items
     listMeta.value = page.meta ?? null
-  })
+  } catch (err) {
+    if (generation === listGeneration) errorText.value = describe(err)
+  }
 }
 
 async function loadRoute(): Promise<void> {
+  const generation = ++routeGeneration
+  const stale = () => generation !== routeGeneration
   loading.value = true
   errorText.value = ''
   statusText.value = ''
   loadError.value = ''
   formError.value = ''
   await lock.release()
+  if (stale()) return
   current.value = null
   fulfilling.value = false
   fulfillQty.value = {}
   if (isCreate.value) {
     try {
       await loadDirectory()
+      if (stale()) return
       resetForm()
     } catch (err) {
+      if (stale()) return
       loadError.value = describe(err)
     }
     loading.value = false
@@ -415,6 +436,7 @@ async function loadRoute(): Promise<void> {
     try {
       await loadDirectory()
       const detail = await api.getSalesOrder(slug.value, routeID.value)
+      if (stale()) return
       current.value = detail
       if (isEdit.value) {
         if (detail.status !== 'open') {
@@ -425,6 +447,7 @@ async function loadRoute(): Promise<void> {
         }
       }
     } catch (err) {
+      if (stale()) return
       loadError.value = describe(err)
     }
     loading.value = false
@@ -435,7 +458,9 @@ async function loadRoute(): Promise<void> {
   } catch {
     // The list still works without optional reference data.
   }
+  if (stale()) return
   await refreshList()
+  if (stale()) return
   loading.value = false
 }
 

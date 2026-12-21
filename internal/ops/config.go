@@ -487,6 +487,9 @@ func normalizeConfig(c Config) (Config, error) {
 		if !c.SMTP.Enabled {
 			return Config{}, errors.New("production requires native SMTP")
 		}
+		if placeholderSender(c.SenderAddress) {
+			return Config{}, fmt.Errorf("production requires a real sender address, not the placeholder %q", c.SenderAddress)
+		}
 		if c.Logs.MaxDays < 1 {
 			return Config{}, errors.New("production requires request log retention of at least one day")
 		}
@@ -499,6 +502,28 @@ func normalizeConfig(c Config) (Config, error) {
 	}
 
 	return c, nil
+}
+
+// placeholderSender reports a missing sender or one on a reserved example or
+// test domain (RFC 2606/6761), such as PocketBase's default
+// support@example.com. Production mail from it would bounce or be spam-filtered.
+func placeholderSender(address string) bool {
+	at := strings.LastIndex(address, "@")
+	if at < 0 {
+		return true
+	}
+	domain := strings.TrimSuffix(strings.ToLower(address[at+1:]), ".")
+	for _, reserved := range []string{"example.com", "example.net", "example.org"} {
+		if domain == reserved || strings.HasSuffix(domain, "."+reserved) {
+			return true
+		}
+	}
+	for _, tld := range []string{".test", ".example", ".invalid", ".localhost"} {
+		if strings.HasSuffix(domain, tld) {
+			return true
+		}
+	}
+	return domain == "localhost"
 }
 
 func validateSMTP(c SMTPConfig) error {

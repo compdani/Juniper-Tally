@@ -141,4 +141,58 @@ describe('useServerEditLock', () => {
     expect(await lock.takeOver('acme', 'accounts', 'rec-1')).toBe(true)
     expect(locks.acquire).toHaveBeenCalledWith('acme', 'accounts', 'rec-1', true)
   })
+
+  it('hands back a lease that resolves after the form unmounts', async () => {
+    vi.useFakeTimers()
+    let resolveAcquire!: (value: Awaited<ReturnType<EditLocksApi['acquire']>>) => void
+    const locks = fakeLocks({
+      acquire: vi.fn(
+        () =>
+          new Promise<Awaited<ReturnType<EditLocksApi['acquire']>>>((resolve) => {
+            resolveAcquire = resolve
+          }),
+      ),
+    })
+    const addListener = vi.spyOn(document, 'addEventListener')
+    const { lock, wrapper } = mountLock(locks)
+
+    const pending = lock.begin('acme', 'accounts', 'rec-1')
+    await flushPromises()
+    wrapper.unmount()
+    resolveAcquire({ acquired: true, token: 'late-token', version: 'v1' })
+
+    expect(await pending).toBe(false)
+    expect(locks.release).toHaveBeenCalledWith('late-token')
+    expect(lock.token.value).toBe('')
+    expect(addListener).not.toHaveBeenCalledWith('keydown', expect.any(Function), true)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(locks.heartbeat).not.toHaveBeenCalled()
+    addListener.mockRestore()
+  })
+
+  it('releases a superseded acquire when a newer begin wins the race', async () => {
+    const resolvers: Array<(value: Awaited<ReturnType<EditLocksApi['acquire']>>) => void> = []
+    const locks = fakeLocks({
+      acquire: vi.fn(
+        () =>
+          new Promise<Awaited<ReturnType<EditLocksApi['acquire']>>>((resolve) => {
+            resolvers.push(resolve)
+          }),
+      ),
+    })
+    const { lock, wrapper } = mountLock(locks)
+
+    const first = lock.begin('acme', 'accounts', 'rec-1')
+    await flushPromises()
+    const second = lock.begin('acme', 'accounts', 'rec-2')
+    await flushPromises()
+    resolvers[1]!({ acquired: true, token: 'second', version: 'v2' })
+    expect(await second).toBe(true)
+    resolvers[0]!({ acquired: true, token: 'first', version: 'v1' })
+    expect(await first).toBe(false)
+
+    expect(locks.release).toHaveBeenCalledWith('first')
+    expect(lock.token.value).toBe('second')
+    wrapper.unmount()
+  })
 })

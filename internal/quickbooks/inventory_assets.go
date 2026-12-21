@@ -97,6 +97,9 @@ func ParseInventoryOpening(r io.Reader) (InventoryOpeningFile, error) {
 		row.UnitCostCents = cents
 		row.HasUnitCost = hasCents
 
+		if len(file.Rows) >= MaxCSVRows {
+			return InventoryOpeningFile{}, ErrTooManyRows
+		}
 		file.Rows = append(file.Rows, row)
 	}
 

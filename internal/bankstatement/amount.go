@@ -13,7 +13,46 @@ var (
 	amountSideWordPattern  = regexp.MustCompile(`(?i)\b(cr|dr|credit|debit)\b`)
 	amountKeepPattern      = regexp.MustCompile(`[^0-9.,]`)
 	amountNumericPattern   = regexp.MustCompile(`^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$`)
+	// "$ (45.00)", "CAD (45.00)", "CA$(45.00)", "(45.00) USD": a currency
+	// marker outside accounting parentheses.
+	amountCurrencyParenPattern = regexp.MustCompile(`^([A-Za-z]{0,3}\s*[$€£¥]?)\s*\((.*)\)\s*([A-Za-z]{0,3})$`)
+	amountLetterRunPattern     = regexp.MustCompile(`\pL+`)
 )
+
+// amountCurrencyCodes are lowercase currency codes accepted in amount cells.
+// Uppercase three-letter ISO codes are always accepted.
+var amountCurrencyCodes = map[string]bool{
+	"usd": true, "cad": true, "eur": true, "gbp": true, "aud": true, "nzd": true,
+	"chf": true, "jpy": true, "mxn": true,
+}
+
+// amountLettersAllowed reports whether every alphabetic run in raw is a
+// currency code, a currency-symbol prefix (CA$, US$) or a CR/DR side marker.
+func amountLettersAllowed(raw string) bool {
+	for _, loc := range amountLetterRunPattern.FindAllStringIndex(raw, -1) {
+		word := raw[loc[0]:loc[1]]
+		lower := strings.ToLower(word)
+		switch {
+		case lower == "cr" || lower == "dr" || lower == "credit" || lower == "debit":
+		case len(word) == 3 && strings.ToUpper(word) == word && isASCIIAlpha(word):
+		case amountCurrencyCodes[lower]:
+		case len(word) <= 2 && isASCIIAlpha(word) && loc[1] < len(raw) && raw[loc[1]] == '$':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIAlpha(value string) bool {
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
+			return false
+		}
+	}
+	return value != ""
+}
 
 // ParseAmount parses a bank-export monetary string into exact integer cents
 // without float64 arithmetic. It mirrors App\Services\Banking\Import\Support\AmountParser
@@ -38,12 +77,20 @@ func ParseAmount(value string, decimalSeparator string) (int64, bool, error) {
 		decimalSeparator = "."
 	}
 
+	if !amountLettersAllowed(raw) {
+		return 0, false, fmt.Errorf("%w: %q", ErrInvalidAmount, value)
+	}
+
 	negative := false
 
-	// Parentheses denote a negative amount: "(45.00)".
+	// Parentheses denote a negative amount: "(45.00)", also when a currency
+	// marker sits outside them: "$ (45.00)", "CAD (45.00)".
 	if m := amountParenPattern.FindStringSubmatch(raw); len(m) == 2 {
 		negative = true
 		raw = m[1]
+	} else if m := amountCurrencyParenPattern.FindStringSubmatch(raw); len(m) == 4 && strings.TrimSpace(m[1]+m[3]) != "" {
+		negative = true
+		raw = m[1] + m[2] + " " + m[3]
 	}
 
 	// Leading/trailing CR (credit, +) or DR (debit, -) markers.

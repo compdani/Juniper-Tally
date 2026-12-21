@@ -154,9 +154,7 @@ func ComposeInvoice(app core.App, company, invoice, contact *core.Record, input 
 		Subject:    fmt.Sprintf("Invoice %s from %s", invoice.GetString("invoice_no"), brand),
 		SenderName: senderName,
 	}
-	if settings.EmailFromAddress != "" {
-		email.ReplyTo = formatAddress(mail.Address{Name: senderName, Address: settings.EmailFromAddress})
-	}
+	email.ReplyTo = replyTo(senderName, settings.EmailFromAddress)
 	body := composeBody(brand, input.Message, detail, "View & pay invoice", link)
 	email.Text = body.Text
 	email.HTML = body.HTML
@@ -202,9 +200,7 @@ func SendStatement(app core.App, company, contact *core.Record, doc reporting.Do
 		Subject:    "Statement from " + brand,
 		SenderName: senderName,
 	}
-	if settings.EmailFromAddress != "" {
-		email.ReplyTo = formatAddress(mail.Address{Name: senderName, Address: settings.EmailFromAddress})
-	}
+	email.ReplyTo = replyTo(senderName, settings.EmailFromAddress)
 	body := composeBody(brand, input.Message, detail, "View statement online", link)
 	email.Text = body.Text
 	email.HTML = body.HTML
@@ -365,6 +361,21 @@ func sanitizeFilename(value string) string {
 		return "invoice"
 	}
 	return out.String()
+}
+
+// replyTo returns the Reply-To header for the company's configured reply
+// address, or "" when the stored value is not a single bare mailbox. A bad
+// setting then drops the header instead of failing or corrupting the send.
+func replyTo(name, address string) string {
+	address = strings.TrimSpace(address)
+	if address == "" || strings.ContainsAny(address, "\r\n<>,;") {
+		return ""
+	}
+	parsed, err := mail.ParseAddress(address)
+	if err != nil || parsed.Address != address {
+		return ""
+	}
+	return formatAddress(mail.Address{Name: name, Address: parsed.Address})
 }
 
 func formatAddress(address mail.Address) string {

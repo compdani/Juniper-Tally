@@ -48,8 +48,8 @@ func accountActivity(ctx context.Context, app core.App, company string, p Parame
 			JOIN accounts activity_account ON activity_account.id = l.account AND activity_account.company = l.company`
 		filter = `
 			AND activity_account.type IN ('income', 'expense')
-			AND NOT (activity_account.type = 'income' AND COALESCE(NULLIF(j.source_kind, ''), original.source_kind, '') = 'invoice')
-			AND NOT (activity_account.type = 'expense' AND COALESCE(NULLIF(j.source_kind, ''), original.source_kind, '') = 'bill')`
+			AND NOT (activity_account.type = 'income' AND COALESCE(NULLIF(j.source_kind, ''), original.source_kind, '') IN ('invoice', 'credit_memo'))
+			AND NOT (activity_account.type = 'expense' AND COALESCE(NULLIF(j.source_kind, ''), original.source_kind, '') IN ('bill', 'vendor_credit'))`
 	}
 	var accounts []statementAccount
 	err = app.DB().NewQuery(`
@@ -79,6 +79,15 @@ type paidRecognition struct {
 	Currency string       `db:"currency_code"`
 }
 
+// cashBasisChanges replaces accrual invoice/bill/credit-memo/vendor-credit
+// income and expense with the share settled by cash in the period:
+//   - invoice and bill lines prorated by the payments applied in the period,
+//     with an invoice's document discount prorated against Sales Discounts and
+//     a bill's non-recoverable tax recognized with its line;
+//   - credit memo lines prorated by the cash refunds (card receipt or cheque)
+//     issued from the memo in the period.
+//
+// Vendor credits move no cash, so their expense is left out of cash basis.
 func cashBasisChanges(ctx context.Context, app core.App, company *core.Record, p Parameters, accounts []statementAccount) (map[int64]ledger.Cents, error) {
 	result := make(map[int64]ledger.Cents, len(accounts))
 	normals := make(map[int64]string, len(accounts))
@@ -88,14 +97,53 @@ func cashBasisChanges(ctx context.Context, app core.App, company *core.Record, p
 			result[a.ID] = a.natural()
 		}
 	}
+	recognize := func(rows []paidRecognition, debit bool) error {
+		for _, row := range rows {
+			normal, ok := normals[row.Account]
+			if !ok {
+				continue
+			}
+			amount, err := prorateCents(row.Amount, min(row.Paid, row.Total), row.Total)
+			if err != nil {
+				return err
+			}
+			if row.Currency != "" && !strings.EqualFold(row.Currency, company.GetString("currency_code")) {
+				rate, ok := ledger.NormalizeFXRate(row.FXRate)
+				if !ok {
+					return ledger.ErrInvalidExchangeRate
+				}
+				amount, err = amount.MultiplyDecimal(rate, ledger.RoundHalfAwayFromZero)
+				if err != nil {
+					return err
+				}
+			}
+			if debit != (normal == "debit") {
+				amount = -amount
+			}
+			result[row.Account], err = result[row.Account].Add(amount)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	for _, source := range []struct {
 		doc          documentSource
 		payment      documentSource
 		applications string
 		debit        bool
+		lineAmount   string
+		joins        string
 	}{
-		{invoices, documentSource{table: "customer_receipts", foreignKey: "customer_receipt", date: "receipt_date", statuses: "'posted'"}, "receipt_applications", false},
-		{bills, documentSource{table: "bill_payments", foreignKey: "bill_payment", date: "payment_date", statuses: "'posted'"}, "bill_payment_applications", true},
+		{invoices, documentSource{table: "customer_receipts", foreignKey: "customer_receipt", date: "receipt_date", statuses: "'posted'"}, "receipt_applications", false,
+			"CAST(l.line_subtotal_cents AS INTEGER)", ""},
+		// A bill line's non-recoverable tax is expensed with the line.
+		{bills, documentSource{table: "bill_payments", foreignKey: "bill_payment", date: "payment_date", statuses: "'posted'"}, "bill_payment_applications", true,
+			`CAST(l.line_subtotal_cents AS INTEGER)
+				+ CASE WHEN t1.id IS NOT NULL AND NOT t1.is_recoverable THEN CAST(l.line_tax_cents AS INTEGER) ELSE 0 END
+				+ CASE WHEN t2.id IS NOT NULL AND NOT t2.is_recoverable THEN CAST(l.secondary_tax_cents AS INTEGER) ELSE 0 END`,
+			` LEFT JOIN tax_codes t1 ON t1.id = l.tax_code AND t1.company = l.company
+			LEFT JOIN tax_codes t2 ON t2.id = l.secondary_tax_code AND t2.company = l.company`},
 	} {
 		docFilter, err := postedDocumentPredicate(app, source.doc, "d")
 		if err != nil {
@@ -113,46 +161,82 @@ func cashBasisChanges(ctx context.Context, app core.App, company *core.Record, p
 		var rows []paidRecognition
 		err = app.DB().NewQuery(`
 			SELECT a.public_id AS account_id, CAST(ap.amount_cents AS INTEGER) AS applied,
-				CAST(d.total_cents AS INTEGER) AS total, CAST(l.line_subtotal_cents AS INTEGER) AS amount,
+				CAST(d.total_cents AS INTEGER) AS total, ` + source.lineAmount + ` AS amount,
 				d.fx_rate, d.currency_code
 			FROM ` + source.applications + ` ap
 			JOIN ` + source.payment.table + ` payment ON payment.id = ap.` + source.payment.foreignKey + ` AND payment.company = ap.company
 			JOIN ` + source.doc.table + ` d ON d.id = ap.` + source.doc.foreignKey + ` AND d.company = ap.company
 			JOIN ` + source.doc.lines + ` l ON l.` + source.doc.foreignKey + ` = d.id AND l.company = d.company
-			JOIN accounts a ON a.id = l.account AND a.company = d.company
+			JOIN accounts a ON a.id = l.account AND a.company = d.company` + source.joins + `
 			WHERE ap.company = {:company} AND d.total_cents > 0
 				AND payment.` + source.payment.date + ` BETWEEN {:start} AND {:end}
 				AND ` + docFilter + ` AND ` + payFilter + dimensions).Bind(params).WithContext(ctx).All(&rows)
 		if err != nil {
 			return nil, err
 		}
-		for _, row := range rows {
-			normal, ok := normals[row.Account]
-			if !ok {
-				continue
-			}
-			amount, err := prorateCents(row.Amount, min(row.Paid, row.Total), row.Total)
+		if err := recognize(rows, source.debit); err != nil {
+			return nil, err
+		}
+		// The document discount has no line, so it follows the invoice's
+		// collections only when the report is not filtered to a dimension.
+		if source.doc.table == invoices.table && dimensions == "" {
+			var discounts []paidRecognition
+			err = app.DB().NewQuery(`
+				SELECT a.public_id AS account_id, CAST(ap.amount_cents AS INTEGER) AS applied,
+					CAST(d.total_cents AS INTEGER) AS total, -CAST(d.document_discount_cents AS INTEGER) AS amount,
+					d.fx_rate, d.currency_code
+				FROM receipt_applications ap
+				JOIN customer_receipts payment ON payment.id = ap.customer_receipt AND payment.company = ap.company
+				JOIN invoices d ON d.id = ap.invoice AND d.company = ap.company
+				JOIN accounts a ON a.company = d.company AND a.name = 'Sales Discounts' AND a.subtype = 'income'
+				WHERE ap.company = {:company} AND d.total_cents > 0 AND d.document_discount_cents > 0
+					AND payment.receipt_date BETWEEN {:start} AND {:end}
+					AND ` + docFilter + ` AND ` + payFilter).Bind(params).WithContext(ctx).All(&discounts)
 			if err != nil {
 				return nil, err
 			}
-			if row.Currency != "" && !strings.EqualFold(row.Currency, company.GetString("currency_code")) {
-				rate, ok := ledger.NormalizeFXRate(row.FXRate)
-				if !ok {
-					return nil, ledger.ErrInvalidExchangeRate
-				}
-				amount, err = amount.MultiplyDecimal(rate, ledger.RoundHalfAwayFromZero)
-				if err != nil {
-					return nil, err
-				}
-			}
-			if source.debit != (normal == "debit") {
-				amount = -amount
-			}
-			result[row.Account], err = result[row.Account].Add(amount)
-			if err != nil {
+			if err := recognize(discounts, false); err != nil {
 				return nil, err
 			}
 		}
+	}
+
+	// Credit memo refunds paid in cash reverse the memo's income in the period.
+	memoFilter, err := postedDocumentPredicate(app, creditMemos, "d")
+	if err != nil {
+		return nil, err
+	}
+	params := dbx.Params{"company": company.Id, "start": p.Start, "end": p.End}
+	dimensions, err := lineDimensions(app, creditMemos.lines, company.Id, p, params)
+	if err != nil {
+		return nil, err
+	}
+	var refunds []paidRecognition
+	err = app.DB().NewQuery(`
+		WITH refunds AS (
+			SELECT r.credit_memo, ABS(CAST(r.amount_cents AS INTEGER)) AS refunded
+			FROM customer_receipts r
+			WHERE r.company = {:company} AND r.credit_memo != '' AND r.status = 'posted' AND COALESCE(r.deleted_at, '') = ''
+				AND r.receipt_date BETWEEN {:start} AND {:end}
+			UNION ALL
+			SELECT c.credit_memo, ABS(CAST(c.amount_cents AS INTEGER))
+			FROM cheques c
+			WHERE c.company = {:company} AND c.credit_memo != '' AND c.status = 'posted' AND COALESCE(c.deleted_at, '') = ''
+				AND c.cheque_date BETWEEN {:start} AND {:end}
+		)
+		SELECT a.public_id AS account_id, refunds.refunded AS applied,
+			CAST(d.total_cents AS INTEGER) AS total, CAST(l.line_subtotal_cents AS INTEGER) AS amount,
+			d.fx_rate, d.currency_code
+		FROM refunds
+		JOIN credit_memos d ON d.id = refunds.credit_memo AND d.company = {:company}
+		JOIN credit_memo_lines l ON l.credit_memo = d.id AND l.company = d.company
+		JOIN accounts a ON a.id = l.account AND a.company = d.company
+		WHERE d.total_cents > 0 AND ` + memoFilter + dimensions).Bind(params).WithContext(ctx).All(&refunds)
+	if err != nil {
+		return nil, err
+	}
+	if err := recognize(refunds, true); err != nil {
+		return nil, err
 	}
 	return result, nil
 }

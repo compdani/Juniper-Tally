@@ -116,7 +116,8 @@ func (s *Service) ListVendorCredits(ctx context.Context, actor *access.Principal
 		return nil, access.ErrInvalidActor
 	}
 	var out []VendorCreditResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
+		out = nil
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, vendorCreditAuthOptions)
 		if err != nil {
 			return err
@@ -154,7 +155,7 @@ func (s *Service) GetVendorCredit(ctx context.Context, actor *access.Principal, 
 		return VendorCreditResult{}, access.ErrInvalidActor
 	}
 	var out VendorCreditResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, vendorCreditAuthOptions)
 		if err != nil {
 			return err
@@ -191,7 +192,7 @@ func (s *Service) SaveVendorCredit(ctx context.Context, actor *access.Principal,
 	}
 
 	var out VendorCreditResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, vendorCreditAuthOptions)
 		if err != nil {
 			return err
@@ -483,7 +484,7 @@ func (s *Service) PostVendorCredit(ctx context.Context, actor *access.Principal,
 		return VendorCreditResult{}, access.ErrInvalidActor
 	}
 	var out VendorCreditResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, vendorCreditAuthOptions)
 		if err != nil {
 			return err
@@ -637,7 +638,7 @@ func (s *Service) VoidVendorCredit(ctx context.Context, actor *access.Principal,
 		return VendorCreditResult{}, access.ErrInvalidActor
 	}
 	var out VendorCreditResult
-	txErr := s.app.RunInTransaction(func(txApp core.App) error {
+	txErr := s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, vendorCreditAuthOptions)
 		if err != nil {
 			return err
@@ -691,7 +692,7 @@ func (s *Service) DeleteDraftVendorCredit(ctx context.Context, actor *access.Pri
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return access.ErrInvalidActor
 	}
-	return s.app.RunInTransaction(func(txApp core.App) error {
+	return s.runV1Tx(ctx, func(txApp core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(txApp, actor, companyID, vendorCreditAuthOptions)
 		if err != nil {
 			return err

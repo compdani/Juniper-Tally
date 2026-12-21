@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { clientFor } from '@/auth/clients'
+import { fetchCompanyPDF, loadPDFIntoTab, openPendingTab } from '@/documents/pdf'
 
 const props = withDefaults(defineProps<{
   company: string
@@ -15,34 +15,25 @@ const error = ref('')
 
 async function openPDF(): Promise<void> {
   error.value = ''
-  const tab = props.download ? null : window.open('about:blank', '_blank')
+  const tab = props.download ? null : openPendingTab()
   if (!props.download && !tab) {
     error.value = 'Allow pop-ups to open the PDF.'
     return
   }
-  if (tab) tab.opener = null
   pending.value = true
   try {
-    const token = clientFor('staff').authStore.token
-    const response = await fetch(`/api/lineledger/companies/${encodeURIComponent(props.company)}/${props.path}`, {
-      headers: { Accept: 'application/pdf', Authorization: `Bearer ${token}` },
-    })
-    if (!response.ok || !response.headers.get('Content-Type')?.includes('application/pdf')) {
-      throw new Error('Could not open the PDF.')
-    }
-    const url = URL.createObjectURL(await response.blob())
     if (tab) {
-      tab.location.href = url
+      await loadPDFIntoTab(tab, props.company, props.path)
     } else {
+      const { blob, filename } = await fetchCompanyPDF(props.company, props.path)
+      const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
-      const disposition = response.headers.get('Content-Disposition') ?? ''
-      link.download = /filename="?([a-z0-9._-]+)/i.exec(disposition)?.[1] ?? 'document.pdf'
+      link.download = filename
       link.href = url
       link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
     }
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
   } catch {
-    tab?.close()
     error.value = 'Could not open the PDF.'
   } finally {
     pending.value = false

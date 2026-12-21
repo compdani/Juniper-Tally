@@ -26,8 +26,20 @@ function formatted(value: number): string {
   return Number.isFinite(value) ? format.format(value) : 'Error'
 }
 
+/**
+ * Rounds to cents half away from zero. The magnitude is first fixed to nine
+ * decimal places so binary noise (35.855 is stored as 35.85499999…, and
+ * 1 - 1.005 as -0.00499999…) does not decide the rounding, then shifted by a
+ * decimal exponent rather than a floating-point multiply.
+ */
 function rounded(value: number): number {
-  return Math.sign(value) * Math.round((Math.abs(value) + Number.EPSILON) * 100) / 100
+  if (!Number.isFinite(value)) return value
+  const text = Math.abs(value).toFixed(9)
+  if (text.includes('e')) {
+    return Math.sign(value) * (Math.round(Math.abs(value) * 100) / 100)
+  }
+  const cents = Math.round(Number(`${text}e2`))
+  return cents === 0 ? 0 : Math.sign(value) * Number(`${cents}e-2`)
 }
 
 function current(): number {

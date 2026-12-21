@@ -332,9 +332,12 @@ func TestRegisterStartupCatchUp(t *testing.T) {
 	app := newSchedApp(t)
 	company := newCompany(t, app, "Startup Books", "startup-books", true)
 	when := time.Date(2026, 11, 26, 15, 4, 0, 0, time.UTC)
-	err := RegisterWith(app, Options{Now: func() time.Time { return when }})
+	startup, err := register(app, Options{Now: func() time.Time { return when }})
 	if err != nil {
 		t.Fatalf("register: %v", err)
+	}
+	if err := <-startup; err != nil {
+		t.Fatalf("startup catch-up: %v", err)
 	}
 	var found bool
 	for _, job := range app.Cron().Jobs() {

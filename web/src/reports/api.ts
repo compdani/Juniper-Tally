@@ -148,6 +148,25 @@ export interface TransferWritePayload {
 export interface TransferListResponse {
   items: TransferSummary[]
   meta?: { page: number; per_page: number; total: number; total_pages: number }
+  /** The company's home currency, when the list response carries it. */
+  home_currency_code?: string
+}
+
+/**
+ * The company's home currency as the transfer API reports it: on the list
+ * response when present, otherwise on any projected transfer (each one carries
+ * the company currency the server used for it). Empty when nothing says.
+ */
+export function transferHomeCurrency(
+  page: Pick<TransferListResponse, 'items' | 'home_currency_code'> | null,
+  ...records: Array<Pick<TransferSummary, 'home_currency_code'> | null | undefined>
+): string {
+  const candidates = [page?.home_currency_code, ...records.map((row) => row?.home_currency_code), ...(page?.items ?? []).map((row) => row.home_currency_code)]
+  for (const code of candidates) {
+    const trimmed = (code ?? '').trim().toUpperCase()
+    if (trimmed) return trimmed
+  }
+  return ''
 }
 
 export interface AccountRegisterEntry {

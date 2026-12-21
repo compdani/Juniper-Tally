@@ -665,6 +665,9 @@ func (s *Service) runQuickBooksReplay(
 			}
 			resolved := make([]resolvedReplayLine, 0, len(block.Lines))
 			var debitTotal, creditTotal int64
+			// AR/AP control movements of this transaction; added to the
+			// summary only once the transaction passes every check below.
+			var controlDelta replayControlDelta
 			missing := false
 			overflow := false
 
@@ -714,10 +717,17 @@ func (s *Service) runQuickBooksReplay(
 					break
 				}
 
+				controlSubtype := ""
 				if acc != nil {
-					accumulateReplayControlBalance(&res.Summary, acc.Subtype, line.DebitCents, line.CreditCents)
+					controlSubtype = acc.Subtype
 				} else if pending, ok := pendingAccounts[line.Account]; ok {
-					accumulateReplayControlBalance(&res.Summary, string(pending.subtype), line.DebitCents, line.CreditCents)
+					controlSubtype = string(pending.subtype)
+				}
+				if controlSubtype != "" {
+					if err := controlDelta.add(controlSubtype, line.DebitCents, line.CreditCents); err != nil {
+						overflow = true
+						break
+					}
 				}
 
 				resolved = append(resolved, resolvedReplayLine{
@@ -755,6 +765,11 @@ func (s *Service) runQuickBooksReplay(
 					continue
 				}
 				res.Summary.RoundingAdjusted++
+			}
+
+			if err := controlDelta.applyTo(&res.Summary); err != nil {
+				addError(rowRef, "Transaction total exceeds supported cent range.")
+				continue
 			}
 
 			headerContactRecID := block.ContactRecordID
@@ -1324,13 +1339,45 @@ func quickBooksReplayMemo(block quickbooks.JournalTransaction) string {
 	return head
 }
 
-func accumulateReplayControlBalance(summary *QuickBooksReplaySummary, subtype string, debit, credit int64) {
+// replayControlDelta accumulates one transaction's AR/AP control movement
+// with overflow checks, so a rejected transaction never moves the summary.
+type replayControlDelta struct {
+	ar int64
+	ap int64
+}
+
+func (d *replayControlDelta) add(subtype string, debit, credit int64) error {
 	switch subtype {
 	case string(quickbooks.SubtypeAccountsReceivable):
-		summary.ARBalanceCents += debit - credit
+		net, err := subInt64Checked(debit, credit)
+		if err != nil {
+			return err
+		}
+		d.ar, err = addInt64Checked(d.ar, net)
+		return err
 	case string(quickbooks.SubtypeAccountsPayable):
-		summary.APBalanceCents += credit - debit
+		net, err := subInt64Checked(credit, debit)
+		if err != nil {
+			return err
+		}
+		d.ap, err = addInt64Checked(d.ap, net)
+		return err
 	}
+	return nil
+}
+
+// applyTo adds the delta to summary atomically: both totals or neither.
+func (d replayControlDelta) applyTo(summary *QuickBooksReplaySummary) error {
+	ar, err := addInt64Checked(summary.ARBalanceCents, d.ar)
+	if err != nil {
+		return err
+	}
+	ap, err := addInt64Checked(summary.APBalanceCents, d.ap)
+	if err != nil {
+		return err
+	}
+	summary.ARBalanceCents, summary.APBalanceCents = ar, ap
+	return nil
 }
 
 func parseQuickBooksDate(raw string) (DateOnly, bool) {

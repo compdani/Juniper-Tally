@@ -389,6 +389,10 @@ func (a *Access) AuthorizeCombinedReport(
 	// verify completed setup and every requested section.
 	tenants := make([]*AuthorizedTenant, 0, len(candidates))
 	for _, c := range candidates {
+		role := auth.CompanyRole(c.membership.GetString("role"))
+		if c.company.GetBool("require_two_factor") && role.IsAtLeast(auth.RoleAdmin) && !liveStaff.TwoFactorEnrolled {
+			return nil, ErrTwoFactorEnrollmentRequired
+		}
 		if c.company.GetDateTime("setup_completed_at").IsZero() {
 			return nil, ErrCompanySetupIncomplete
 		}
@@ -643,7 +647,7 @@ func (a *Access) authorizeStaffCompany(
 	// first completed OTP sign-in is recorded as its enrollment. An account
 	// that has never completed that flow (for example a synthetic token) is
 	// refused. Lower roles are exempt.
-	if company.GetBool("require_two_factor") && role.IsAtLeast(auth.RoleAdmin) && !p.TwoFactorEnrolled {
+	if company.GetBool("require_two_factor") && role.IsAtLeast(auth.RoleAdmin) && !liveStaff.TwoFactorEnrolled {
 		return nil, ErrTwoFactorEnrollmentRequired
 	}
 
@@ -863,13 +867,17 @@ func (a *Access) reloadEligibleStaff(app core.App, userID string) (*Principal, e
 		return nil, ErrAccountIneligible
 	}
 	return &Principal{
-		Kind:         ActorStaff,
-		ActorID:      liveUser.Id,
-		Collection:   auth.CollectionUsers,
-		Email:        liveUser.Email(),
-		Name:         liveUser.GetString("name"),
-		SiteAdmin:    liveUser.GetBool("site_admin"),
-		liveVerified: true,
+		Kind:       ActorStaff,
+		ActorID:    liveUser.Id,
+		Collection: auth.CollectionUsers,
+		Email:      liveUser.Email(),
+		Name:       liveUser.GetString("name"),
+		SiteAdmin:  liveUser.GetBool("site_admin"),
+		// Read enrollment from the live row so a cleared enrollment (for
+		// example an admin 2FA reset) takes effect even when the caller
+		// passes a stale principal.
+		TwoFactorEnrolled: !liveUser.GetDateTime("two_factor_enrolled_at").IsZero(),
+		liveVerified:      true,
 	}, nil
 }
 

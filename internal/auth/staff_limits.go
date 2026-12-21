@@ -145,6 +145,16 @@ func staffAuthLimits(e *core.RequestEvent, turnstile *TurnstilePolicy) error {
 		if err := takeStaffPasswordLimits(e, users, form.Identity); err != nil {
 			return err
 		}
+	case "request-otp":
+		var form struct {
+			Email string `form:"email" json:"email"`
+		}
+		if err := e.BindBody(&form); err != nil {
+			return e.BadRequestError("Invalid OTP request.", err)
+		}
+		if err := takeStaffOTPRequestLimits(e, users, form.Email); err != nil {
+			return err
+		}
 	case "auth-with-otp":
 		return completeStaffOTP(e, users)
 	case "request-password-reset":
@@ -163,6 +173,27 @@ func takeStaffPasswordLimits(e *core.RequestEvent, users *core.Collection, ident
 	retry, err := takeStaffLimits(e.App, time.Now(),
 		staffLimit{staffBucket(users, "login-ip", email, e.RealIP()), 5, time.Minute},
 		staffLimit{staffBucket(users, "login-email", email), 10, time.Minute},
+	)
+	return staffLimitError(e, retry, err)
+}
+
+// Staff OTP request budgets. PocketBase reuses a still-valid OTP id after its
+// own threshold of sent codes per account, which would let a caller observe
+// whether an address has an account by comparing returned ids. The per-email
+// budget is kept strictly below that threshold so the oracle is never reached,
+// and the per-(email, IP) budget stops one client from burning it alone.
+const (
+	staffOTPRequestEmailMax      = 5
+	staffOTPRequestEmailWindow   = 5 * time.Minute
+	staffOTPRequestEmailIPMax    = 5
+	staffOTPRequestEmailIPWindow = time.Minute
+)
+
+func takeStaffOTPRequestLimits(e *core.RequestEvent, users *core.Collection, rawEmail string) error {
+	email := NormalizeEmail(rawEmail)
+	retry, err := takeStaffLimits(e.App, time.Now(),
+		staffLimit{staffBucket(users, "otp-request-ip", email, e.RealIP()), staffOTPRequestEmailIPMax, staffOTPRequestEmailIPWindow},
+		staffLimit{staffBucket(users, "otp-request-email", email), staffOTPRequestEmailMax, staffOTPRequestEmailWindow},
 	)
 	return staffLimitError(e, retry, err)
 }

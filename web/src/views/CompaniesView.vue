@@ -8,6 +8,7 @@ import SettingsLayout from '@/components/SettingsLayout.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiModal from '@/components/ui/UiModal.vue'
+import { safeInternalPath } from '@/format'
 import {
   companyApi,
   CompanyApiError,
@@ -59,6 +60,7 @@ async function load(): Promise<void> {
 }
 
 async function createCompany(): Promise<void> {
+  if (busy.value) return
   if (!canCreate.value) return
   busy.value = true
   error.value = ''
@@ -86,11 +88,12 @@ async function createCompany(): Promise<void> {
 }
 
 async function switchTo(company: MembershipRow): Promise<void> {
+  if (busy.value) return
   busy.value = true
   error.value = ''
   try {
     const result = await api.switchCompany(company.slug)
-    window.location.assign(result.next)
+    window.location.assign(safeInternalPath(result.next) ?? `/${encodeURIComponent(company.slug)}/dashboard`)
   } catch {
     error.value = t('settingsSwitchFailed')
   } finally {

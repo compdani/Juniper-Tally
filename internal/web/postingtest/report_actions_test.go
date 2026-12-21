@@ -88,6 +88,9 @@ func TestUnattributedARAssignmentScope(t *testing.T) {
 	eligible := reportActionLine(t, env, 1, date, true, false, ar.Id, "", 50000, 0)
 	draft := reportActionLine(t, env, 2, date, false, false, ar.Id, "", 60000, 0)
 	voided := reportActionLine(t, env, 3, date, true, true, ar.Id, "", 70000, 0)
+	// A void posts a reversal; the voided original and its reversal net out
+	// in the unattributed balance, exactly as they do in the AR control.
+	reportActionLine(t, env, 11, date, true, false, ar.Id, "", 0, 70000)
 	otherAccount := reportActionLine(t, env, 4, date, true, false, bank.Id, "", 80000, 0)
 	alreadyAssigned := reportActionLine(t, env, 5, date, true, false, ar.Id, vendor.Id, 90000, 0)
 	foreign := reportActionLine(t, other, 6, date, true, false, otherAR.Id, "", 120000, 0)

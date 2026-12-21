@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { loadPublicConfig } from '@/auth/public-config'
 
 /**
@@ -34,7 +34,7 @@ function loadScript(): Promise<void> {
   if (window.__lineledgerTurnstileLoading) {
     return window.__lineledgerTurnstileLoading
   }
-  window.__lineledgerTurnstileLoading = new Promise((resolve, reject) => {
+  const loading = new Promise<void>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>('script[data-lineledger-turnstile]')
     if (existing) {
       existing.addEventListener('load', () => resolve())
@@ -50,7 +50,16 @@ function loadScript(): Promise<void> {
     script.addEventListener('error', () => reject(new Error('turnstile script failed')))
     document.head.appendChild(script)
   })
-  return window.__lineledgerTurnstileLoading
+  window.__lineledgerTurnstileLoading = loading
+  // A failed load must not poison later attempts: forget the promise (and the
+  // dead script tag) so the next widget retries the download.
+  loading.catch(() => {
+    if (window.__lineledgerTurnstileLoading === loading) {
+      window.__lineledgerTurnstileLoading = undefined
+    }
+    document.querySelector('script[data-lineledger-turnstile]')?.remove()
+  })
+  return loading
 }
 
 onMounted(async () => {
@@ -59,6 +68,8 @@ onMounted(async () => {
     return
   }
   enabled.value = true
+  // The container only exists after the v-if re-renders.
+  await nextTick()
   try {
     await loadScript()
     if (!container.value || !window.turnstile) {

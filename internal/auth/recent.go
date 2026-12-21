@@ -11,6 +11,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 )
 
 const (
@@ -123,7 +124,7 @@ func confirmedEventSince(app core.App, userID, fingerprint string, since time.Ti
 			dbx.Params{
 				"event": event,
 				"user":  userID,
-				"since": since.UTC(),
+				"since": since.UTC().Format(types.DefaultDateLayout),
 			},
 		)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

@@ -95,7 +95,11 @@ func payrollAccrualTakeLines(app core.App, company, item *core.Record, earnings 
 		if code == "banked" {
 			take.ReliefCents = 0
 			if entry.tracksDollars && hours > 0 {
-				take.ReliefCents = int64(math.Round(hours * float64(item.GetInt64("effective_hourly_rate_cents"))))
+				// Banked time is paid at today's rate, but only the accrued
+				// liability can be relieved; a raise's excess stays in wages
+				// rather than driving the liability negative.
+				relief := int64(math.Round(hours * float64(item.GetInt64("effective_hourly_rate_cents"))))
+				take.ReliefCents = min(max(0, entry.available), max(0, relief))
 			}
 		}
 		if take.ReliefCents != 0 {

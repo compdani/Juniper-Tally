@@ -81,13 +81,17 @@ func New(app core.App, config Settings) *Service {
 
 func (s *Service) Bind(additional ...jobs.Handler) error {
 	s.app.OnServe().BindFunc(func(e *core.ServeEvent) error {
+		// Company-dated work runs at or after 11:00 UTC. Each company resolves
+		// "today" in its own timezone from the window start, and from 11:00 UTC
+		// every US zone (Hawaii included, across DST) is already on the same
+		// calendar date as UTC, so no US company sees its run a day late.
 		for _, schedule := range []jobs.Schedule{
 			{Kind: RatesFetchKind, Hour: 6},
-			{Kind: RecurringKind, Hour: 2},
-			{Kind: ReminderKind, Hour: 7, Minute: 30},
+			recurringSchedule,
+			{Kind: ReminderKind, Hour: 12, Minute: 30},
 			reportEmailSchedule,
-			{Kind: DepreciationKind, Hour: 2, Minute: 30},
-			{Kind: TimeOffKind, Hour: 1},
+			{Kind: DepreciationKind, Hour: 11, Minute: 30},
+			{Kind: TimeOffKind, Hour: 11, Minute: 15},
 			{Kind: RatesHealthKind, Hour: 8, Minute: 30},
 			{Kind: SecurityKind, Hourly: true, Lookback: 24},
 			{Kind: FailedJobsKind, Hourly: true, Lookback: 24},

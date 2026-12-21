@@ -3,6 +3,8 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -123,6 +125,19 @@ func RunOne(ctx context.Context, app core.App, h Handler) (found bool, err error
 	return true, runHandler(ctx, lease, h)
 }
 
+// RunOneForCompany is RunOne limited to one company's work, for a command
+// scoped to that company that must not process other tenants' items.
+func RunOneForCompany(ctx context.Context, app core.App, companyID string, h Handler) (found bool, err error) {
+	if companyID == "" {
+		return false, errors.New("a company is required")
+	}
+	lease, err := claimFor(app, h.Queue, h.Kind, companyID, time.Now, leaseDuration, h.Serial)
+	if err != nil || lease == nil {
+		return false, err
+	}
+	return true, runHandler(ctx, lease, h)
+}
+
 func runHandler(parent context.Context, lease *Lease, h Handler) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -146,6 +161,19 @@ func runHandler(parent context.Context, lease *Lease, h Handler) error {
 	err := invoke(ctx, lease, h)
 	cancel()
 	<-renewed
+	if parent.Err() != nil && errors.Is(err, context.Canceled) {
+		// Graceful shutdown interrupted the handler. Work that never reached its
+		// provider goes back to pending without spending an attempt; work whose
+		// delivery started still finishes as ambiguous.
+		released, releaseErr := lease.release()
+		if releaseErr != nil {
+			lease.app.Logger().Error("durable release failed", "queue", h.Queue, "kind", h.Kind, "work_id", lease.id)
+			return errors.Join(err, releaseErr)
+		}
+		if released {
+			return err
+		}
+	}
 	if finishErr := lease.finish(err); finishErr != nil {
 		lease.app.Logger().Error("durable completion failed", "queue", h.Queue, "kind", h.Kind, "work_id", lease.id)
 		return errors.Join(err, finishErr)
@@ -155,7 +183,9 @@ func runHandler(parent context.Context, lease *Lease, h Handler) error {
 
 func invoke(ctx context.Context, lease *Lease, h Handler) (err error) {
 	defer func() {
-		if recover() != nil {
+		if r := recover(); r != nil {
+			lease.app.Logger().Error("durable handler panicked", "queue", h.Queue, "kind", h.Kind, "work_id", lease.id,
+				"panic", fmt.Sprint(r), "stack", string(debug.Stack()))
 			err = errors.New("handler panicked")
 		}
 	}()

@@ -39,7 +39,7 @@ func (s *Service) RevalueCurrency(ctx context.Context, actor *access.Principal, 
 		return nil, err
 	}
 	var result *CurrencyRevaluationResult
-	err = s.app.RunInTransaction(func(tx core.App) error {
+	err = s.runV1Tx(ctx, func(tx core.App) error {
 		tenant, err := s.authorizer.AuthorizeInTx(tx, actor, companyID, access.CompanyAuthOptions{
 			AllowedAudiences: []access.ActorKind{access.ActorStaff}, AllSections: []auth.Section{auth.SectionSettings},
 		})
@@ -135,6 +135,7 @@ func revaluationLines(ctx context.Context, tx core.App, company *core.Record, bo
 		  AND a.subtype IN ('bank', 'credit_card', 'accounts_receivable', 'accounts_payable')
 		GROUP BY a.id, a.currency_code
 		HAVING SUM(j.foreign_debit_cents - j.foreign_credit_cents) != 0
+		    OR SUM(j.debit_cents - j.credit_cents) != 0
 		ORDER BY a.code, a.id
 	`).WithContext(ctx).Bind(dbx.Params{"company": company.Id, "date": date, "home": homeCurrency}).All(&balances)
 	if err != nil {
@@ -154,6 +155,41 @@ func revaluationLines(ctx context.Context, tx core.App, company *core.Record, bo
 	lines := make([]subledgerJournalLine, 0, len(balances)+1)
 	for _, balance := range balances {
 		rate := rates[balance.Code]
+		if balance.Foreign == 0 {
+			// A drained foreign account is worth nothing at any rate: revalue
+			// its residual home balance to zero without needing a rate.
+			adjustment, err := Cents(0).Sub(Cents(balance.Home))
+			if err != nil {
+				return nil, nil, err
+			}
+			account := book.byID[balance.ID]
+			if account == nil {
+				return nil, nil, fmt.Errorf("%w: currency revaluation account is unavailable", ErrInvalidDocument)
+			}
+			total, err = total.Add(adjustment)
+			if err != nil {
+				return nil, nil, err
+			}
+			if snapshot[balance.Code] == "" {
+				// Record the closing rate when one is on file; the adjustment
+				// itself does not depend on it.
+				if rate == "" {
+					if found, lookupErr := LookupExchangeRate(tx, company.Id, balance.Code, homeCurrency, date); lookupErr == nil {
+						rate = found
+					} else if !errors.Is(lookupErr, ErrMissingExchangeRate) {
+						return nil, nil, lookupErr
+					}
+				}
+				if rate == "" {
+					rate = "0"
+				}
+				snapshot[balance.Code] = rate
+			}
+			lines = append(lines, subledgerJournalLine{
+				account: account, debit: int64(max(adjustment, 0)), credit: int64(max(-adjustment, 0)), memo: "Unrealized FX revaluation",
+			})
+			continue
+		}
 		if rate == "" {
 			rate, err = LookupExchangeRate(tx, company.Id, balance.Code, homeCurrency, date)
 			if err != nil {

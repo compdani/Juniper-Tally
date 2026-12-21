@@ -492,7 +492,7 @@ func (s *Service) deleteFolderRecursive(tx core.App, tenant *access.AuthorizedTe
 	children, err := tx.FindRecordsByFilter(
 		CollectionFolders,
 		"company = {:company} && parent_folder = {:parent} && deleted_at = ''",
-		"", 500, 0,
+		"", 0, 0,
 		dbx.Params{"company": tenant.Company.Id, "parent": recordID},
 	)
 	if err != nil {
@@ -507,7 +507,7 @@ func (s *Service) deleteFolderRecursive(tx core.App, tenant *access.AuthorizedTe
 	files, err := tx.FindRecordsByFilter(
 		CollectionAttachments,
 		"company = {:company} && attachable_type = {:type} && attachable_id = {:id}",
-		"", 500, 0,
+		"", 0, 0,
 		dbx.Params{"company": tenant.Company.Id, "type": FolderMorph, "id": publicID},
 	)
 	if err != nil {
@@ -619,9 +619,12 @@ func (s *Service) UpdateAttachmentDescription(tenant *access.AuthorizedTenant, a
 	}
 	var updated *core.Record
 	err := s.app.RunInTransaction(func(tx core.App) error {
+		// Folder files live behind folder privacy (AuthorizeFolderManage /
+		// UpdateFolderFile); the transaction attachment index never lists
+		// them, so it must not edit them either.
 		rec, err := tx.FindFirstRecordByFilter(CollectionAttachments,
-			"company = {:company} && id = {:id}",
-			dbx.Params{"company": tenant.Company.Id, "id": attachmentID})
+			"company = {:company} && id = {:id} && attachable_type != {:folder}",
+			dbx.Params{"company": tenant.Company.Id, "id": attachmentID, "folder": FolderMorph})
 		if errors.Is(err, sql.ErrNoRows) || rec == nil {
 			return ErrAttachmentNotFound
 		}

@@ -176,6 +176,21 @@ func TestPayrollRoutesCalculatePostVoidAndAuthorize(t *testing.T) {
 	}
 	doJSON(http.MethodPost, runURL+"/actions/void", "", token, http.StatusConflict)
 	doJSON(http.MethodPost, base+"/payroll/cheques/"+strconv.FormatInt(paid.Items[0].ID, 10)+"/actions/void", "", token, http.StatusNoContent)
+	// A voided cheque no longer pays its employee: a replacement can be issued
+	// and the run reaches "paid" again.
+	reissued := doJSON(http.MethodPost, runURL+"/actions/issue-cheques", `{"starting_cheque_number":200,"bank_account_id":9957}`, token, http.StatusCreated)
+	var replacement struct {
+		Items []ledger.PayrollChequeResult `json:"items"`
+	}
+	if err := json.Unmarshal(reissued.Body.Bytes(), &replacement); err != nil || len(replacement.Items) != 1 ||
+		replacement.Items[0].ChequeNumber != "200" || replacement.Items[0].AmountCents != run.NetCents {
+		t.Fatalf("reissued payroll cheque = %+v, err=%v", replacement, err)
+	}
+	detail = doJSON(http.MethodGet, runURL, "", token, http.StatusOK)
+	if err := json.Unmarshal(detail.Body.Bytes(), &run); err != nil || run.Status != "paid" {
+		t.Fatalf("run after reissue = %+v, err=%v", run, err)
+	}
+	doJSON(http.MethodPost, base+"/payroll/cheques/"+strconv.FormatInt(replacement.Items[0].ID, 10)+"/actions/void", "", token, http.StatusNoContent)
 	doJSON(http.MethodPost, runURL+"/actions/void", "", token, http.StatusOK)
 	assertPayrollTaxIDAbsentFromLogs(t, app, company.Id)
 

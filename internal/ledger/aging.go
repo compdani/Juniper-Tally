@@ -90,10 +90,11 @@ func (s *Service) AgingReport(ctx context.Context, actor *access.Principal, comp
 					COALESCE((
 						SELECT SUM(ra.amount_cents)
 						FROM ` + CollectionReceiptApplications + ` ra
-						INNER JOIN ` + CollectionCustomerReceipts + ` cr ON cr.id = ra.customer_receipt
+						INNER JOIN ` + CollectionCustomerReceipts + ` cr ON cr.id = ra.customer_receipt AND cr.company = ra.company
 						WHERE ra.company = inv.company
 						  AND ra.invoice = inv.id
 						  AND cr.status = 'posted'
+						  AND cr.deleted_at = ''
 						  AND cr.receipt_date <= {:as_of}
 					), 0) AS paid_cents
 				FROM ` + CollectionInvoices + ` inv
@@ -116,10 +117,11 @@ func (s *Service) AgingReport(ctx context.Context, actor *access.Principal, comp
 					COALESCE((
 						SELECT SUM(bpa.amount_cents)
 						FROM ` + CollectionBillPaymentApplications + ` bpa
-						INNER JOIN ` + CollectionBillPayments + ` bp ON bp.id = bpa.bill_payment
+						INNER JOIN ` + CollectionBillPayments + ` bp ON bp.id = bpa.bill_payment AND bp.company = bpa.company
 						WHERE bpa.company = b.company
 						  AND bpa.bill = b.id
 						  AND bp.status = 'posted'
+						  AND bp.deleted_at = ''
 						  AND bp.payment_date <= {:as_of}
 					), 0) AS paid_cents
 				FROM ` + CollectionBills + ` b
@@ -128,6 +130,7 @@ func (s *Service) AgingReport(ctx context.Context, actor *access.Principal, comp
 				  AND b.status IN ('posted', 'partial', 'paid')
 				  AND b.bill_date <= {:as_of}
 				  AND b.deleted_at = ''
+				  AND b.bill_type = 'vendor'
 			`
 		}
 

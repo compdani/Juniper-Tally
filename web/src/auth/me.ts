@@ -2,6 +2,7 @@ import type PocketBase from 'pocketbase'
 import { ClientResponseError } from 'pocketbase'
 import { isAudience, isCompanySlug, ME_PATH, type Audience } from './constants'
 import { classifyAuthError } from './errors'
+import { isLegalDocumentURL } from '@/format'
 import type { AuthFailure, CompanyMembership, LegalDocument, Me } from './types'
 
 export class MeContractError extends Error {
@@ -148,20 +149,6 @@ function parseCompany(value: unknown, companyAccess: unknown): CompanyMembership
     role: requiredString(row.role),
     ...(Array.isArray(access?.sections) && { sections: access.sections.map(requiredString) }),
     ...(Array.isArray(access?.disabled_sections) && { disabled_sections: access.disabled_sections.map(requiredString) }),
-  }
-}
-
-// The access service links the fork notices at /terms.html and /privacy.html.
-// Absolute https URLs remain valid.
-function isLegalDocumentURL(url: string): boolean {
-  if (url === '/terms.html' || url === '/privacy.html') {
-    return true
-  }
-  try {
-    const parsed = new URL(url)
-    return parsed.protocol === 'https:' && parsed.username === '' && parsed.password === ''
-  } catch {
-    return false
   }
 }
 

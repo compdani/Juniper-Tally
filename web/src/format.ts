@@ -12,6 +12,23 @@ export function safeInternalPath(value: unknown): string | null {
   return value
 }
 
+// The access service links the fork notices at /terms.html and /privacy.html.
+// Absolute https URLs remain valid.
+export function isLegalDocumentURL(url: unknown): url is string {
+  if (typeof url !== 'string') {
+    return false
+  }
+  if (url === '/terms.html' || url === '/privacy.html') {
+    return true
+  }
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' && parsed.username === '' && parsed.password === ''
+  } catch {
+    return false
+  }
+}
+
 export function documentStatusLabel(status: string): string {
   if (status === 'voided') return 'Void'
   return status.charAt(0).toUpperCase() + status.slice(1)

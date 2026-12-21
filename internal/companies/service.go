@@ -1046,6 +1046,32 @@ func (s *Service) UpdateSettings(ctx context.Context, actor *access.Principal, s
 	return settings, err
 }
 
+// homeCurrencyLocked reports whether the company's home currency is frozen:
+// multi-currency is on, or any posting, document, currency mapping or account
+// balance already exists in the current denomination.
+func homeCurrencyLocked(txApp core.App, company *core.Record) (bool, error) {
+	if company.GetBool("multicurrency_enabled") {
+		return true, nil
+	}
+	var locked int
+	err := txApp.DB().NewQuery(`
+		SELECT
+			EXISTS(SELECT 1 FROM journal_entries WHERE company = {:company})
+			OR EXISTS(SELECT 1 FROM company_currencies WHERE company = {:company})
+			OR EXISTS(SELECT 1 FROM invoices WHERE company = {:company} AND (deleted_at = '' OR deleted_at IS NULL))
+			OR EXISTS(SELECT 1 FROM bills WHERE company = {:company} AND (deleted_at = '' OR deleted_at IS NULL))
+			OR EXISTS(SELECT 1 FROM expenses WHERE company = {:company} AND (deleted_at = '' OR deleted_at IS NULL))
+			OR EXISTS(SELECT 1 FROM cheques WHERE company = {:company} AND (deleted_at = '' OR deleted_at IS NULL))
+			OR EXISTS(SELECT 1 FROM deposits WHERE company = {:company} AND (deleted_at = '' OR deleted_at IS NULL))
+			OR EXISTS(SELECT 1 FROM transfers WHERE company = {:company} AND (deleted_at = '' OR deleted_at IS NULL))
+			OR EXISTS(SELECT 1 FROM accounts WHERE company = {:company} AND balance_cents != 0)
+	`).Bind(dbx.Params{"company": company.Id}).Row(&locked)
+	if err != nil {
+		return false, fmt.Errorf("check home currency activity: %w", err)
+	}
+	return locked != 0, nil
+}
+
 func applyCompanySettings(txApp core.App, company *core.Record, input UpdateInput) (*core.Record, error) {
 	validation := &ValidationError{}
 	expected := strings.TrimSpace(input.ExpectedUpdated)
@@ -1069,6 +1095,14 @@ func applyCompanySettings(txApp core.App, company *core.Record, input UpdateInpu
 		currency = strings.ToUpper(strings.TrimSpace(*input.CurrencyCode))
 		if !ledger.IsSelectableCurrency(currency) {
 			validation.add("currency_code", "Select a supported two-decimal home currency.")
+		} else if currency != strings.ToUpper(strings.TrimSpace(company.GetString("currency_code"))) {
+			locked, err := homeCurrencyLocked(txApp, company)
+			if err != nil {
+				return nil, err
+			}
+			if locked {
+				validation.add("currency_code", "The home currency cannot be changed once multi-currency is enabled or the company has accounting activity.")
+			}
 		}
 	}
 

@@ -30,17 +30,22 @@ const error = ref('')
 const savingPreference = ref(false)
 const savingNarration = ref(false)
 
+let loadGeneration = 0
+
 async function load(): Promise<void> {
   if (!slug.value) return
+  const generation = ++loadGeneration
   loading.value = true
   error.value = ''
   try {
-    history.value = await api.history(slug.value, page.value)
+    const next = await api.history(slug.value, page.value)
+    if (generation === loadGeneration) history.value = next
   } catch {
+    if (generation !== loadGeneration) return
     error.value = t('insightsLoadFailed')
     history.value = null
   } finally {
-    loading.value = false
+    if (generation === loadGeneration) loading.value = false
   }
 }
 

@@ -330,12 +330,21 @@ async function loadContacts(): Promise<FormContactOption[]> {
   return items
 }
 
+let listGeneration = 0
+
 async function refreshList(): Promise<void> {
-  await perform(async () => {
+  // Not routed through perform(): a newer page or search must never be
+  // skipped because an older list request is still in flight.
+  const generation = ++listGeneration
+  errorText.value = ''
+  try {
     const page = await api.listCheques(slug.value, { search: search.value, page: listPage.value, per_page: 25 })
+    if (generation !== listGeneration) return
     cheques.value = page.items
     listMeta.value = page.meta ?? null
-  })
+  } catch (err) {
+    if (generation === listGeneration) errorText.value = describe(err)
+  }
 }
 
 function applyChequeSearch(): void {
@@ -350,7 +359,11 @@ function changeChequePage(page: number): void {
   void refreshList()
 }
 
+let routeGeneration = 0
+
 async function loadRoute(): Promise<void> {
+  const generation = ++routeGeneration
+  const stale = () => generation !== routeGeneration
   payeeAddressOpen.value = false
   payeeDefaultsRequest += 1
   payeeDefaultsLoading.value = false
@@ -361,10 +374,12 @@ async function loadRoute(): Promise<void> {
   loadError.value = ''
   formError.value = ''
   await lock.release()
+  if (stale()) return
   current.value = null
   if (isCreate.value) {
     try {
       await loadDirectory()
+      if (stale()) return
       resetForm()
       const from = Number(route.query.from)
       if (Number.isSafeInteger(from) && from > 0) {
@@ -378,8 +393,10 @@ async function loadRoute(): Promise<void> {
       }
       await checkChequeNumber(true)
     } catch (err) {
+      if (stale()) return
       loadError.value = describe(err)
     }
+    if (stale()) return
     loading.value = false
     return
   }
@@ -392,6 +409,7 @@ async function loadRoute(): Promise<void> {
     try {
       await loadDirectory()
       const detail = await api.getCheque(slug.value, routeID.value)
+      if (stale()) return
       current.value = detail
       if (isEdit.value) {
         if (detail.status === 'voided') {
@@ -403,8 +421,10 @@ async function loadRoute(): Promise<void> {
         }
       }
     } catch (err) {
+      if (stale()) return
       loadError.value = describe(err)
     }
+    if (stale()) return
     loading.value = false
     return
   }
@@ -413,8 +433,9 @@ async function loadRoute(): Promise<void> {
   } catch {
     // The list still works without optional reference data.
   }
+  if (stale()) return
   await refreshList()
-  loading.value = false
+  if (!stale()) loading.value = false
 }
 
 watch(() => route.fullPath, () => { void loadRoute() }, { immediate: true })

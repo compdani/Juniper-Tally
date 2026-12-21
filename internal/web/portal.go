@@ -348,6 +348,8 @@ func portalStreamPDF(e *core.RequestEvent, doc reporting.DocumentPDF, filename, 
 	filename = reporting.DocumentFilenameCharacters.ReplaceAllString(filename, "")
 	e.Response.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": filename + ".pdf"}))
 	e.Response.Header().Set("Cache-Control", "no-store")
+	e.Response.Header().Set("X-Content-Type-Options", "nosniff")
+	e.Response.Header().Set("Content-Security-Policy", inlineDocumentCSP)
 	return e.Stream(http.StatusOK, "application/pdf", &pdf)
 }
 

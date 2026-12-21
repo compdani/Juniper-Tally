@@ -302,3 +302,47 @@ func TestForeignTransferAndPeriodEndRevaluation(t *testing.T) {
 	}
 	f.assertIntegrityAndAudit()
 }
+
+// TestRevaluationZeroesDrainedForeignAccountResidual proves a foreign account
+// whose foreign balance is zero but whose home balance is not is revalued to
+// zero instead of being skipped.
+func TestRevaluationZeroesDrainedForeignAccountResidual(t *testing.T) {
+	f := newBillFXTestFixture(t, true)
+	ctx := context.Background()
+	actor, company, svc := f.env.actor, f.company.Id, f.svc
+	if _, err := ledger.UpsertExchangeRate(f.env.app, ledger.ExchangeRateWriteInput{
+		CompanyID: company, BaseCode: "USD", QuoteCode: "CAD", Rate: "1.35",
+		RateDate: "2026-05-15", Source: ledger.ExchangeRateSourceManual,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	transfer, err := svc.SaveTransfer(ctx, actor, company, ledger.TransferInput{
+		FromAccountID: f.bankCAD.GetInt64("public_id"), ToAccountID: f.bankUSD.GetInt64("public_id"),
+		TransferDate: "2026-05-15", FromAmountCents: 13500, ToAmountCents: 10000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.PostTransfer(ctx, actor, company, transfer.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Drain the USD side while leaving the home residual behind.
+	if _, err := f.env.app.DB().NewQuery(`UPDATE journal_lines SET foreign_debit_cents = 0, foreign_credit_cents = 0
+		WHERE company = {:company} AND account = {:account}`).
+		Bind(dbx.Params{"company": company, "account": f.bankUSD.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	result, err := svc.RevalueCurrency(ctx, actor, company, "2026-05-31", nil)
+	if err != nil || result == nil {
+		t.Fatalf("revaluation = %+v, err=%v", result, err)
+	}
+	var home int64
+	if err := f.env.app.DB().NewQuery(`SELECT SUM(debit_cents - credit_cents) FROM journal_lines
+		WHERE company = {:company} AND account = {:account} AND is_posted = 1 AND entry_date <= '2026-05-31'`).
+		Bind(dbx.Params{"company": company, "account": f.bankUSD.Id}).Row(&home); err != nil {
+		t.Fatal(err)
+	}
+	if home != 0 {
+		t.Fatalf("drained USD bank home balance after revaluation = %d, want 0", home)
+	}
+}

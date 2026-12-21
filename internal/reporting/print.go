@@ -538,6 +538,17 @@ func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, tab
 	}
 	pdf.SetFont("Go", "B", fontSize)
 	headerLines, headerHeight := wrap(headers, "heading")
+	// A pathological heading (very narrow columns, very long labels) must not
+	// take the whole page: cap it at half a page so rows always fit below it.
+	_, pageTop, _, _ := pdf.GetMargins()
+	if maxHeader := max(1, int((bottom-pageTop)/lineHeight/2)); headerHeight > maxHeader {
+		for i := range headerLines {
+			if len(headerLines[i]) > maxHeader {
+				headerLines[i] = headerLines[i][:maxHeader]
+			}
+		}
+		headerHeight = maxHeader
+	}
 	drawHeader := func() {
 		pdf.SetFont("Go", "B", fontSize)
 		if table.Label != "" {
@@ -624,7 +635,9 @@ func renderReportTable(pdf *fpdf.Fpdf, width, bottom float64, report Result, tab
 				pdf.SetFont("Go", font, fontSize)
 				fit = int((bottom - pdf.GetY()) / lineHeight)
 			}
-			count := min(height-start, fit)
+			// Always make progress: on a page with no room left, draw one line
+			// rather than loop forever or slice with a negative count.
+			count := max(1, min(height-start, fit))
 			draw(lines, start, count, style, negatives)
 			start += count
 		}

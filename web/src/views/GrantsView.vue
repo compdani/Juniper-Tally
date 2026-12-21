@@ -164,16 +164,23 @@ function changeGrantsPage(page: number): void {
   void load()
 }
 
+let loadGeneration = 0
+
 async function load(): Promise<void> {
+  const generation = ++loadGeneration
+  const stale = () => generation !== loadGeneration
   loading.value = true
   error.value = ''
   status.value = ''
   try {
-    options.value = await api.grants.options(slug.value)
+    const loadedOptions = await api.grants.options(slug.value)
+    if (stale()) return
+    options.value = loadedOptions
     if (isCreate.value) {
       blankForm()
     } else if (isEdit.value) {
       const grant = await api.grants.get(slug.value, routeID.value)
+      if (stale()) return
       if (grant.status !== 'draft') {
         error.value = t('grantsOnlyDraftsEditable')
         return
@@ -181,17 +188,20 @@ async function load(): Promise<void> {
       hydrate(grant)
       await lock.begin(slug.value, 'grants', grant.record_id)
     } else if (isShow.value) {
-      current.value = await api.grants.get(slug.value, routeID.value)
-      await lock.begin(slug.value, 'grants', current.value.record_id)
+      const record = await api.grants.get(slug.value, routeID.value)
+      if (stale()) return
+      current.value = record
+      await lock.begin(slug.value, 'grants', record.record_id)
     } else {
       const page = await api.grants.list(slug.value, { q: query.value, status: filterStatus.value, page: listPage.value })
+      if (stale()) return
       items.value = page.items
       listMeta.value = page.meta ?? null
     }
   } catch (err) {
-    error.value = describe(err)
+    if (!stale()) error.value = describe(err)
   } finally {
-    loading.value = false
+    if (!stale()) loading.value = false
   }
 }
 

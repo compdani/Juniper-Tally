@@ -33,7 +33,7 @@ func productionEnv(t *testing.T) map[string]string {
 	return map[string]string{
 		EnvEnvironment:      "production",
 		EnvPublicURL:        "https://ledger.example.com",
-		EnvSenderAddress:    "no-reply@ledger.example.com",
+		EnvSenderAddress:    "no-reply@ledger.juniper-tally.app",
 		EnvSMTPHost:         "smtp.example.com",
 		EnvSMTPPort:         "587",
 		EnvSMTPUsername:     "mailer",
@@ -158,7 +158,7 @@ func TestLoadProductionConfigFailClosed(t *testing.T) {
 		{
 			name: "display-name sender address",
 			mutate: func(_ *testing.T, env map[string]string) {
-				env[EnvSenderAddress] = "LineLedger <no-reply@ledger.example.com>"
+				env[EnvSenderAddress] = "LineLedger <no-reply@ledger.juniper-tally.app>"
 			},
 		},
 		{

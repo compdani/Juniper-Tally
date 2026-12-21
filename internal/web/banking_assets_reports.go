@@ -514,7 +514,20 @@ func listTransfers(e *core.RequestEvent, policy *access.Access) error {
 			HomeAmountCents: ledger.Cents(rec.GetInt64("home_amount_cents")), HasHomeAmount: rec.GetBool("has_home_amount_cents"),
 		}))
 	}
-	return e.JSON(http.StatusOK, map[string]any{"items": items, "meta": paginationMeta(page, total)})
+	return e.JSON(http.StatusOK, map[string]any{
+		"items":              items,
+		"meta":               paginationMeta(page, total),
+		"home_currency_code": companyHomeCurrency(tenant.Company),
+	})
+}
+
+// companyHomeCurrency is the company's home currency code, USD when unset.
+func companyHomeCurrency(company *core.Record) string {
+	home := strings.ToUpper(strings.TrimSpace(company.GetString("currency_code")))
+	if home == "" {
+		return "USD"
+	}
+	return home
 }
 
 type staffTransfer struct {
@@ -527,10 +540,7 @@ type staffTransfer struct {
 }
 
 func projectStaffTransfer(app core.App, company *core.Record, transfer ledger.TransferResult) staffTransfer {
-	home := strings.ToUpper(strings.TrimSpace(company.GetString("currency_code")))
-	if home == "" {
-		home = "USD"
-	}
+	home := companyHomeCurrency(company)
 	account := func(id int64, currency string) (string, string) {
 		if currency == "" {
 			currency = home

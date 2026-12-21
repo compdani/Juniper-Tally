@@ -1933,12 +1933,19 @@ func TestCompanyMemberManagementRulesAndAudit(t *testing.T) {
 
 	// Removal deactivates the membership, records the event and rotates the
 	// target's token so the revoked session stops working immediately.
+	member.Set("current_company", company.Id)
+	if err := env.app.Save(member); err != nil {
+		t.Fatal(err)
+	}
 	memberToken, err := member.NewAuthToken()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := auth.RemoveMember(env.app, company.Id, owner.Id, member.Id); err != nil {
 		t.Fatalf("owner remove member: %v", err)
+	}
+	if live, err := env.app.FindRecordById(auth.CollectionUsers, member.Id); err != nil || live.GetString("current_company") != "" {
+		t.Fatalf("removed member kept current_company: %v", err)
 	}
 	if _, err := auth.FindActiveMembership(env.app, company.Id, member.Id); !errors.Is(err, auth.ErrMembershipNotFound) {
 		t.Fatalf("removed membership lookup err = %v, want ErrMembershipNotFound", err)

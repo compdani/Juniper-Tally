@@ -458,29 +458,37 @@ func (s *Service) RunProcessInboxItem(ctx context.Context, recordID string) (err
 }
 
 func (s *Service) markInboxFailed(recordID, message string) error {
-	rec, err := s.app.FindRecordById(CollectionInboxItems, recordID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if rec.GetString("status") != "processing" {
-		return nil
-	}
-	rec.Set("status", "failed")
-	rec.Set("ocr_error", truncateRunes(message, 1000))
-	if err := s.app.Save(rec); err != nil {
-		return err
-	}
-	if company, err := s.app.FindRecordById("companies", rec.GetString("company")); err == nil {
-		_ = audit.Append(s.app, audit.Event{
+	// The status change and its audit row commit together so a failed item
+	// is never left without its audit trail (or audited but still processing).
+	return s.app.RunInTransaction(func(tx core.App) error {
+		rec, err := tx.FindRecordById(CollectionInboxItems, recordID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if rec.GetString("status") != "processing" {
+			return nil
+		}
+		rec.Set("status", "failed")
+		rec.Set("ocr_error", truncateRunes(message, 1000))
+		if err := tx.Save(rec); err != nil {
+			return err
+		}
+		company, err := tx.FindRecordById("companies", rec.GetString("company"))
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return audit.Append(tx, audit.Event{
 			CompanyID: company.Id, ActorCollection: "system", Action: "inbox_item.failed",
 			ResourceType: "inbox_item", ResourceID: rec.Id, OccurredAt: s.now(),
 			Payload: map[string]any{"public_id": rec.GetFloat("public_id"), "error": truncateRunes(message, 250)},
 		})
-	}
-	return nil
+	})
 }
 
 func (s *Service) readInboxDocument(ctx context.Context, company *core.Record, item *core.Record) (*Extraction, string, string) {

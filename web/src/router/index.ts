@@ -5,6 +5,7 @@ import { validateSession } from '@/auth/session'
 import type { AuthFailure } from '@/auth/types'
 import { safeInternalPath } from '@/format'
 import { i18n } from '@/i18n'
+import { cancelPeriodLockPrompts } from '@/periodLock'
 import { routes } from './routes'
 import { companyPageAccess } from './pageSections'
 
@@ -33,6 +34,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
         return me.companies.length > 0 ? { name: 'companies' } : true
       }
       if (to.name === 'companies-restore') return true
+      if (to.matched.some((record) => record.meta.requiresSiteAdmin)) {
+        // Site administration does not depend on company membership: a site
+        // admin with no company still reaches /admin, and regular staff never
+        // see the admin pages, even before they create a company.
+        return me.site_admin === true ? true : { name: 'no-access' }
+      }
       if (me.companies.length === 0) {
         // EnsureUserHasCompany: a staff user with no company lands on company
         // creation. The welcome and legal pages stay reachable.
@@ -68,7 +75,10 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
     }
   })
 
-  router.afterEach((to) => {
+  router.afterEach((to, from, failure) => {
+    if (!failure && to.path !== from.path) {
+      cancelPeriodLockPrompts()
+    }
     if (typeof document === 'undefined') {
       return
     }

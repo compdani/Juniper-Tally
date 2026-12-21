@@ -2,6 +2,7 @@ package postingtest
 
 import (
 	"encoding/json"
+	"ganigeorgiev.com/pocketbase/dbx"
 	"net/http"
 	"strconv"
 	"strings"
@@ -76,4 +77,64 @@ func TestDimensionReferenceListsCRUD(t *testing.T) {
 
 func fmtID(id int64) string {
 	return strconv.FormatInt(id, 10)
+}
+
+// TestDimensionDeletesRespectLeasesAndDefaultFund proves staff dimension and
+// item-category deletes refuse while another member holds the edit lease, a
+// refused delete keeps the caller's own lease, and the default fund is never
+// deleted.
+func TestDimensionDeletesRespectLeasesAndDefaultFund(t *testing.T) {
+	f := newTemplateRouteFixture(t)
+	company := "/api/lineledger/companies/template-fixture"
+	base := company + "/reference-lists"
+	recordID := func(collection string, publicID int64) string {
+		t.Helper()
+		rec, err := f.app.FindFirstRecordByFilter(collection, "public_id = {:id}", dbx.Params{"id": publicID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec.Id
+	}
+	lease := func(resource, id string) map[string]string {
+		t.Helper()
+		res := f.do(t, http.MethodPost, company+"/edit-locks", `{"resource":"`+resource+`","record_id":"`+id+`"}`, nil, http.StatusOK)
+		var body struct {
+			Acquired bool   `json:"acquired"`
+			Token    string `json:"token"`
+			Version  string `json:"version"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil || !body.Acquired {
+			t.Fatalf("lease %s = %s (%v)", resource, res.Body, err)
+		}
+		return map[string]string{"X-Edit-Lock-Token": body.Token, "X-Edit-Lock-Version": body.Version}
+	}
+
+	classID := referenceListPublicID(t, f.do(t, http.MethodPost, base+"/classifications", `{"name":"West","is_active":true}`, nil, http.StatusCreated))
+	classHeaders := lease("classifications", recordID("classifications", classID))
+	f.doAs(t, f.clerkToken, http.MethodDelete, base+"/classifications/"+fmtID(classID), "", nil, http.StatusLocked)
+	f.do(t, http.MethodDelete, base+"/classifications/"+fmtID(classID), "", classHeaders, http.StatusNoContent)
+
+	categoryID := referenceListPublicID(t, f.do(t, http.MethodPost, base+"/item-categories", `{"name":"Parts","is_active":true}`, nil, http.StatusCreated))
+	categoryHeaders := lease("item_categories", recordID("item_categories", categoryID))
+	f.doAs(t, f.clerkToken, http.MethodDelete, base+"/item-categories/"+fmtID(categoryID), "", nil, http.StatusLocked)
+	f.do(t, http.MethodDelete, base+"/item-categories/"+fmtID(categoryID), "", categoryHeaders, http.StatusNoContent)
+
+	fundID := referenceListPublicID(t, f.do(t, http.MethodPost, base+"/funds", `{"name":"Operating","fund_type":"general","is_active":true}`, nil, http.StatusCreated))
+	fundRecordID := recordID("funds", fundID)
+	fund, err := f.app.FindRecordById("funds", fundRecordID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fund.Set("is_default", true)
+	if err := f.app.Save(fund); err != nil {
+		t.Fatal(err)
+	}
+	fundHeaders := lease("funds", fundRecordID)
+	f.do(t, http.MethodDelete, base+"/funds/"+fmtID(fundID), "", fundHeaders, http.StatusConflict)
+	if _, err := f.app.FindRecordById("funds", fundRecordID); err != nil {
+		t.Fatalf("default fund was deleted: %v", err)
+	}
+	// The refused delete rolled back the lease release: the lease still blocks
+	// another member.
+	f.doAs(t, f.clerkToken, http.MethodDelete, base+"/funds/"+fmtID(fundID), "", nil, http.StatusLocked)
 }

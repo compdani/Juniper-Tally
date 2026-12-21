@@ -59,7 +59,7 @@ const SEARCH: SearchResponse = {
 
 function makeFake(nav: Navigation = NAV) {
   const navigation = vi.fn(async () => nav)
-  const search = vi.fn(async () => SEARCH)
+  const search = vi.fn(async (_company: string, _query: string, _signal?: AbortSignal): Promise<SearchResponse> => SEARCH)
   const api = {
     dashboard: vi.fn(),
     updateOnboarding: vi.fn(),
@@ -155,7 +155,7 @@ describe('AppShell navigation and search', () => {
     vi.advanceTimersByTime(300)
     await flushPromises()
 
-    expect(fake.search).toHaveBeenCalledWith('acme', 'needle')
+    expect(fake.search).toHaveBeenCalledWith('acme', 'needle', expect.any(AbortSignal))
     const results = wrapper.get('[data-testid="global-search-results"]').text()
     expect(results).toContain('Invoices')
     expect(results).toContain('NEEDLE-1')
@@ -436,6 +436,52 @@ describe('AppShell state', () => {
     slow.resolve(navOf(item('first', '/acme/banking/register')))
     await flushPromises()
     expect(wrapper.get('[data-testid="workspace-navigation"]').text()).toContain('second')
+  })
+
+  it('detaches the desktop media-query listener from the same list on unmount', async () => {
+    const query = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+    const matchMedia = vi.fn(() => query as unknown as MediaQueryList)
+    vi.stubGlobal('matchMedia', matchMedia)
+    const { wrapper } = await mountShell(makeFake())
+    const listener = query.addEventListener.mock.calls.find(([name]) => name === 'change')?.[1]
+    expect(listener).toBeTypeOf('function')
+    const created = matchMedia.mock.calls.length
+    wrapper.unmount()
+    mountedShells.splice(mountedShells.indexOf(wrapper), 1)
+    // The listener comes off the list it was added to, without a fresh query.
+    expect(query.removeEventListener).toHaveBeenCalledWith('change', listener)
+    expect(matchMedia.mock.calls.length).toBe(created)
+    vi.unstubAllGlobals()
+  })
+
+  it('opens only an internal path after a company switch', async () => {
+    vi.spyOn(companyApi, 'switchCompany').mockResolvedValueOnce({ next: 'https://evil.example/phish' } as never)
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
+    const { wrapper } = await mountShell(makeFake())
+    await wrapper.get('[data-testid="company-switcher-trigger"]').trigger('click')
+    await wrapper.findAll('[data-testid="company-switcher-item"]')[1]!.trigger('click')
+    await flushPromises()
+    expect(assign).toHaveBeenCalledExactlyOnceWith('/other/dashboard')
+  })
+
+  it('aborts an in-flight search when the term changes or the search closes', async () => {
+    vi.useFakeTimers()
+    const fake = makeFake()
+    const signals: AbortSignal[] = []
+    fake.search.mockImplementation(async (_company: string, _query: string, signal?: AbortSignal) => {
+      if (signal) signals.push(signal)
+      return new Promise<SearchResponse>(() => undefined)
+    })
+    const { wrapper } = await mountShell(fake)
+    await openSearch(wrapper, 'first')
+    expect(signals).toHaveLength(1)
+    await wrapper.get('[data-testid="global-search-input"]').setValue('second')
+    expect(signals[0]!.aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(signals).toHaveLength(2)
+    wrapper.unmount()
+    mountedShells.splice(mountedShells.indexOf(wrapper), 1)
+    expect(signals[1]!.aborted).toBe(true)
   })
 
   it('ignores search results for an earlier term', async () => {
