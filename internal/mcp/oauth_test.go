@@ -418,3 +418,76 @@ func TestOAuthSectionsAndProposalActor(t *testing.T) {
 		t.Fatalf("authorized OAuth proposal failed: %+v", out)
 	}
 }
+
+func TestOAuthLoopbackRedirects(t *testing.T) {
+	cases := []struct {
+		name       string
+		registered string
+		requested  string
+	}{
+		{"ipv4_exact", "http://127.0.0.1:54321/callback", "http://127.0.0.1:54321/callback"},
+		{"ipv4_dynamic_port", "http://127.0.0.1/callback", "http://127.0.0.1:51234/callback"},
+		{"ipv6_dynamic_port", "http://[::1]/callback", "http://[::1]:51234/callback"},
+		{"localhost_exact", "http://localhost:54321/callback", "http://localhost:54321/callback"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTestMCP(t)
+			o := &oauthFixture{testMCP: f}
+			registered := o.json(http.MethodPost, "/oauth/register", "", map[string]any{
+				"client_name":                "Local CLI",
+				"redirect_uris":              []string{tc.registered},
+				"token_endpoint_auth_method": "none",
+			}, http.StatusCreated)
+			o.client, _ = registered["client_id"].(string)
+			if o.client == "" {
+				t.Fatal("missing dynamic client ID")
+			}
+
+			login, _ := o.signIn(o.owner, o.company.Id, auth.RoleOwner, nil)
+			path := QAPath + "/first"
+			query := o.authorization(path)
+			query.Set("redirect_uri", tc.requested)
+
+			w := o.request(http.MethodGet, "/oauth/authorize?"+query.Encode(), "", "", nil, http.StatusSeeOther)
+			consent, err := url.Parse(w.Header().Get("Location"))
+			if err != nil || consent.Path != "/oauth/consent" || consent.Fragment == "" {
+				t.Fatal("missing OAuth consent redirect")
+			}
+			rawQuery, err := base64.RawURLEncoding.DecodeString(consent.Fragment)
+			if err != nil {
+				t.Fatal("invalid OAuth consent data")
+			}
+			base := map[string]any{"request": string(rawQuery)}
+			preview := o.json(http.MethodPost, "/api/lineledger/oauth/consent", login, base, http.StatusOK)
+			if preview["redirect_uri"] != tc.requested {
+				t.Fatalf("preview redirect_uri = %v, want %s", preview["redirect_uri"], tc.requested)
+			}
+			if err := auth.ConfirmStaffPassword(o.app, o.owner, "Fixture!12345", login); err != nil {
+				t.Fatal(err)
+			}
+			base["decision"], base["consent_token"] = "allow", preview["consent_token"]
+			confirmed := o.json(http.MethodPost, "/api/lineledger/oauth/consent", login, base, http.StatusOK)
+			callback, err := url.Parse(confirmed["redirect"].(string))
+			if err != nil || callback.Query().Get("code") == "" || callback.Query().Get("state") != query.Get("state") {
+				t.Fatalf("invalid loopback callback: %v", confirmed)
+			}
+			code := callback.Query().Get("code")
+
+			// Code exchange must still require the exact redirect_uri used during authorization.
+			if tc.registered != tc.requested {
+				wrongPort := o.exchangeForm(code)
+				wrongPort.Set("redirect_uri", tc.registered)
+				o.form("/oauth/token", wrongPort, http.StatusBadRequest)
+			}
+			exchange := o.exchangeForm(code)
+			exchange.Set("redirect_uri", tc.requested)
+			reply := o.form("/oauth/token", exchange, http.StatusOK)
+			token := oauthToken(t, reply, "access_token")
+			res := o.call(path, token, "company-profile-tool", nil)
+			if res.IsError || !strings.Contains(res.Content[0].Text, "First Company") {
+				t.Fatalf("loopback OAuth tool call failed: %+v", res)
+			}
+		})
+	}
+}

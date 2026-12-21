@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -225,7 +224,8 @@ func (s *Service) authorizeRequest(ctx context.Context, app core.App, query url.
 	if err != nil {
 		return nil, nil, "", fosite.ErrInvalidClient
 	}
-	if redirect := query.Get("redirect_uri"); !validRedirect(redirect, redirectOrigins(issuer(app))) || !slices.Contains(client.GetRedirectURIs(), redirect) {
+	base := issuer(app)
+	if redirect := query.Get("redirect_uri"); !validRedirect(redirect, base, redirectOrigins(base)) || !matchesRegisteredRedirect(redirect, client.GetRedirectURIs()) {
 		return nil, nil, "", fosite.ErrInvalidRequest
 	}
 	for _, field := range []string{"request", "request_uri", "audience", "response_mode"} {

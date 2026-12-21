@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -86,7 +87,7 @@ func (s *Service) register(e *core.RequestEvent) error {
 	allowed := redirectOrigins(base)
 	seen := make(map[string]bool)
 	for _, raw := range request.Redirects {
-		if !validRedirect(raw, allowed) || seen[raw] {
+		if !validRedirect(raw, base, allowed) || seen[raw] {
 			return oauthError(e, http.StatusBadRequest, "invalid_redirect_uri")
 		}
 		seen[raw] = true
@@ -129,14 +130,16 @@ func redirectOrigins(base string) []string {
 	return allowed
 }
 
-func validRedirect(raw string, allowed []string) bool {
+func validRedirect(raw, base string, allowed []string) bool {
 	if len(raw) > 1024 || (!strings.HasPrefix(raw, "https://") && !strings.HasPrefix(raw, "http://")) ||
 		strings.ContainsAny(raw, "\\#") || strings.ContainsFunc(raw, unicode.IsControl) {
 		return false
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" ||
-		!slices.Contains(allowed, u.Scheme+"://"+u.Host) {
+	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" {
+		return false
+	}
+	if !slices.Contains(allowed, u.Scheme+"://"+u.Host) && !isLoopbackRedirect(u, base) {
 		return false
 	}
 	q, err := url.ParseQuery(u.RawQuery)
@@ -149,4 +152,74 @@ func validRedirect(raw string, allowed []string) bool {
 		}
 	}
 	return true
+}
+
+func isLoopbackHost(host string) bool {
+	return host == "127.0.0.1" || host == "::1" || host == "localhost"
+}
+
+func effectiveHTTPPort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	return "80"
+}
+
+// isLoopbackRedirect accepts RFC 8252 native-app loopback callbacks over HTTP
+// (127.0.0.1, [::1], or localhost on any valid port) while still rejecting a
+// callback that targets this server's own local origin.
+func isLoopbackRedirect(u *url.URL, base string) bool {
+	if u.Scheme != "http" {
+		return false
+	}
+	host := u.Hostname()
+	if !isLoopbackHost(host) {
+		return false
+	}
+	canonicalHost := host
+	if host == "::1" {
+		canonicalHost = "[::1]"
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port {
+			return false
+		}
+		canonicalHost += ":" + port
+	}
+	if u.Host != canonicalHost {
+		return false
+	}
+	if baseURL, err := url.Parse(base); err == nil && strings.EqualFold(baseURL.Scheme, "http") &&
+		isLoopbackHost(strings.ToLower(baseURL.Hostname())) && effectiveHTTPPort(u) == effectiveHTTPPort(baseURL) {
+		return false
+	}
+	return true
+}
+
+// matchesRegisteredRedirect checks exact redirect URI equality first, then
+// allows RFC 8252 §7.3 dynamic ports for registered IP-literal loopback URIs
+// (http://127.0.0.1 and http://[::1]), matching fosite's own check.
+func matchesRegisteredRedirect(requested string, registered []string) bool {
+	if slices.Contains(registered, requested) {
+		return true
+	}
+	req, err := url.Parse(requested)
+	if err != nil || req.Scheme != "http" {
+		return false
+	}
+	host := req.Hostname()
+	if host != "127.0.0.1" && host != "::1" {
+		return false
+	}
+	for _, candidate := range registered {
+		reg, err := url.Parse(candidate)
+		if err != nil {
+			continue
+		}
+		if reg.Scheme == "http" && reg.Hostname() == host && reg.Path == req.Path && reg.RawQuery == req.RawQuery {
+			return true
+		}
+	}
+	return false
 }
