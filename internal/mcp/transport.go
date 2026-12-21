@@ -79,11 +79,19 @@ func toolText(text string, failed bool) toolResult {
 	return toolResult{Content: []textContent{{Type: "text", Text: text}}, IsError: failed}
 }
 
+type toolAnnotations struct {
+	ReadOnlyHint    bool `json:"readOnlyHint"`
+	DestructiveHint bool `json:"destructiveHint"`
+	IdempotentHint  bool `json:"idempotentHint"`
+	OpenWorldHint   bool `json:"openWorldHint"`
+}
+
 type tool struct {
-	Name        string `json:"name"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	InputSchema any    `json:"inputSchema"`
+	Name        string           `json:"name"`
+	Title       string           `json:"title"`
+	Description string           `json:"description"`
+	InputSchema any              `json:"inputSchema"`
+	Annotations *toolAnnotations `json:"annotations,omitempty"`
 	run         func(context.Context, core.App, *access.AuthorizedTenant, arguments) (string, error)
 	abilities   []string
 	sections    []auth.Section

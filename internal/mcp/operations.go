@@ -290,13 +290,25 @@ func findContact(ctx context.Context, app core.App, tenant *access.AuthorizedTen
 			out = append(out, "No activity in this period.")
 			continue
 		}
-		out = append(out, "Recent activity:")
-		for _, row := range table.Rows[max(0, len(table.Rows)-5):] {
+		limit := min(250, max(1, args.number("limit", 25)))
+		offset := max(0, args.number("offset", 0))
+		total := len(table.Rows)
+		if offset >= total {
+			out = append(out, fmt.Sprintf("No statement lines at offset %d (period has %d total line(s)).", offset, total))
+			continue
+		}
+		end := min(total, offset+limit)
+		out = append(out, fmt.Sprintf("Activity (showing %d–%d of %d, most recent first):", offset+1, end, total))
+		for pos := offset; pos < end; pos++ {
+			row := table.Rows[total-1-pos]
 			net, err := amount(row.Values, "debit").Sub(amount(row.Values, "credit"))
 			if err != nil {
 				return "", err
 			}
 			out = append(out, fmt.Sprintf("- %s %s %s: %s", row.Values["date"], row.Values["type"], row.Values["doc_no"], money(c, net)))
+		}
+		if end < total {
+			out = append(out, fmt.Sprintf("Pass offset=%d to fetch the next page.", end))
 		}
 	}
 	return lines(out)
@@ -338,8 +350,10 @@ func listInvoices(ctx context.Context, app core.App, tenant *access.AuthorizedTe
 	if status == "void" {
 		status = "voided"
 	}
+	limit := min(250, max(1, args.number("limit", 25)))
+	offset := max(0, args.number("offset", 0))
 	bind := dbx.Params{"company": tenant.Company.Id, "status": status, "customer": args.text("customer"), "rep": args.text("rep"),
-		"limit": min(100, max(1, args.number("limit", 25)))}
+		"limit": limit + 1, "offset": offset}
 	for _, key := range []string{"start", "end"} {
 		value := args.text(key)
 		if value != "" {
@@ -370,13 +384,20 @@ func listInvoices(ctx context.Context, app core.App, tenant *access.AuthorizedTe
 			AND ({:start} = '' OR i.invoice_date >= {:start})
 			AND ({:end} = '' OR i.invoice_date <= {:end})
 		ORDER BY i.invoice_date DESC, i.public_id DESC
-		LIMIT {:limit}
+		LIMIT {:limit} OFFSET {:offset}
 	`).WithContext(ctx).Bind(bind).All(&invoices)
 	if err != nil {
 		return "", err
 	}
 	if len(invoices) == 0 {
+		if offset > 0 {
+			return fmt.Sprintf("No invoices found at offset %d.", offset), nil
+		}
 		return "No invoices matched the given criteria.", nil
+	}
+	hasMore := len(invoices) > limit
+	if hasMore {
+		invoices = invoices[:limit]
 	}
 	label := "invoices"
 	if len(invoices) == 1 {
@@ -386,6 +407,9 @@ func listInvoices(ctx context.Context, app core.App, tenant *access.AuthorizedTe
 	for _, invoice := range invoices {
 		out = append(out, fmt.Sprintf("- %s | %s | %s | %s | %s | rep: %s", invoice.Number, display(invoice.Customer, "Unknown customer"),
 			invoice.Date, title(invoice.Status), money(tenant.Company, invoice.Total), display(invoice.Rep, "no rep")))
+	}
+	if hasMore {
+		out = append(out, "", fmt.Sprintf("More invoices exist. Pass offset=%d to fetch the next page.", offset+len(invoices)))
 	}
 	return lines(out)
 }

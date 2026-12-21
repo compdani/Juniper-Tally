@@ -106,6 +106,28 @@ func TestUnifiedAPIKeyMCP(t *testing.T) {
 	if len(fullNames) != 25 || !slices.Contains(fullNames, "propose-journal-entry-tool") || !slices.Contains(fullNames, "confirm-proposal-tool") {
 		t.Fatalf("expected 25 tools for full key, got %d: %v", len(fullNames), fullNames)
 	}
+	// Verify MCP tool annotations distinguish read-only tools from write tools.
+	listResp := f.request(http.MethodPost, UnifiedPath, fullKey, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, nil, http.StatusOK)
+	var annotated struct {
+		Result struct {
+			Tools []struct {
+				Name        string           `json:"name"`
+				Annotations *toolAnnotations `json:"annotations"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(listResp.Body.Bytes(), &annotated); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range annotated.Result.Tools {
+		if entry.Annotations == nil {
+			t.Fatalf("tool %s missing MCP annotations", entry.Name)
+		}
+		isWrite := strings.HasPrefix(entry.Name, "propose-") || entry.Name == "confirm-proposal-tool"
+		if entry.Annotations.ReadOnlyHint == isWrite {
+			t.Fatalf("tool %s readOnlyHint = %v, want %v", entry.Name, entry.Annotations.ReadOnlyHint, !isWrite)
+		}
+	}
 	readOnlyNames := f.listedToolNames(UnifiedPath, readOnlyKey)
 	if len(readOnlyNames) != 20 || slices.Contains(readOnlyNames, "confirm-proposal-tool") {
 		t.Fatalf("expected 20 tools for read-only key, got %d: %v", len(readOnlyNames), readOnlyNames)

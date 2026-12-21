@@ -275,3 +275,60 @@ func TestForm1099ToolUnassignedCheckPayments(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountBalancePaginationAndOrder(t *testing.T) {
+	f := newTestMCP(t)
+	key := f.credential(1, []string{"accounting:read"}, time.Time{}, time.Time{})
+	bank := f.save("accounts", map[string]any{
+		"company": f.company.Id, "public_id": 3101, "code": "101", "name": "Savings",
+		"type": "asset", "subtype": "bank", "normal_balance": "debit", "is_active": true,
+	})
+	income := f.save("accounts", map[string]any{
+		"company": f.company.Id, "public_id": 3102, "code": "401", "name": "Revenue",
+		"type": "income", "subtype": "income", "normal_balance": "credit", "is_active": true,
+	})
+	for i := 1; i <= 15; i++ {
+		day := time.Date(2025, time.January, i, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+		je := f.save("journal_entries", map[string]any{
+			"company": f.company.Id, "public_id": 3100 + i, "entry_no": "JE-" + day,
+			"entry_date": day, "memo": "Deposit " + day, "is_posted": true, "revision": 1,
+		})
+		f.save("journal_lines", map[string]any{
+			"company": f.company.Id, "public_id": 4100 + i, "journal_entry": je.Id, "account": bank.Id,
+			"is_posted": true, "entry_date": day, "debit_cents": 1000,
+		})
+		f.save("journal_lines", map[string]any{
+			"company": f.company.Id, "public_id": 5100 + i, "journal_entry": je.Id, "account": income.Id,
+			"is_posted": true, "entry_date": day, "credit_cents": 1000,
+		})
+	}
+
+	// Default returns up to 50 lines (more than the old 10-line cap) with split account.
+	all := f.call(QAPath, key, "account-balance-tool", map[string]any{"account": "101", "start": "2025-01-01", "end": "2025-01-31"})
+	if all.IsError || !strings.Contains(all.Content[0].Text, "showing 1–15 of 15, most recent first") ||
+		!strings.Contains(all.Content[0].Text, "JE-2025-01-01") || !strings.Contains(all.Content[0].Text, "JE-2025-01-15") ||
+		!strings.Contains(all.Content[0].Text, "[Revenue]") {
+		t.Fatalf("unexpected default account balance output: %+v", all)
+	}
+
+	// Explicit pagination with chronological order.
+	page1 := f.call(QAPath, key, "account-balance-tool", map[string]any{
+		"account": "101", "start": "2025-01-01", "end": "2025-01-31", "limit": 6, "offset": 0, "order": "asc",
+	})
+	if page1.IsError || !strings.Contains(page1.Content[0].Text, "showing 1–6 of 15, chronological") ||
+		!strings.Contains(page1.Content[0].Text, "JE-2025-01-01") || strings.Contains(page1.Content[0].Text, "JE-2025-01-07") ||
+		!strings.Contains(page1.Content[0].Text, "Pass offset=6") {
+		t.Fatalf("unexpected page 1 output: %+v", page1)
+	}
+	page2 := f.call(QAPath, key, "account-balance-tool", map[string]any{
+		"account": "101", "start": "2025-01-01", "end": "2025-01-31", "limit": 6, "offset": 6, "order": "asc",
+	})
+	if page2.IsError || !strings.Contains(page2.Content[0].Text, "showing 7–12 of 15, chronological") ||
+		!strings.Contains(page2.Content[0].Text, "JE-2025-01-07") || !strings.Contains(page2.Content[0].Text, "Pass offset=12") {
+		t.Fatalf("unexpected page 2 output: %+v", page2)
+	}
+	invalid := f.call(QAPath, key, "account-balance-tool", map[string]any{"account": "101", "order": "random"})
+	if !invalid.IsError || !strings.Contains(invalid.Content[0].Text, `Invalid "order"`) {
+		t.Fatalf("expected invalid order error: %+v", invalid)
+	}
+}

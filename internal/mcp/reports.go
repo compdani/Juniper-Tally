@@ -255,6 +255,15 @@ func accountBalance(ctx context.Context, app core.App, tenant *access.Authorized
 	if err != nil {
 		return "", err
 	}
+	order := strings.ToLower(args.text("order"))
+	if order == "" {
+		order = "desc"
+	}
+	if order != "asc" && order != "desc" {
+		return `Invalid "order" value. Use "desc" (most recent first) or "asc" (chronological).`, errInvalidArguments
+	}
+	limit := min(250, max(1, args.number("limit", 50)))
+	offset := max(0, args.number("offset", 0))
 	a := matches[0]
 	tables, err := reporting.GeneralLedger(ctx, app, tenant, reporting.Parameters{Period: period, Account: int64(a.GetInt("public_id"))})
 	if err != nil {
@@ -275,18 +284,38 @@ func accountBalance(ctx context.Context, app core.App, tenant *access.Authorized
 	out := []string{"Account: " + accountLabel(a), "Balance as of " + period.End + ": " + money(c, balance),
 		fmt.Sprintf("Activity window: %s (%s to %s)", label, period.Start, period.End), "Opening balance: " + money(c, amount(table.Totals, "opening")),
 		"Closing balance: " + money(c, amount(table.Totals, "closing")), ""}
-	if len(table.Rows) == 0 {
+	total := len(table.Rows)
+	if total == 0 {
 		return lines(append(out, "No ledger activity in this period."))
 	}
-	out = append(out, "Recent ledger lines (most recent first):")
-	for i := len(table.Rows) - 1; i >= max(0, len(table.Rows)-10); i-- {
-		row := table.Rows[i].Values
+	if offset >= total {
+		return lines(append(out, fmt.Sprintf("No ledger lines at offset %d (period has %d total line(s)).", offset, total)))
+	}
+	end := min(total, offset+limit)
+	orderLabel := "most recent first"
+	if order == "asc" {
+		orderLabel = "chronological"
+	}
+	out = append(out, fmt.Sprintf("Ledger lines (showing %d–%d of %d, %s):", offset+1, end, total, orderLabel))
+	for pos := offset; pos < end; pos++ {
+		idx := pos
+		if order == "desc" {
+			idx = total - 1 - pos
+		}
+		row := table.Rows[idx].Values
+		split := ""
+		if value, ok := row["split"].(string); ok && value != "" {
+			split = " [" + value + "]"
+		}
 		memo := ""
 		if value, ok := row["memo"].(string); ok && value != "" {
 			memo = " — " + value
 		}
-		out = append(out, fmt.Sprintf("- %s %s: debit %s, credit %s, running %s%s", row["date"], row["entry_no"],
-			money(c, amount(row, "debit")), money(c, amount(row, "credit")), money(c, amount(row, "running")), memo))
+		out = append(out, fmt.Sprintf("- %s %s: debit %s, credit %s, running %s%s%s", row["date"], row["entry_no"],
+			money(c, amount(row, "debit")), money(c, amount(row, "credit")), money(c, amount(row, "running")), split, memo))
+	}
+	if end < total {
+		out = append(out, "", fmt.Sprintf("Showing %d of %d ledger lines. Pass offset=%d to fetch the next page.", end-offset, total, end))
 	}
 	return lines(out)
 }

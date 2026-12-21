@@ -47,17 +47,26 @@ func readServer(policy *access.Access) server {
 		readTool("trial-balance", "Trial balance", "Show fiscal-year trial balance with total debits and credits.", "accounting:read", trialBalance(policy), asOfField),
 		readTool("accounts-receivable", "Accounts receivable", "List customers with outstanding receivables.", "sales:read", receivablesPayables(true), limitField),
 		readTool("accounts-payable", "Accounts payable", "List vendors with outstanding payables.", "purchases:read", receivablesPayables(false), limitField),
-		readTool("account-balance", "Account Balance & Activity", "Look up an account and list its latest ledger activity.", "accounting:read", accountBalance,
-			append(slices.Clone(periodFields), field{"account", "string", "Partial account name or exact account code."})...),
+		readTool("account-balance", "Account Balance & Activity", "Look up an account and list its ledger activity with pagination.", "accounting:read", accountBalance,
+			append(slices.Clone(periodFields),
+				field{"account", "string", "Partial account name or exact account code."},
+				field{"limit", "integer", "Maximum ledger lines to return, from 1 to 250. Defaults to 50."},
+				field{"offset", "integer", "Number of ledger lines to skip for pagination. Defaults to 0."},
+				field{"order", "string", "Sort order for ledger lines: desc (most recent first, default) or asc (chronological)."})...),
 		readTool("sales-report", "Sales report", "Rank sales by customer, item or sales rep.", "sales:read", salesReport,
 			append(slices.Clone(periodFields), field{"group_by", "string", "Group by customer (default), item or rep."}, field{"limit", "integer", "Maximum rows to show. Defaults to 10."})...),
 		readTool("inventory-status", "Inventory status", "Show on-hand quantities and flag items at or below reorder point.", "inventory:read", inventoryStatus,
 			field{"low_only", "boolean", "Show only items at or below reorder point."}),
 		readTool("find-contact", "Find Contact", "Look up a contact and summarize recent activity.", "sales:read|purchases:read", findContact,
-			field{"name", "string", "Partial display or company name."}),
+			append(slices.Clone(periodFields),
+				field{"name", "string", "Partial display or company name."},
+				field{"limit", "integer", "Maximum statement lines to return per section, from 1 to 250. Defaults to 25."},
+				field{"offset", "integer", "Number of statement lines to skip for pagination. Defaults to 0."})...),
 		readTool("list-invoices", "List invoices", "List recent invoices matching the supplied filters.", "sales:read", listInvoices,
 			field{"status", "string", "draft, posted, partial, paid or void."}, field{"customer", "string", "Partial customer display name."},
-			field{"rep", "string", "Partial sales rep display name."}, periodFields[1], periodFields[2], limitField),
+			field{"rep", "string", "Partial sales rep display name."}, periodFields[1], periodFields[2],
+			field{"limit", "integer", "Maximum invoices to show, from 1 to 250. Defaults to 25."},
+			field{"offset", "integer", "Number of invoices to skip for pagination. Defaults to 0."}),
 		readTool("sales-tax", "Sales Tax Summary", "Show collected, paid and net sales tax by agency.", "tax:read", salesTax, periodFields...),
 		readTool("form1099", "Form 1099 Vendor Totals (US)", "Show calendar-year vendor payments and filing status by 1099 box. In the default All accounts mode, unassigned payments count toward 1099-NEC eligibility.", "purchases:read", form1099,
 			field{"year", "integer", "Calendar year. Defaults to the company's current year."},
@@ -86,6 +95,12 @@ func readServer(policy *access.Access) server {
 	}
 	for i := range tools {
 		tools[i].scope = oauth.ReadScope
+		tools[i].Annotations = &toolAnnotations{
+			ReadOnlyHint:    true,
+			DestructiveHint: false,
+			IdempotentHint:  true,
+			OpenWorldHint:   false,
+		}
 		tools[i].sections = sections[tools[i].Name]
 		if len(tools[i].sections) == 0 {
 			tools[i].sections = []auth.Section{auth.SectionReports}

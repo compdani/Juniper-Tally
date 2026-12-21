@@ -89,6 +89,12 @@ func actionServer(policy *access.Access) server {
 		entry.sections = []auth.Section{spec.section}
 		entry.scope = oauth.WriteScope
 		entry.isWrite = true
+		entry.Annotations = &toolAnnotations{
+			ReadOnlyHint:    false,
+			DestructiveHint: false,
+			IdempotentHint:  false,
+			OpenWorldHint:   false,
+		}
 		addWriteLineSchema(entry, spec)
 		s.tools = append(s.tools, entry)
 	}
@@ -97,6 +103,12 @@ func actionServer(policy *access.Access) server {
 	confirm.abilities = nil
 	confirm.scope = oauth.WriteScope
 	confirm.isWrite = true
+	confirm.Annotations = &toolAnnotations{
+		ReadOnlyHint:    false,
+		DestructiveHint: false,
+		IdempotentHint:  true,
+		OpenWorldHint:   false,
+	}
 	s.tools = append(s.tools, confirm)
 	return s
 }
