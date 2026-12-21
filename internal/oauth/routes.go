@@ -19,6 +19,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/audit"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/companies"
 	"github.com/ory/fosite"
 )
 
@@ -62,7 +63,7 @@ func (s *Service) RegisterRoutes(r *router.Router[*core.RequestEvent]) {
 		},
 	})
 	group.GET("/.well-known/oauth-protected-resource", s.endpoint(s.resourceMetadata))
-	for _, path := range []string{QAPath, ActionsPath} {
+	for _, path := range []string{UnifiedPath, QAPath, ActionsPath} {
 		group.GET(MetadataPath(path)+"/{company}", s.endpoint(s.resourceMetadata))
 	}
 	group.GET(authorizePath, s.endpoint(s.authorize))
@@ -166,11 +167,14 @@ func (s *Service) resourceMetadata(e *core.RequestEvent) error {
 	path := strings.TrimPrefix(e.Request.URL.Path, "/.well-known/oauth-protected-resource")
 	scopes := []string{readScope, writeScope}
 	if path != "" {
-		_, scope := resourceScope(base+path, base)
-		if scope == "" {
+		slug, allowed, unified := resourceScopes(base+path, base)
+		if slug == "" {
 			return oauthError(e, http.StatusNotFound, "invalid_target")
 		}
-		scopes = []string{scope}
+		scopes = allowed
+		if unified && !companies.MCPWritesOperatorEnabled() {
+			scopes = []string{readScope}
+		}
 	}
 	return e.JSON(http.StatusOK, map[string]any{
 		"resource": base + path, "authorization_servers": []string{base},
@@ -186,7 +190,7 @@ func (s *Service) authorize(e *core.RequestEvent) error {
 	if err != nil {
 		return oauthError(e, http.StatusBadRequest, "invalid_request")
 	}
-	_, req, _, err := s.authorizeRequest(e.Request.Context(), e.App, query)
+	_, req, _, _, err := s.authorizeRequest(e.Request.Context(), e.App, query)
 	if err != nil {
 		return oauthError(e, http.StatusBadRequest, "invalid_request")
 	}
@@ -224,7 +228,7 @@ func (s *Service) consent(e *core.RequestEvent) error {
 			status = http.StatusUnauthorized
 			return err
 		}
-		provider, req, slug, err := s.authorizeRequest(ctx, tx, query)
+		provider, req, slug, unified, err := s.authorizeRequest(ctx, tx, query)
 		if err != nil {
 			status = http.StatusBadRequest
 			return err
@@ -238,10 +242,28 @@ func (s *Service) consent(e *core.RequestEvent) error {
 		if err != nil {
 			return err
 		}
-		scope := req.GetRequestedScopes()[0]
-		if scope == writeScope && !actorCanAuthorizeWrites(tx, s.policy, tenant) {
-			status = http.StatusForbidden
-			return access.ErrPermissionDenied
+		requested := req.GetRequestedScopes()
+		var granted []string
+		if unified {
+			canWrite := companies.MCPWritesOperatorEnabled() &&
+				companies.CompanyMCPWritesEnabled(tenant.Company) &&
+				actorCanAuthorizeWrites(tx, s.policy, tenant)
+			for _, sc := range requested {
+				if sc == readScope || (sc == writeScope && canWrite) {
+					granted = append(granted, sc)
+				}
+			}
+			if len(granted) == 0 {
+				status = http.StatusForbidden
+				return access.ErrPermissionDenied
+			}
+		} else {
+			scope := requested[0]
+			if scope == writeScope && !actorCanAuthorizeWrites(tx, s.policy, tenant) {
+				status = http.StatusForbidden
+				return access.ErrPermissionDenied
+			}
+			granted = []string{scope}
 		}
 		if input.Decision == "" {
 			nonce := randomOpaque()
@@ -251,7 +273,7 @@ func (s *Service) consent(e *core.RequestEvent) error {
 			}
 			consent := core.NewRecord(col)
 			consent.Set("nonce_hash", hash(nonce))
-			consent.Set("request_hash", consentHash(req, user, tenant))
+			consent.Set("request_hash", consentHash(req, user, tenant, granted))
 			consent.Set("user_id", actor.ActorID)
 			consent.Set("expires_at", time.Now().UTC().Add(10*time.Minute))
 			if err := tx.Save(consent); err != nil {
@@ -259,7 +281,7 @@ func (s *Service) consent(e *core.RequestEvent) error {
 			}
 			response = map[string]any{
 				"client": client.GetString("name"), "company": tenant.Company.GetString("name"),
-				"scopes": []string{scope}, "redirect_uri": req.GetRedirectURI().String(), "consent_token": nonce,
+				"scopes": granted, "redirect_uri": req.GetRedirectURI().String(), "consent_token": nonce,
 			}
 			return nil
 		}
@@ -281,7 +303,7 @@ func (s *Service) consent(e *core.RequestEvent) error {
 		}
 		consent, err := tx.FindFirstRecordByFilter(consents,
 			"nonce_hash = {:nonce} && request_hash = {:request} && user_id = {:user}",
-			dbx.Params{"nonce": hash(input.ConsentToken), "request": consentHash(req, user, tenant), "user": actor.ActorID})
+			dbx.Params{"nonce": hash(input.ConsentToken), "request": consentHash(req, user, tenant, granted), "user": actor.ActorID})
 		if err != nil || !consent.GetDateTime("expires_at").Time().After(time.Now()) {
 			status = http.StatusBadRequest
 			return fosite.ErrInvalidRequest
@@ -293,7 +315,9 @@ func (s *Service) consent(e *core.RequestEvent) error {
 			response = map[string]string{"redirect": redirectWith(req, url.Values{"error": {"access_denied"}, "state": {req.GetState()}})}
 			return nil
 		}
-		req.GrantScope(scope)
+		for _, sc := range granted {
+			req.GrantScope(sc)
+		}
 		grant := &session{
 			DefaultSession: fosite.DefaultSession{Subject: user.Id},
 			Company:        tenant.Company.Id, Membership: tenant.Membership.Id, Role: string(tenant.Principal.Role),
@@ -308,7 +332,7 @@ func (s *Service) consent(e *core.RequestEvent) error {
 			RequestDetails: actor.AuditRequest,
 			CompanyID:      tenant.Company.Id, ActorCollection: actor.Collection, ActorID: actor.ActorID,
 			ResourceType: "oauth_client", ResourceID: client.Id, Action: "mcp.oauth_authorized", OccurredAt: time.Now().UTC(),
-			Payload: map[string]any{"scopes": []string{scope}},
+			Payload: map[string]any{"scopes": granted},
 		})
 	})
 	if err != nil {
@@ -317,8 +341,8 @@ func (s *Service) consent(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, response)
 }
 
-func consentHash(req fosite.AuthorizeRequester, user *core.Record, tenant *access.AuthorizedTenant) string {
-	return hash(req.GetRequestForm().Encode() + "\n" + user.Id + "\n" + hash(user.TokenKey()) + "\n" + tenant.Membership.Id + "\n" + string(tenant.Principal.Role))
+func consentHash(req fosite.AuthorizeRequester, user *core.Record, tenant *access.AuthorizedTenant, granted []string) string {
+	return hash(req.GetRequestForm().Encode() + "\n" + user.Id + "\n" + hash(user.TokenKey()) + "\n" + tenant.Membership.Id + "\n" + string(tenant.Principal.Role) + "\n" + strings.Join(granted, " "))
 }
 
 func redirectWith(req fosite.AuthorizeRequester, params url.Values) string {

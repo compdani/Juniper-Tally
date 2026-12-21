@@ -8,6 +8,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/oauth"
 )
 
 type resource struct {
@@ -132,7 +133,7 @@ Give a checklist with each item marked done or needs attention, and list anythin
 		c.GetString("name"), fiscalYear)
 }
 
-func (s server) readResource(e *core.RequestEvent, tenant *access.AuthorizedTenant, raw json.RawMessage) (any, *rpcError) {
+func (s server) readResource(e *core.RequestEvent, tenant *access.AuthorizedTenant, scopes []string, raw json.RawMessage) (any, *rpcError) {
 	var input struct {
 		URI string `json:"uri"`
 	}
@@ -143,7 +144,7 @@ func (s server) readResource(e *core.RequestEvent, tenant *access.AuthorizedTena
 		if spec.URI != input.URI {
 			continue
 		}
-		if !s.allowed(e.App, tenant, spec.source.abilities, spec.source.sections) {
+		if !s.hasOAuthScope(tenant, scopes, oauth.ReadScope) || !s.allowed(e.App, tenant, spec.source.abilities, spec.source.sections) {
 			return nil, &rpcError{-32000, "This credential does not have permission to read this resource."}
 		}
 		out, err := spec.source.run(e.Request.Context(), e.App, tenant, nil)
@@ -155,7 +156,7 @@ func (s server) readResource(e *core.RequestEvent, tenant *access.AuthorizedTena
 	return nil, &rpcError{-32002, "Resource not found"}
 }
 
-func (s server) getPrompt(e *core.RequestEvent, tenant *access.AuthorizedTenant, raw json.RawMessage) (any, *rpcError) {
+func (s server) getPrompt(e *core.RequestEvent, tenant *access.AuthorizedTenant, scopes []string, raw json.RawMessage) (any, *rpcError) {
 	var input struct {
 		Name      string            `json:"name"`
 		Arguments map[string]string `json:"arguments"`
@@ -167,7 +168,7 @@ func (s server) getPrompt(e *core.RequestEvent, tenant *access.AuthorizedTenant,
 		if spec.Name != input.Name {
 			continue
 		}
-		if !s.allowed(e.App, tenant, nil, spec.sections) {
+		if !s.hasOAuthScope(tenant, scopes, oauth.ReadScope) || !s.allowed(e.App, tenant, nil, spec.sections) {
 			return nil, &rpcError{-32000, "This credential does not have permission to read this prompt."}
 		}
 		arg := spec.Arguments[0]

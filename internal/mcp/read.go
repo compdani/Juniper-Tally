@@ -15,6 +15,7 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/oauth"
 	"github.com/compdani/lineledger/internal/reporting"
 	"golang.org/x/text/currency"
 	"golang.org/x/text/language"
@@ -84,6 +85,7 @@ func readServer(policy *access.Access) server {
 		"tax-codes-tool":          {auth.SectionLists, auth.SectionReports},
 	}
 	for i := range tools {
+		tools[i].scope = oauth.ReadScope
 		tools[i].sections = sections[tools[i].Name]
 		if len(tools[i].sections) == 0 {
 			tools[i].sections = []auth.Section{auth.SectionReports}

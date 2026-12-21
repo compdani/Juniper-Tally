@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
@@ -16,10 +17,12 @@ import (
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/apiv1"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/oauth"
 )
 
 const (
+	UnifiedPath   = oauth.UnifiedPath
 	QAPath        = oauth.QAPath
 	ActionsPath   = oauth.ActionsPath
 	maxBodyBytes  = 256 << 10
@@ -84,6 +87,8 @@ type tool struct {
 	run         func(context.Context, core.App, *access.AuthorizedTenant, arguments) (string, error)
 	abilities   []string
 	sections    []auth.Section
+	scope       string
+	isWrite     bool
 }
 
 type arguments map[string]json.RawMessage
@@ -94,6 +99,25 @@ type server struct {
 	policy             *access.Access
 	resources          []resource
 	prompts            []prompt
+	unified            bool
+}
+
+func unifiedServer(policy *access.Access) server {
+	qa := readServer(policy)
+	act := actionServer(policy)
+	tools := make([]tool, 0, len(qa.tools)+len(act.tools))
+	tools = append(tools, qa.tools...)
+	tools = append(tools, act.tools...)
+	return server{
+		name: "LineLedger Business",
+		instructions: "Use read tools and resources to answer financial questions about the connected company. Prefer a named period for relative reporting windows and use API IDs from reference listings in request payloads. " +
+			"When write tools are available, always show the proposal preview to the user and wait for explicit approval before calling confirm-proposal-tool. Amounts are in dollars unless a cents field is specified.",
+		tools:     tools,
+		policy:    policy,
+		resources: qa.resources,
+		prompts:   qa.prompts,
+		unified:   true,
+	}
 }
 
 type transport struct {
@@ -111,10 +135,12 @@ func RegisterRoutes(r *router.Router[*core.RequestEvent], policy *access.Access)
 	// include caller-controlled query parameters in log records.
 	group.Unbind(apis.DefaultLoadAuthTokenMiddlewareId, apis.DefaultRejectUnknownTokenMiddlewareId,
 		apis.DefaultActivityLoggerMiddlewareId, apis.DefaultWWWRedirectMiddlewareId)
-	qa, actions := readServer(policy), actionServer(policy)
+	qa, actions, unified := readServer(policy), actionServer(policy), unifiedServer(policy)
 	// One route per method: a methodless pattern conflicts with the SPA's
 	// "GET /{path...}" and panics when the production router is built.
 	for _, method := range oauth.Methods {
+		group.Route(method, "", t.route(unified, false))
+		group.Route(method, "/{company}", t.route(unified, true))
 		group.Route(method, "/business", t.route(qa, false))
 		group.Route(method, "/business-actions", t.route(actions, false))
 		group.Route(method, "/business/{company}", t.route(qa, true))
@@ -142,24 +168,24 @@ func (t transport) route(s server, scoped bool) func(*core.RequestEvent) error {
 		if len(values) != 1 || !strings.EqualFold(scheme, "Bearer") || key == "" {
 			return unauthorized(e, scoped)
 		}
-		authenticate := func(app core.App) (*access.AuthorizedTenant, string, error) {
+		authenticate := func(app core.App) (*access.AuthorizedTenant, string, []string, error) {
 			if scoped {
-				tenant, id, err := t.oauth.Authenticate(r.Context(), app, key, r.URL.Path)
+				tenant, id, scopes, err := t.oauth.Authenticate(r.Context(), app, key, r.URL.Path)
 				if err == nil {
 					tenant.Principal.SetAuditRequest(e)
 				}
-				return tenant, id, err
+				return tenant, id, scopes, err
 			}
 			principal, err := t.keys.AuthenticateAPIKey(r.Context(), app, key)
 			if err != nil {
-				return nil, "", err
+				return nil, "", nil, err
 			}
 			principal.SetAuditRequest(e)
 			tenant, err := t.policy.AuthorizeCompanyByID(app, principal, principal.CompanyID,
 				access.CompanyAuthOptions{AllowedAudiences: []access.ActorKind{access.ActorAPIKey}})
-			return tenant, principal.ActorID, err
+			return tenant, principal.ActorID, nil, err
 		}
-		tenant, _, err := authenticate(e.App)
+		tenant, _, scopes, err := authenticate(e.App)
 		if err != nil {
 			return unauthorized(e, scoped)
 		}
@@ -179,7 +205,7 @@ func (t transport) route(s server, scoped bool) func(*core.RequestEvent) error {
 			}
 			return e.NoContent(http.StatusBadRequest)
 		}
-		return s.dispatch(e, tenant, body)
+		return s.dispatch(e, tenant, scopes, body)
 	}
 }
 
@@ -194,7 +220,7 @@ func unauthorized(e *core.RequestEvent, scoped bool) error {
 	return e.NoContent(http.StatusUnauthorized)
 }
 
-func (s server) dispatch(e *core.RequestEvent, tenant *access.AuthorizedTenant, body []byte) error {
+func (s server) dispatch(e *core.RequestEvent, tenant *access.AuthorizedTenant, scopes []string, body []byte) error {
 	var req rpcRequest
 	if !json.Valid(body) {
 		return respondError(e, http.StatusBadRequest, nil, -32700, "Parse error")
@@ -208,7 +234,7 @@ func (s server) dispatch(e *core.RequestEvent, tenant *access.AuthorizedTenant, 
 	if req.ID == nil {
 		return e.NoContent(http.StatusAccepted)
 	}
-	result, rpcErr := s.handle(e, tenant, req)
+	result, rpcErr := s.handle(e, tenant, scopes, req)
 	if rpcErr != nil {
 		return respondError(e, http.StatusOK, req.ID, rpcErr.Code, rpcErr.Message)
 	}
@@ -256,7 +282,7 @@ func (s server) validProtocol(r *http.Request, req rpcRequest) bool {
 	}
 }
 
-func (s server) handle(e *core.RequestEvent, tenant *access.AuthorizedTenant, req rpcRequest) (any, *rpcError) {
+func (s server) handle(e *core.RequestEvent, tenant *access.AuthorizedTenant, scopes []string, req rpcRequest) (any, *rpcError) {
 	switch req.Method {
 	case "initialize":
 		var params struct {
@@ -286,10 +312,13 @@ func (s server) handle(e *core.RequestEvent, tenant *access.AuthorizedTenant, re
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
-		return map[string]any{"tools": s.tools}, nil
+		return map[string]any{"tools": s.visibleTools(e.App, tenant, scopes)}, nil
 	case "resources/list":
 		if s.resources == nil {
 			break
+		}
+		if s.unified && !s.hasOAuthScope(tenant, scopes, oauth.ReadScope) {
+			return map[string]any{"resources": []resource{}}, nil
 		}
 		return map[string]any{"resources": s.resources}, nil
 	case "resources/templates/list":
@@ -301,17 +330,20 @@ func (s server) handle(e *core.RequestEvent, tenant *access.AuthorizedTenant, re
 		if s.resources == nil {
 			break
 		}
-		return s.readResource(e, tenant, req.Params)
+		return s.readResource(e, tenant, scopes, req.Params)
 	case "prompts/list":
 		if s.prompts == nil {
 			break
+		}
+		if s.unified && !s.hasOAuthScope(tenant, scopes, oauth.ReadScope) {
+			return map[string]any{"prompts": []prompt{}}, nil
 		}
 		return map[string]any{"prompts": s.prompts}, nil
 	case "prompts/get":
 		if s.prompts == nil {
 			break
 		}
-		return s.getPrompt(e, tenant, req.Params)
+		return s.getPrompt(e, tenant, scopes, req.Params)
 	case "tools/call":
 		var input struct {
 			Name      string    `json:"name"`
@@ -324,7 +356,7 @@ func (s server) handle(e *core.RequestEvent, tenant *access.AuthorizedTenant, re
 			if tool.Name != input.Name {
 				continue
 			}
-			if s.allowed(e.App, tenant, tool.abilities, tool.sections) {
+			if s.hasOAuthScope(tenant, scopes, tool.scope) && s.allowed(e.App, tenant, tool.abilities, tool.sections) {
 				message, err := tool.run(e.Request.Context(), e.App, tenant, input.Arguments)
 				var refusal *actionError
 				if errors.As(err, &refusal) {
@@ -346,6 +378,53 @@ func (s server) handle(e *core.RequestEvent, tenant *access.AuthorizedTenant, re
 		return nil, &rpcError{-32602, "Unknown tool"}
 	}
 	return nil, &rpcError{-32601, "Method not found"}
+}
+
+func (s server) hasOAuthScope(tenant *access.AuthorizedTenant, scopes []string, required string) bool {
+	if tenant.Principal.Kind != access.ActorStaff || required == "" {
+		return true
+	}
+	return slices.Contains(scopes, required)
+}
+
+func (s server) visibleTools(app core.App, tenant *access.AuthorizedTenant, scopes []string) []tool {
+	if !s.unified {
+		return s.tools
+	}
+	writesEnabled := companies.MCPWritesOperatorEnabled() &&
+		companies.CompanyMCPWritesEnabled(tenant.Company) &&
+		s.hasOAuthScope(tenant, scopes, oauth.WriteScope)
+	canProposeAny := false
+	if writesEnabled {
+		for _, entry := range s.tools {
+			if entry.isWrite && entry.Name != "confirm-proposal-tool" && s.allowed(app, tenant, entry.abilities, entry.sections) {
+				canProposeAny = true
+				break
+			}
+		}
+	}
+	visible := make([]tool, 0, len(s.tools))
+	for _, entry := range s.tools {
+		if !entry.isWrite {
+			if s.hasOAuthScope(tenant, scopes, entry.scope) {
+				visible = append(visible, entry)
+			}
+			continue
+		}
+		if !writesEnabled {
+			continue
+		}
+		if entry.Name == "confirm-proposal-tool" {
+			if canProposeAny {
+				visible = append(visible, entry)
+			}
+			continue
+		}
+		if s.allowed(app, tenant, entry.abilities, entry.sections) {
+			visible = append(visible, entry)
+		}
+	}
+	return visible
 }
 
 func (s server) allowed(app core.App, tenant *access.AuthorizedTenant, abilities []string, sections []auth.Section) bool {

@@ -651,8 +651,8 @@ export const docPages: DocPage[] =
       "Use /api/v1/openapi.json on your instance for the available endpoints and request shapes. Requests use one company-scoped API key. The key determines the company; the company slug is absent from v1 resource URLs.",
       "An eligible company owner or admin manages keys through /api/lineledger/companies/{slug}/api-keys using a staff bearer token. Issuing and revoking require recent password confirmation. Issue with POST and revoke with DELETE at the key’s ID.",
       "Send the key in Authorization: Bearer or X-Api-Key. Grant only the abilities the client needs and store the returned plaintext securely. Issue a replacement and update the consumer before revoking the old key.",
-      "Use /mcp/business for questions or /mcp/business-actions for proposal workflows. API-key clients use those URLs. OAuth clients append the company slug and use the canonical HTTPS origin. Review the company and permissions during consent. Access tokens last 15 minutes and rotating refresh tokens expire after 30 days of inactivity.",
-      "For a read-only OAuth connection, add a custom connector in your MCP client with https://your-tally-host/mcp/business/{company}. Replace your-tally-host with your Juniper Tally host and {company} with the slug from your company’s URL. Choose automatic client registration if prompted, then sign in to Juniper Tally and approve access. Manage the connection under Settings → Authorized apps.",
+      "Use /mcp (API keys) or /mcp/{company} (OAuth) for the unified MCP server, which includes read tools, resources, prompts, and—when enabled and permitted—write proposal tools. Dedicated read-only (/mcp/business) and write-only (/mcp/business-actions) endpoints also remain available. Review the company and permissions during consent. Access tokens last 15 minutes and rotating refresh tokens expire after 30 days of inactivity.",
+      "For an OAuth connection, add a custom connector in your MCP client with https://your-tally-host/mcp/{company}. Replace your-tally-host with your Juniper Tally host and {company} with the slug from your company’s URL. Choose automatic client registration if prompted, then sign in to Juniper Tally and approve access. Manage the connection under Settings → Authorized apps.",
       "Business Actions needs the server’s MCP write switch and the owner’s company switch. Review the proposed document before explicitly confirming it. Proposals expire after 24 hours."
     ],
     "blocks": [
@@ -686,11 +686,11 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Use /mcp/business for questions or /mcp/business-actions for proposal workflows. API-key clients use those URLs. OAuth clients append the company slug and use the canonical HTTPS origin. Review the company and permissions during consent. Access tokens last 15 minutes and rotating refresh tokens expire after 30 days of inactivity."
+        "text": "Use /mcp (API keys) or /mcp/{company} (OAuth) for the unified MCP server, which includes read tools, resources, prompts, and—when enabled and permitted—write proposal tools. Dedicated read-only (/mcp/business) and write-only (/mcp/business-actions) endpoints also remain available. Review the company and permissions during consent. Access tokens last 15 minutes and rotating refresh tokens expire after 30 days of inactivity."
       },
       {
         "type": "paragraph",
-        "text": "For a read-only OAuth connection, add a custom connector in your MCP client with https://your-tally-host/mcp/business/{company}. Replace your-tally-host with your Juniper Tally host and {company} with the slug from your company’s URL. Choose automatic client registration if prompted, then sign in to Juniper Tally and approve access. Manage the connection under Settings → Authorized apps."
+        "text": "For an OAuth connection, add a custom connector in your MCP client with https://your-tally-host/mcp/{company}. Replace your-tally-host with your Juniper Tally host and {company} with the slug from your company’s URL. Choose automatic client registration if prompted, then sign in to Juniper Tally and approve access. Manage the connection under Settings → Authorized apps."
       },
       {
         "type": "heading",

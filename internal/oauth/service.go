@@ -10,22 +10,27 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/companies"
 	"github.com/ory/fosite"
 	"github.com/ory/fosite/compose"
 	"github.com/ory/fosite/handler/oauth2"
 )
 
 const (
+	UnifiedPath = "/mcp"
 	QAPath      = "/mcp/business"
 	ActionsPath = "/mcp/business-actions"
-	readScope   = "mcp:read"
-	writeScope  = "mcp:write"
+	ReadScope   = "mcp:read"
+	WriteScope  = "mcp:write"
+	readScope   = ReadScope
+	writeScope  = WriteScope
 	consents    = "ll_oauth_consents"
 )
 
@@ -83,20 +88,24 @@ func ValidRequestSite(r *http.Request, app core.App) bool {
 
 var slugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
-func resourceScope(raw, issuer string) (slug, scope string) {
+func resourceScopes(raw, issuer string) (slug string, scopes []string, unified bool) {
 	if issuer == "" || !strings.HasPrefix(raw, issuer+"/") {
-		return "", ""
+		return "", nil, false
 	}
 	path := strings.TrimPrefix(raw, issuer)
 	for _, prefix := range []string{QAPath, ActionsPath} {
 		if slug, ok := strings.CutPrefix(path, prefix+"/"); ok && len(slug) <= 120 && slugPattern.MatchString(slug) {
 			if prefix == ActionsPath {
-				return slug, writeScope
+				return slug, []string{writeScope}, false
 			}
-			return slug, readScope
+			return slug, []string{readScope}, false
 		}
 	}
-	return "", ""
+	if slug, ok := strings.CutPrefix(path, UnifiedPath+"/"); ok && len(slug) <= 120 &&
+		slug != "business" && slug != "business-actions" && slugPattern.MatchString(slug) {
+		return slug, []string{readScope, writeScope}, true
+	}
+	return "", nil, false
 }
 
 func MetadataPath(resourcePath string) string {
@@ -105,35 +114,46 @@ func MetadataPath(resourcePath string) string {
 
 func MetadataURL(app core.App, resourcePath string) string {
 	base := issuer(app)
-	if slug, _ := resourceScope(base+resourcePath, base); slug == "" {
+	if slug, _, _ := resourceScopes(base+resourcePath, base); slug == "" {
 		return ""
 	}
 	return base + MetadataPath(resourcePath)
 }
 
-func (s *Service) Authenticate(ctx context.Context, app core.App, token, path string) (*access.AuthorizedTenant, string, error) {
+func (s *Service) Authenticate(ctx context.Context, app core.App, token, path string) (*access.AuthorizedTenant, string, []string, error) {
 	if !validToken(token) {
-		return nil, "", access.ErrUnauthenticated
+		return nil, "", nil, access.ErrUnauthenticated
 	}
 	resource := issuer(app) + path
-	slug, scope := resourceScope(resource, issuer(app))
+	slug, allowedScopes, _ := resourceScopes(resource, issuer(app))
 	if slug == "" {
-		return nil, "", access.ErrUnauthenticated
+		return nil, "", nil, access.ErrUnauthenticated
 	}
 	_, strategy, err := s.provider(app)
 	if err != nil {
-		return nil, "", access.ErrUnauthenticated
+		return nil, "", nil, access.ErrUnauthenticated
 	}
 	st := storage{app}
 	r, err := st.GetAccessTokenSession(ctx, strategy.AccessTokenSignature(ctx, token), nil)
-	if err != nil || strategy.ValidateAccessToken(ctx, r, token) != nil || !r.GetGrantedScopes().Has(scope) {
-		return nil, "", access.ErrUnauthenticated
+	if err != nil || strategy.ValidateAccessToken(ctx, r, token) != nil {
+		return nil, "", nil, access.ErrUnauthenticated
+	}
+	granted := r.GetGrantedScopes()
+	hasAllowed := false
+	for _, sc := range granted {
+		if !slices.Contains(allowedScopes, sc) {
+			return nil, "", nil, access.ErrUnauthenticated
+		}
+		hasAllowed = true
+	}
+	if !hasAllowed {
+		return nil, "", nil, access.ErrUnauthenticated
 	}
 	tenant, err := s.liveTenant(app, r.GetSession(), resource)
 	if err != nil || tenant.Company.GetString("slug") != slug {
-		return nil, "", access.ErrUnauthenticated
+		return nil, "", nil, access.ErrUnauthenticated
 	}
-	return tenant, r.GetID(), nil
+	return tenant, r.GetID(), slices.Clone([]string(granted)), nil
 }
 
 func (s *Service) liveTenant(app core.App, bound fosite.Session, resource string) (*access.AuthorizedTenant, error) {
@@ -141,7 +161,7 @@ func (s *Service) liveTenant(app core.App, bound fosite.Session, resource string
 	if !ok || session.Subject == "" || session.Resource != resource {
 		return nil, access.ErrUnauthenticated
 	}
-	slug, _ := resourceScope(resource, issuer(app))
+	slug, _, _ := resourceScopes(resource, issuer(app))
 	if slug == "" {
 		return nil, access.ErrUnauthenticated
 	}
@@ -200,51 +220,62 @@ func (s *Service) staff(app core.App, e *core.RequestEvent) (*core.Record, *acce
 	return user, p, nil
 }
 
-func (s *Service) authorizeRequest(ctx context.Context, app core.App, query url.Values) (fosite.OAuth2Provider, fosite.AuthorizeRequester, string, error) {
+func (s *Service) authorizeRequest(ctx context.Context, app core.App, query url.Values) (fosite.OAuth2Provider, fosite.AuthorizeRequester, string, bool, error) {
 	for _, values := range query {
 		if len(values) != 1 {
-			return nil, nil, "", fosite.ErrInvalidRequest
+			return nil, nil, "", false, fosite.ErrInvalidRequest
 		}
 	}
+	base := issuer(app)
 	resource := query.Get("resource")
-	slug, scope := resourceScope(resource, issuer(app))
+	slug, allowedScopes, unified := resourceScopes(resource, base)
 	if slug == "" {
-		return nil, nil, "", fosite.ErrInvalidRequest
+		return nil, nil, "", false, fosite.ErrInvalidRequest
 	}
 	pkce := query.Get("code_challenge")
 	decoded, err := base64.RawURLEncoding.Strict().DecodeString(pkce)
 	if err != nil || len(decoded) != 32 || query.Get("code_challenge_method") != "S256" || query.Get("response_type") != "code" {
-		return nil, nil, "", fosite.ErrInvalidRequest
+		return nil, nil, "", false, fosite.ErrInvalidRequest
 	}
-	requestedScope := query.Get("scope")
-	if requestedScope != "" && requestedScope != scope {
-		return nil, nil, "", fosite.ErrInvalidScope
+	var effectiveScopes []string
+	if requested := strings.Fields(query.Get("scope")); len(requested) > 0 {
+		for _, sc := range requested {
+			if !slices.Contains(allowedScopes, sc) {
+				return nil, nil, "", false, fosite.ErrInvalidScope
+			}
+			if !slices.Contains(effectiveScopes, sc) {
+				effectiveScopes = append(effectiveScopes, sc)
+			}
+		}
+	} else if unified && !companies.MCPWritesOperatorEnabled() {
+		effectiveScopes = []string{readScope}
+	} else {
+		effectiveScopes = allowedScopes
 	}
 	client, err := (storage{app}).GetClient(ctx, query.Get("client_id"))
 	if err != nil {
-		return nil, nil, "", fosite.ErrInvalidClient
+		return nil, nil, "", false, fosite.ErrInvalidClient
 	}
-	base := issuer(app)
 	if redirect := query.Get("redirect_uri"); !validRedirect(redirect, base, redirectOrigins(base)) || !matchesRegisteredRedirect(redirect, client.GetRedirectURIs()) {
-		return nil, nil, "", fosite.ErrInvalidRequest
+		return nil, nil, "", false, fosite.ErrInvalidRequest
 	}
 	for _, field := range []string{"request", "request_uri", "audience", "response_mode"} {
 		if query.Has(field) {
-			return nil, nil, "", fosite.ErrInvalidRequest
+			return nil, nil, "", false, fosite.ErrInvalidRequest
 		}
 	}
 	canonical := make(url.Values)
 	for _, field := range []string{"client_id", "redirect_uri", "response_type", "state", "code_challenge", "code_challenge_method", "resource"} {
 		canonical.Set(field, query.Get(field))
 	}
-	canonical.Set("scope", scope)
+	canonical.Set("scope", strings.Join(effectiveScopes, " "))
 	req := (&http.Request{Method: http.MethodGet, URL: &url.URL{RawQuery: canonical.Encode()}}).WithContext(ctx)
 	provider, _, err := s.provider(app)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, "", false, err
 	}
 	authorize, err := provider.NewAuthorizeRequest(ctx, req)
-	return provider, authorize, slug, err
+	return provider, authorize, slug, unified, err
 }
 
 func isInvalidGrant(err error) bool {

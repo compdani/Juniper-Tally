@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -94,8 +95,16 @@ func (s *Service) token(e *core.RequestEvent) error {
 		if _, err := s.liveTenant(tx, bound, bound.Resource); err != nil {
 			return fosite.ErrInvalidGrant
 		}
-		if form.Has("scope") && !slices.Equal(original.GetGrantedScopes(), []string{form.Get("scope")}) {
-			return fosite.ErrInvalidScope
+		if form.Has("scope") {
+			requested := strings.Fields(form.Get("scope"))
+			if len(requested) == 0 {
+				return fosite.ErrInvalidScope
+			}
+			for _, sc := range requested {
+				if !slices.Contains(original.GetGrantedScopes(), sc) {
+					return fosite.ErrInvalidScope
+				}
+			}
 		}
 		request, err = provider.NewAccessRequest(ctx, e.Request, &session{})
 		if err != nil {

@@ -20,12 +20,13 @@ import (
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/ledger"
+	"github.com/compdani/lineledger/internal/oauth"
 )
 
 const proposalsCollection = "mcp_write_proposals"
 
 type authenticateKey struct{}
-type authenticateFunc func(core.App) (*access.AuthorizedTenant, string, error)
+type authenticateFunc func(core.App) (*access.AuthorizedTenant, string, []string, error)
 type actionError struct{ message string }
 
 func (e *actionError) Error() string { return e.message }
@@ -86,12 +87,16 @@ func actionServer(policy *access.Access) server {
 		entry := readTool(spec.name, spec.title, "Validate a proposed write and return a preview and confirmation token.", spec.ability,
 			s.propose(spec), fields...)
 		entry.sections = []auth.Section{spec.section}
+		entry.scope = oauth.WriteScope
+		entry.isWrite = true
 		addWriteLineSchema(entry, spec)
 		s.tools = append(s.tools, entry)
 	}
 	confirm := readTool("confirm-proposal", "Confirm Proposal", "Commit a proposal using its confirmation token after the user approves the preview.", "", s.confirm,
 		field{"token", "string", "The token returned by the propose tool."})
 	confirm.abilities = nil
+	confirm.scope = oauth.WriteScope
+	confirm.isWrite = true
 	s.tools = append(s.tools, confirm)
 	return s
 }
@@ -187,22 +192,25 @@ func randBytes() []byte {
 	return value[:]
 }
 
-func (s server) authenticatedTenant(ctx context.Context, app core.App) (*access.AuthorizedTenant, string, error) {
+func (s server) authenticatedTenant(ctx context.Context, app core.App) (*access.AuthorizedTenant, string, []string, error) {
 	authenticate, ok := ctx.Value(authenticateKey{}).(authenticateFunc)
 	if !ok {
-		return nil, "", access.ErrUnauthenticated
+		return nil, "", nil, access.ErrUnauthenticated
 	}
-	tenant, credential, err := authenticate(app)
+	tenant, credential, scopes, err := authenticate(app)
 	if err != nil || credential == "" {
-		return nil, "", access.ErrUnauthenticated
+		return nil, "", nil, access.ErrUnauthenticated
 	}
-	return tenant, credential, nil
+	return tenant, credential, scopes, nil
 }
 
 func (s server) writeTenant(ctx context.Context, app core.App) (*access.AuthorizedTenant, string, error) {
-	tenant, credential, err := s.authenticatedTenant(ctx, app)
+	tenant, credential, scopes, err := s.authenticatedTenant(ctx, app)
 	if err != nil {
 		return nil, "", err
+	}
+	if !s.hasOAuthScope(tenant, scopes, oauth.WriteScope) {
+		return nil, "", &actionError{"This credential does not have permission to propose this write."}
 	}
 	if !companies.MCPWritesOperatorEnabled() {
 		return nil, "", &actionError{"Agentic writes are disabled on this server. An operator must enable them (MCP_WRITE_ENABLED)."}
@@ -238,7 +246,7 @@ func auditProposal(tx core.App, tenant *access.AuthorizedTenant, id, event, kind
 func (s server) confirm(ctx context.Context, app core.App, _ *access.AuthorizedTenant, args arguments) (string, error) {
 	var out string
 	err := app.RunInTransaction(func(tx core.App) error {
-		tenant, credential, err := s.authenticatedTenant(ctx, tx)
+		tenant, credential, scopes, err := s.authenticatedTenant(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -277,7 +285,7 @@ func (s server) confirm(ctx context.Context, app core.App, _ *access.AuthorizedT
 		if !companies.CompanyMCPWritesEnabled(tenant.Company) {
 			return &actionError{"This organization has not enabled agentic writes. Turn them on in the LineLedger settings first."}
 		}
-		if !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
+		if !s.hasOAuthScope(tenant, scopes, oauth.WriteScope) || !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
 			return &actionError{"This credential does not have permission to confirm this write."}
 		}
 		now := time.Now().UTC()

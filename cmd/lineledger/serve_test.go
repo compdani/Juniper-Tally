@@ -95,6 +95,8 @@ func TestServeStartsOnAFreshVolume(t *testing.T) {
 		{http.MethodGet, "/oauth/consent", http.StatusOK},
 		{http.MethodGet, "/api/v1/invoices", http.StatusUnauthorized},
 		// The default app URL is not this host, so MCP and OAuth refuse it.
+		{http.MethodPost, "/mcp", http.StatusForbidden},
+		{http.MethodGet, "/mcp/acme", http.StatusForbidden},
 		{http.MethodPost, "/mcp/business", http.StatusForbidden},
 		{http.MethodGet, "/mcp/business/acme", http.StatusForbidden},
 		{http.MethodGet, "/oauth/authorize", http.StatusForbidden},
