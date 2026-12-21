@@ -102,6 +102,7 @@ func TestReadToolCatalogScopeAndTenantIsolation(t *testing.T) {
 		"inventory-status-tool":    {nil, "Local Reference Item"},
 		"find-contact-tool":        {map[string]any{"name": "Local Reference"}, "Local Reference Contact (Customer & Vendor)"},
 		"list-invoices-tool":       {nil, "No invoices matched"},
+		"list-transactions-tool":   {nil, "Transactions for First Company"},
 		"sales-tax-tool":           {nil, "No tax agencies are configured for First Company"},
 		"form1099-tool":            {nil, "No vendors are flagged"},
 		"company-profile-tool":     {nil, "Company profile for First Company"},
@@ -113,7 +114,7 @@ func TestReadToolCatalogScopeAndTenantIsolation(t *testing.T) {
 	}
 	w := f.request(http.MethodPost, QAPath, key, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, nil, http.StatusOK)
 	var catalog struct{ Result struct{ Tools []tool } }
-	if err := json.Unmarshal(w.Body.Bytes(), &catalog); err != nil || len(catalog.Result.Tools) != 20 || len(catalog.Result.Tools) != len(tests) {
+	if err := json.Unmarshal(w.Body.Bytes(), &catalog); err != nil || len(catalog.Result.Tools) != 21 || len(catalog.Result.Tools) != len(tests) {
 		t.Fatalf("unexpected tool catalog: %s", w.Body.String())
 	}
 	for _, spec := range catalog.Result.Tools {
@@ -330,5 +331,68 @@ func TestAccountBalancePaginationAndOrder(t *testing.T) {
 	invalid := f.call(QAPath, key, "account-balance-tool", map[string]any{"account": "101", "order": "random"})
 	if !invalid.IsError || !strings.Contains(invalid.Content[0].Text, `Invalid "order"`) {
 		t.Fatalf("expected invalid order error: %+v", invalid)
+	}
+}
+
+func TestListTransactionsTool(t *testing.T) {
+	f := newTestMCP(t)
+	key := f.credential(1, []string{"accounting:read"}, time.Time{}, time.Time{})
+	card := f.save("accounts", map[string]any{
+		"company": f.company.Id, "public_id": 3201, "code": "210", "name": "Credit Card",
+		"type": "liability", "subtype": "credit_card", "normal_balance": "credit", "is_active": true,
+	})
+	software := f.save("accounts", map[string]any{
+		"company": f.company.Id, "public_id": 3202, "code": "620", "name": "Software",
+		"type": "expense", "subtype": "expense", "normal_balance": "debit", "is_active": true,
+	})
+	vendor := f.save("contacts", map[string]any{
+		"company": f.company.Id, "public_id": 3201, "display_name": "GitHub",
+		"is_vendor": true, "is_active": true,
+	})
+	for i := 1; i <= 3; i++ {
+		day := time.Date(2025, time.March, i, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+		je := f.save("journal_entries", map[string]any{
+			"company": f.company.Id, "public_id": 3200 + i, "entry_no": "EXP-" + day,
+			"entry_date": day, "source_kind": "expense", "memo": "Monthly plan", "is_posted": true, "revision": 1,
+		})
+		f.save("journal_lines", map[string]any{
+			"company": f.company.Id, "public_id": 4200 + i, "journal_entry": je.Id, "account": software.Id,
+			"contact": vendor.Id, "is_posted": true, "entry_date": day, "debit_cents": 4900,
+		})
+		f.save("journal_lines", map[string]any{
+			"company": f.company.Id, "public_id": 5200 + i, "journal_entry": je.Id, "account": card.Id,
+			"contact": vendor.Id, "is_posted": true, "entry_date": day, "credit_cents": 4900,
+		})
+	}
+
+	// Page 1 across all accounts (6 total lines, 4 per page).
+	p1 := f.call(QAPath, key, "list-transactions-tool", map[string]any{
+		"start": "2025-03-01", "end": "2025-03-31", "page": 1, "per_page": 4,
+	})
+	for _, want := range []string{
+		"6 line(s)", "Page 1 of 2 (showing 1–4 of 6, chronological)",
+		"620 — Software | GitHub | debit $49.00, credit $0.00 — Monthly plan",
+		"210 — Credit Card | GitHub | debit $0.00, credit $49.00 — Monthly plan",
+		"Pass page=2 (with per_page=4)",
+	} {
+		if p1.IsError || !strings.Contains(p1.Content[0].Text, want) {
+			t.Fatalf("missing %q in page 1 output: %+v", want, p1)
+		}
+	}
+
+	// Filter by account, contact, and source.
+	filtered := f.call(QAPath, key, "list-transactions-tool", map[string]any{
+		"start": "2025-03-01", "end": "2025-03-31", "account": "620", "contact": "GitHub", "source": "expense",
+	})
+	if filtered.IsError || !strings.Contains(filtered.Content[0].Text, "3 line(s)") ||
+		!strings.Contains(filtered.Content[0].Text, "620 — Software | GitHub") ||
+		strings.Contains(filtered.Content[0].Text, "210 — Credit Card") {
+		t.Fatalf("unexpected filtered output: %+v", filtered)
+	}
+
+	// Invalid source returns an error.
+	bad := f.call(QAPath, key, "list-transactions-tool", map[string]any{"source": "bogus"})
+	if !bad.IsError || !strings.Contains(bad.Content[0].Text, "Unknown source filter") {
+		t.Fatalf("expected invalid source error: %+v", bad)
 	}
 }

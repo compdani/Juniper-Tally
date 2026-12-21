@@ -2,8 +2,10 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -322,4 +324,115 @@ func accountBalance(ctx context.Context, app core.App, tenant *access.Authorized
 
 func accountLabel(a *core.Record) string {
 	return fmt.Sprintf("%s — %s (%s)", a.GetString("code"), a.GetString("name"), title(a.GetString("type")))
+}
+
+func listTransactions(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, args arguments) (string, error) {
+	c := tenant.Company
+	period, label, err := reportPeriod(c, args)
+	if err != nil {
+		return "", err
+	}
+	params := reporting.Parameters{
+		Period:  period,
+		Page:    max(1, args.number("page", 1)),
+		PerPage: min(250, max(1, args.number("per_page", 100))),
+		Source:  strings.ToLower(args.text("source")),
+	}
+	var filters []string
+	if query := args.text("account"); query != "" {
+		matches, err := records(app, tenant, "accounts", "code = {:query} || name ~ {:query}", "code,public_id", 0, dbx.Params{"query": query})
+		if err != nil {
+			return "", err
+		}
+		switch len(matches) {
+		case 0:
+			return fmt.Sprintf("No account matched %q. Try a different name or the account code.", query), nil
+		case 1:
+			params.Account = int64(matches[0].GetInt("public_id"))
+			filters = append(filters, "account="+accountLabel(matches[0]))
+		default:
+			out := []string{fmt.Sprintf("Several accounts match %q. Please specify the exact account code:", query), ""}
+			for _, a := range matches {
+				out = append(out, "- "+accountLabel(a))
+			}
+			return lines(out)
+		}
+	}
+	if query := args.text("contact"); query != "" {
+		var matches []*core.Record
+		if id, err := strconv.ParseInt(query, 10, 64); err == nil && id > 0 {
+			matches, err = records(app, tenant, "contacts", "public_id = {:id}", "public_id", 0, dbx.Params{"id": id})
+			if err != nil {
+				return "", err
+			}
+		} else {
+			matches, err = records(app, tenant, "contacts", "display_name ~ {:query} || company_name ~ {:query}", "display_name,public_id", 25, dbx.Params{"query": query})
+			if err != nil {
+				return "", err
+			}
+		}
+		switch len(matches) {
+		case 0:
+			return fmt.Sprintf("No contact matched %q.", query), nil
+		case 1:
+			params.Contact = int64(matches[0].GetInt("public_id"))
+			filters = append(filters, "contact="+matches[0].GetString("display_name"))
+		default:
+			out := []string{fmt.Sprintf("Several contacts match %q. Please specify a more specific name or contact API ID:", query), ""}
+			for _, ct := range matches {
+				out = append(out, fmt.Sprintf("- %s (API id %s)", ct.GetString("display_name"), recordID(ct)))
+			}
+			return lines(out)
+		}
+	}
+	if params.Source != "" {
+		filters = append(filters, "source="+params.Source)
+	}
+	tables, err := reporting.Transactions(ctx, app, tenant, params)
+	if err != nil {
+		if errors.Is(err, ledger.ErrInvalidCommand) {
+			return "Unknown source filter. Valid sources: invoice, credit_memo, customer_receipt, sales_receipt, bill, bill_payment, vendor_credit, expense, cheque, deposit, transfer, journal.", errInvalidArguments
+		}
+		return "", err
+	}
+	table := tables[0]
+	totalLines, _ := table.Totals["line_count"].(int)
+	header := fmt.Sprintf("Transactions for %s (%s: %s to %s)", c.GetString("name"), label, period.Start, period.End)
+	if len(filters) > 0 {
+		header += " [" + strings.Join(filters, ", ") + "]"
+	}
+	out := []string{
+		header,
+		fmt.Sprintf("Totals across period: %d line(s), debits %s, credits %s (home currency %s)",
+			totalLines, money(c, amount(table.Totals, "debit")), money(c, amount(table.Totals, "credit")), c.GetString("currency_code")),
+		"",
+	}
+	if totalLines == 0 {
+		return lines(append(out, "No posted transactions in this period."))
+	}
+	totalPages := (totalLines + params.PerPage - 1) / params.PerPage
+	if len(table.Rows) == 0 {
+		return lines(append(out, fmt.Sprintf("Page %d has no rows (total pages: %d at %d per page).", params.Page, totalPages, params.PerPage)))
+	}
+	startIdx := (params.Page-1)*params.PerPage + 1
+	endIdx := startIdx + len(table.Rows) - 1
+	out = append(out, fmt.Sprintf("Page %d of %d (showing %d–%d of %d, chronological):", params.Page, totalPages, startIdx, endIdx, totalLines))
+	for _, entry := range table.Rows {
+		row := entry.Values
+		payee := "(no payee)"
+		if value, ok := row["name"].(string); ok && value != "" {
+			payee = value
+		}
+		memo := ""
+		if value, ok := row["memo"].(string); ok && value != "" {
+			memo = " — " + value
+		}
+		out = append(out, fmt.Sprintf("- %s %s | %s | %s | debit %s, credit %s%s",
+			row["date"], row["entry_no"], row["account"], payee,
+			money(c, amount(row, "debit")), money(c, amount(row, "credit")), memo))
+	}
+	if params.Page < totalPages {
+		out = append(out, "", fmt.Sprintf("Pass page=%d (with per_page=%d) to fetch the next page.", params.Page+1, params.PerPage))
+	}
+	return lines(out)
 }

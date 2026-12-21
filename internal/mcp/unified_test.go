@@ -85,7 +85,7 @@ func TestUnifiedAPIKeyMCP(t *testing.T) {
 	// With server and company writes disabled, only read tools are listed.
 	t.Setenv("MCP_WRITE_ENABLED", "false")
 	names := f.listedToolNames(UnifiedPath, fullKey)
-	if len(names) != 20 || slices.Contains(names, "propose-journal-entry-tool") || slices.Contains(names, "confirm-proposal-tool") {
+	if len(names) != 21 || slices.Contains(names, "propose-journal-entry-tool") || slices.Contains(names, "confirm-proposal-tool") {
 		t.Fatalf("unexpected read-only tool list (%d): %v", len(names), names)
 	}
 	if res := f.call(UnifiedPath, fullKey, "company-profile-tool", nil); res.IsError || !strings.Contains(res.Content[0].Text, "First Company") {
@@ -103,8 +103,8 @@ func TestUnifiedAPIKeyMCP(t *testing.T) {
 	setCompanyWrites(t, f, true)
 
 	fullNames := f.listedToolNames(UnifiedPath, fullKey)
-	if len(fullNames) != 25 || !slices.Contains(fullNames, "propose-journal-entry-tool") || !slices.Contains(fullNames, "confirm-proposal-tool") {
-		t.Fatalf("expected 25 tools for full key, got %d: %v", len(fullNames), fullNames)
+	if len(fullNames) != 26 || !slices.Contains(fullNames, "propose-journal-entry-tool") || !slices.Contains(fullNames, "confirm-proposal-tool") {
+		t.Fatalf("expected 26 tools for full key, got %d: %v", len(fullNames), fullNames)
 	}
 	// Verify MCP tool annotations distinguish read-only tools from write tools.
 	listResp := f.request(http.MethodPost, UnifiedPath, fullKey, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, nil, http.StatusOK)
@@ -129,8 +129,8 @@ func TestUnifiedAPIKeyMCP(t *testing.T) {
 		}
 	}
 	readOnlyNames := f.listedToolNames(UnifiedPath, readOnlyKey)
-	if len(readOnlyNames) != 20 || slices.Contains(readOnlyNames, "confirm-proposal-tool") {
-		t.Fatalf("expected 20 tools for read-only key, got %d: %v", len(readOnlyNames), readOnlyNames)
+	if len(readOnlyNames) != 21 || slices.Contains(readOnlyNames, "confirm-proposal-tool") {
+		t.Fatalf("expected 21 tools for read-only key, got %d: %v", len(readOnlyNames), readOnlyNames)
 	}
 	invoiceNames := f.listedToolNames(UnifiedPath, invoiceWriteKey)
 	if !slices.Contains(invoiceNames, "propose-invoice-tool") || !slices.Contains(invoiceNames, "confirm-proposal-tool") ||
@@ -192,8 +192,8 @@ func TestUnifiedOAuthMCP(t *testing.T) {
 	code := o.approveWithScopes(ownerLogin, qReadOnly, []string{"mcp:read"})
 	tokReply := o.form("/oauth/token", o.exchangeForm(code), http.StatusOK)
 	readToken := oauthToken(t, tokReply, "access_token")
-	if names := o.listedToolNames(path, readToken); len(names) != 20 {
-		t.Fatalf("expected 20 tools for downgraded read token, got %d", len(names))
+	if names := o.listedToolNames(path, readToken); len(names) != 21 {
+		t.Fatalf("expected 21 tools for downgraded read token, got %d", len(names))
 	}
 	if denied := o.call(path, readToken, "propose-journal-entry-tool", journalArgs); !denied.IsError || !strings.Contains(denied.Content[0].Text, "does not have permission") {
 		t.Fatalf("read-only unified token should be denied write tool: %+v", denied)
@@ -208,8 +208,8 @@ func TestUnifiedOAuthMCP(t *testing.T) {
 	fullToken := oauthToken(t, tokReply, "access_token")
 	refresh := oauthToken(t, tokReply, "refresh_token")
 
-	if names := o.listedToolNames(path, fullToken); len(names) != 25 {
-		t.Fatalf("expected 25 tools for unified read+write token, got %d", len(names))
+	if names := o.listedToolNames(path, fullToken); len(names) != 26 {
+		t.Fatalf("expected 26 tools for unified read+write token, got %d", len(names))
 	}
 	if profile := o.call(path, fullToken, "company-profile-tool", nil); profile.IsError || !strings.Contains(profile.Content[0].Text, "First Company") {
 		t.Fatalf("unified OAuth read failed: %+v", profile)
@@ -238,8 +238,8 @@ func TestUnifiedOAuthMCP(t *testing.T) {
 	code = o.approveWithScopes(readerLogin, qReader, []string{"mcp:read"})
 	readerReply := o.form("/oauth/token", o.exchangeForm(code), http.StatusOK)
 	readerToken := oauthToken(t, readerReply, "access_token")
-	if names := o.listedToolNames(path, readerToken); len(names) != 20 {
-		t.Fatalf("expected 20 tools for reports-only reader, got %d", len(names))
+	if names := o.listedToolNames(path, readerToken); len(names) != 21 {
+		t.Fatalf("expected 21 tools for reports-only reader, got %d", len(names))
 	}
 	if tb := o.call(path, readerToken, "trial-balance-tool", nil); tb.IsError {
 		t.Fatalf("reports-only reader failed on trial balance: %+v", tb)
@@ -250,8 +250,8 @@ func TestUnifiedOAuthMCP(t *testing.T) {
 	qExplicitRead.Set("scope", "mcp:read")
 	code = o.approveWithScopes(ownerLogin, qExplicitRead, []string{"mcp:read"})
 	explicitReadToken := oauthToken(t, o.form("/oauth/token", o.exchangeForm(code), http.StatusOK), "access_token")
-	if names := o.listedToolNames(path, explicitReadToken); len(names) != 20 {
-		t.Fatalf("expected 20 tools for explicit mcp:read token, got %d", len(names))
+	if names := o.listedToolNames(path, explicitReadToken); len(names) != 21 {
+		t.Fatalf("expected 21 tools for explicit mcp:read token, got %d", len(names))
 	}
 	if denied := o.call(path, explicitReadToken, "propose-journal-entry-tool", journalArgs); !denied.IsError {
 		t.Fatalf("explicit mcp:read token should not be allowed to propose writes: %+v", denied)

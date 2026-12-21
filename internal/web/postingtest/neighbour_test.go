@@ -238,7 +238,7 @@ func (env reportTest) mcpAnswers(t testing.TB, key string) map[string]string {
 	}
 	_ = json.Unmarshal([]byte(call("tools/list", map[string]any{})), &catalog)
 	tools := catalog.Result.Tools
-	if len(tools) != 20 {
+	if len(tools) != 21 {
 		t.Fatalf("MCP tools = %d", len(tools))
 	}
 	wide := map[string]any{"start": "2000-01-01", "end": "2030-12-31", "as_of": "2030-12-31", "limit": 100}
