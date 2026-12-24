@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { chooseCombo, comboValue, openCombo } from '@/components/ui/comboTestUtils'
+import { formatDate } from '@/format'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -683,7 +684,7 @@ describe('BillsView', () => {
     const { wrapper } = await mountView(fake, '/acme/purchases/bills/2')
     const row = wrapper.get('[data-testid="bill-payment-application-row"]')
     expect(row.get('a').attributes('href')).toBe('/acme/purchases/bill-payments/21')
-    expect(row.findAll('td').map((cell) => cell.text())).toEqual(['PAY-21', '2026-08-10', '123.45'])
+    expect(row.findAll('td').map((cell) => cell.text())).toEqual(['PAY-21', formatDate('2026-08-10'), '123.45'])
   })
 
   it('edits a draft bill through the Laravel edit path', async () => {

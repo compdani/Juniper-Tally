@@ -1,3 +1,4 @@
+import { trimQuantity } from '@/format'
 import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
 import { parseDecimalToCents } from '@/accounting/api'
 import { lineSubtotalCents, type DocumentLineInput, type DocumentLineResult } from '@/documents/api'
@@ -101,19 +102,19 @@ export function purchaseLineFromResult(line: DocumentLineResult, key: number): P
   }
   return {
     key,
-    item_id: line.item_id ?? null,
+    item_id: line.item_id || null,
     account_id: line.account_id,
     description: line.description,
-    quantity: line.quantity,
+    quantity: trimQuantity(line.quantity),
     unit_price: centsField(line.unit_price_cents),
     discount_pct: line.line_discount_pct ?? '',
     service_date: line.service_date ?? '',
-    tax_code_id: line.tax_code_id ?? null,
-    secondary_tax_code_id: line.secondary_tax_code_id ?? null,
+    tax_code_id: line.tax_code_id || null,
+    secondary_tax_code_id: line.secondary_tax_code_id || null,
     tax_overrides: overrides,
-    class_id: line.class_id ?? null,
-    location_id: line.location_id ?? null,
-    fund_id: line.fund_id ?? null,
+    class_id: line.class_id || null,
+    location_id: line.location_id || null,
+    fund_id: line.fund_id || null,
   }
 }
 

@@ -9,7 +9,7 @@ import SettingsLayout from '@/components/SettingsLayout.vue'
 import Notice from '@/components/Notice.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiModal from '@/components/ui/UiModal.vue'
-import { formatShortUSDate } from '@/format'
+import { formatDate } from '@/format'
 import StripeSettings from '@/stripe/StripeSettings.vue'
 import {
   companyApi,
@@ -926,18 +926,6 @@ onMounted(() => {
           <p class="text-xs text-muted-foreground">{{ t('companySettingsLockDatesHint') }}</p>
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block text-sm">
-              {{ t('companySettingsChequeOffsetX') }}
-              <input v-model.number="form.chequeOffsetX" data-testid="settings-cheque-offset-x" class="ui-field mt-1 block" type="number" step="0.5" min="-999" max="999" />
-              <span v-if="errorFor('cheque_offset_x')" class="mt-1 block text-sm text-destructive">{{ errorFor('cheque_offset_x') }}</span>
-            </label>
-            <label class="block text-sm">
-              {{ t('companySettingsChequeOffsetY') }}
-              <input v-model.number="form.chequeOffsetY" data-testid="settings-cheque-offset-y" class="ui-field mt-1 block" type="number" step="0.5" min="-999" max="999" />
-              <span v-if="errorFor('cheque_offset_y')" class="mt-1 block text-sm text-destructive">{{ errorFor('cheque_offset_y') }}</span>
-            </label>
-          </div>
-          <div class="grid gap-4 sm:grid-cols-2">
-            <label class="block text-sm">
               {{ t('companySettingsLockDate') }}
               <input v-model="form.lockDate" data-testid="settings-lock-date" class="ui-field mt-1 block" type="date" />
               <span v-if="errorFor('lock_date')" class="mt-1 block text-sm text-destructive">{{ errorFor('lock_date') }}</span>
@@ -954,6 +942,23 @@ onMounted(() => {
               {{ t('companySettingsWarnDate') }}
               <input v-model="form.warnDate" data-testid="settings-warn-date" class="ui-field mt-1 block" type="date" />
               <span v-if="errorFor('warn_date')" class="mt-1 block text-sm text-destructive">{{ errorFor('warn_date') }}</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="space-y-3 rounded-lg border border-border bg-card px-4 py-3">
+          <legend class="px-1 text-sm font-medium">{{ t('companySettingsCheckPrinting') }}</legend>
+          <p class="text-xs text-muted-foreground">{{ t('companySettingsCheckPrintingHint') }}</p>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block text-sm">
+              {{ t('companySettingsChequeOffsetX') }}
+              <input v-model.number="form.chequeOffsetX" data-testid="settings-cheque-offset-x" class="ui-field mt-1 block" type="number" step="0.5" min="-999" max="999" />
+              <span v-if="errorFor('cheque_offset_x')" class="mt-1 block text-sm text-destructive">{{ errorFor('cheque_offset_x') }}</span>
+            </label>
+            <label class="block text-sm">
+              {{ t('companySettingsChequeOffsetY') }}
+              <input v-model.number="form.chequeOffsetY" data-testid="settings-cheque-offset-y" class="ui-field mt-1 block" type="number" step="0.5" min="-999" max="999" />
+              <span v-if="errorFor('cheque_offset_y')" class="mt-1 block text-sm text-destructive">{{ errorFor('cheque_offset_y') }}</span>
             </label>
           </div>
         </fieldset>
@@ -986,7 +991,7 @@ onMounted(() => {
           </label>
           <p class="text-muted-foreground">The organization type is set once and cannot be changed.</p>
           <span v-if="errorFor('organization_type')" class="block text-destructive">{{ errorFor('organization_type') }}</span>
-          <p class="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Features</p>
+          <p class="pt-2 text-xs font-medium text-muted-foreground">Features</p>
           <p class="text-muted-foreground">Turn modules on or off. Disabled modules are hidden from the navigation.</p>
           <label v-if="settings.sections?.employees !== false" class="flex items-center gap-2">
             <input v-model="form.employees" data-testid="settings-features-employees" type="checkbox" /> Employees — Track employees and reimbursements.
@@ -1263,7 +1268,7 @@ onMounted(() => {
                 <UiBadge :tone="invitationStatusTone(invitation.status)">{{ invitationStatusLabel(invitation.status) }}</UiBadge>
               </div>
               <p class="mt-0.5 text-sm text-muted-foreground">{{ t('membersRole') }}: {{ roleLabel(invitation.role) }}</p>
-              <p class="text-xs text-muted-foreground">{{ t('invitationsExpires') }}: {{ formatShortUSDate(invitation.expires_at) }}</p>
+              <p class="text-xs text-muted-foreground">{{ t('invitationsExpires') }}: {{ formatDate(invitation.expires_at) }}</p>
             </div>
             <div v-if="canWrite" class="flex gap-2">
               <button type="button" class="ui-button ui-button-outline ui-button-sm" :data-testid="'resend-invitation-' + invitation.id" @click="resendInvitation(invitation)">

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { comboLabels, selectCombo } from '@/components/ui/comboTestSupport'
+import { formatDate } from '@/format'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -248,7 +249,7 @@ describe('SalesOrdersView', () => {
     const table = wrapper.get('[data-testid="sales-order-table"]').text()
     expect(table).toContain('SO-000012')
     expect(table).toContain('Acme Corp')
-    expect(table).toContain('2026-05-20')
+    expect(table).toContain(formatDate('2026-05-20'))
     expect(table).toContain('210.00')
     expect(wrapper.get('[data-testid="sales-order-status-12"]').text()).toBe('Open')
     expect(wrapper.get('[data-testid="sales-order-status-13"]').text()).toBe('Closed')

@@ -12,6 +12,7 @@ import {
   type EmployeeTimeOffRequest,
   type PortalApi,
 } from './api'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   slug: string
@@ -327,7 +328,7 @@ watch(() => props.slug, () => load())
             <tr v-for="request in requests" :key="request.id" data-testid="employee-time-off-row">
               <td class="px-4 py-2 font-medium">{{ request.policy_name }}</td>
               <td class="whitespace-nowrap px-4 py-2">
-                {{ request.start_date }}<template v-if="request.start_date !== request.end_date"> → {{ request.end_date }}</template>
+                {{ formatDate(request.start_date) }}<template v-if="request.start_date !== request.end_date"> → {{ formatDate(request.end_date) }}</template>
               </td>
               <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ Number(request.total_hours).toFixed(2) }}</td>
               <td class="px-4 py-2">

@@ -96,7 +96,7 @@ async function apply(): Promise<void> {
               <RouterLink :to="{ name: 'admin-support-ticket', params: { id: ticket.id } }" class="font-medium text-accent-content hover:underline">
                 {{ ticket.subject }}
               </RouterLink>
-              <span v-if="ticket.unread" class="ml-2 inline-block size-2 rounded-full bg-amber-500" :title="t('adminUnreadReply')" />
+              <span v-if="ticket.unread" class="ml-2 inline-block size-2 rounded-full bg-warning" :title="t('adminUnreadReply')" />
             </td>
             <td class="px-4 py-2 text-muted-foreground">
               <div class="font-medium text-foreground">{{ ticket.user_name }}</div>

@@ -86,7 +86,7 @@ func TestBankingAssetsAndFinancialStatements(t *testing.T) {
 		t.Fatalf("register = %+v, err=%v", reg, err)
 	}
 	// BankLineMemo::forSource: the label plus the operator memo.
-	wantBankMemos := []string{"Deposit: Stripe payout", "Cheque 1001: Office move", "Cheque 1001"}
+	wantBankMemos := []string{"Deposit: Stripe payout", "Check 1001: Office move", "Check 1001"}
 	for i, want := range wantBankMemos {
 		if reg.Entries[i].Memo != want {
 			t.Fatalf("bank memo %d = %q, want %q (entries=%+v)", i, reg.Entries[i].Memo, want, reg.Entries)
@@ -113,7 +113,7 @@ func TestBankingAssetsAndFinancialStatements(t *testing.T) {
 	reg, err = svc.AccountRegister(ctx, env.actor, env.company.Id, 9701, "2026-01-01", "2026-01-31", "")
 	if err != nil || len(reg.Entries) != 3 ||
 		reg.Entries[0].Memo != "Deposit: Stripe payout corrected" ||
-		reg.Entries[1].Memo != "Cheque 1001: Office move corrected" {
+		reg.Entries[1].Memo != "Check 1001: Office move corrected" {
 		t.Fatalf("reposted bank memos = %+v, err=%v", reg.Entries, err)
 	}
 

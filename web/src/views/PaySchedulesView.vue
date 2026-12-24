@@ -18,6 +18,7 @@ import {
   type PayrollSchedule,
 } from '@/payroll/api'
 import { payrollSchedulePayload } from '@/payroll/forms'
+import { formatDate } from '@/format'
 
 const props = defineProps<{ api?: PayrollApi; locks?: EditLocksApi }>()
 const api = props.api ?? payrollApi
@@ -157,7 +158,7 @@ void load()
       <div>
 
         <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('payrollSchedulesHeading') }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ t('payrollSchedulesIntro') }}</p>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">{{ t('payrollSchedulesIntro') }}</p>
       </div>
       <button type="button" class="ui-button ui-button-primary" data-testid="new-schedule" @click="openCreate">
         <UiIcon name="plus" />
@@ -225,16 +226,16 @@ void load()
               <td class="px-4 py-2 font-medium">{{ schedule.name }}</td>
               <td class="px-4 py-2">{{ frequencyLabel(schedule.frequency) }}</td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ schedule.periods_per_year }}</td>
-              <td class="px-4 py-2 whitespace-nowrap">{{ schedule.anchor_period_end_date }}</td>
+              <td class="px-4 py-2 whitespace-nowrap">{{ formatDate(schedule.anchor_period_end_date) }}</td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ schedule.default_pay_offset_days }}</td>
               <td class="px-4 py-2 text-right">
-                <button type="button" class="mr-3 text-sm underline" data-testid="schedule-next" @click="showNextPeriod(schedule)">{{ t('payrollNextPeriod') }}</button>
-                <button type="button" class="text-sm underline" data-testid="schedule-edit" @click="openEdit(schedule)">{{ t('edit') }}</button>
+                <button type="button" class="text-primary hover:underline mr-3 text-sm" data-testid="schedule-next" @click="showNextPeriod(schedule)">{{ t('payrollNextPeriod') }}</button>
+                <button type="button" class="text-primary hover:underline text-sm" data-testid="schedule-edit" @click="openEdit(schedule)">{{ t('edit') }}</button>
               </td>
             </tr>
             <tr v-if="previewFor === schedule.id && preview">
               <td colspan="6" class="bg-muted/40 px-4 py-2 text-sm">
-                {{ t('payrollNextPeriodValue', { start: preview.period_start, end: preview.period_end, pay: preview.pay_date }) }}
+                {{ t('payrollNextPeriodValue', { start: formatDate(preview.period_start), end: formatDate(preview.period_end), pay: formatDate(preview.pay_date) }) }}
               </td>
             </tr>
           </template>

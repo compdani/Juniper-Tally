@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatDate } from '@/format'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { StaffReportApi } from '@/reports/staff'
@@ -102,7 +103,7 @@ describe('SavedReportsView', () => {
     expect(table.text()).toContain('Board pack')
     expect(table.text()).toContain('★ Favorite')
     expect(wrapper.text()).toContain('board@example.test')
-    expect(wrapper.text()).toContain('2026-02-01')
+    expect(wrapper.text()).toContain(formatDate('2026-02-01'))
     expect(fake.api.list).toHaveBeenCalledWith('acme', 'memorized')
     expect(fake.api.listSchedules).toHaveBeenCalledWith('acme')
   })

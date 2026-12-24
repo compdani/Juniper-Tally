@@ -114,6 +114,11 @@ func TestParityRowsContactLists(t *testing.T) {
 		if page.Items[0].DisplayName != "Acme Customer" {
 			t.Fatalf("customer balance asc = %+v", page.Items)
 		}
+		// The unfiltered list can sort by what customers owe on its own.
+		e.json(http.MethodGet, contacts+"?page=1&per_page=25&sort=receivable&dir=desc", "", e.customersTok, http.StatusOK, &page)
+		if page.Items[0].DisplayName != "Alpha Customer" {
+			t.Fatalf("receivable desc = %+v", page.Items)
+		}
 		// Page 2 and past the end.
 		e.json(http.MethodGet, contacts+"?role=customer&page=2&per_page=1&active=true", "", e.customersTok, http.StatusOK, &page)
 		if len(page.Items) != 1 || page.Items[0].DisplayName != "Alpha Customer" || page.Meta.Page != 2 || page.Meta.TotalPages != 3 {

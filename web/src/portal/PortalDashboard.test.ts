@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatDate } from '@/format'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -99,8 +100,8 @@ describe('portal dashboard', () => {
     expect(wrapper.get('[data-testid="portal-total-due"]').text()).toContain('USD')
     const row = wrapper.get('[data-testid="portal-invoice-row-41"]').text()
     expect(row).toContain('INV-OPEN')
-    expect(row).toContain('2026-01-15')
-    expect(row).toContain('2026-02-15')
+    expect(row).toContain(formatDate('2026-01-15'))
+    expect(row).toContain(formatDate('2026-02-15'))
     expect(row).toContain('100.00')
     expect(row).toContain('70.00')
     expect(wrapper.find('[data-testid="portal-invoice-row-42"]').exists()).toBe(false)

@@ -87,7 +87,7 @@ onMounted(async () => {
           <h3 class="text-sm font-semibold">{{ checkpoint.label }}</h3>
           <ul class="mt-2 space-y-1.5">
             <li v-for="check in checkpoint.checks" :key="check.name" class="flex items-start gap-2 text-sm">
-              <span :class="check.passed ? 'text-green-600' : 'text-red-600'">{{ check.passed ? '✓' : '✗' }}</span>
+              <span :class="check.passed ? 'text-positive' : 'text-destructive'">{{ check.passed ? '✓' : '✗' }}</span>
               <span>{{ check.name }} <span class="text-muted-foreground">— {{ check.detail }}</span></span>
             </li>
           </ul>

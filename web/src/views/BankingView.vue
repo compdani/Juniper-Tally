@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { identifierLabel } from '@/format'
+import { identifierLabel, formatDate } from '@/format'
 import { formAccountOptions, type FormAccountOption } from '@/reference/api'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiPagination from '@/components/ui/UiPagination.vue'
@@ -19,6 +19,7 @@ import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import {
@@ -822,7 +823,7 @@ onMounted(loadInitial)
       <Notice v-if="statusText" kind="status" :message="statusText" />
       <div
         v-if="lock.blocked.value || lock.state.value === 'lost'"
-        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        class="rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm text-warning-foreground"
         data-testid="banking-lock-banner"
       >
         <p class="font-medium">{{ t('editLockHeldTitle') }}</p>
@@ -910,7 +911,7 @@ onMounted(loadInitial)
             <legend class="px-1 font-medium">Undeposited receipts</legend>
             <label v-for="row in undepositedReceipts" :key="`${row.source}:${row.id}`" class="flex items-center gap-3 py-1">
               <input v-model="selectedReceipts" type="checkbox" :value="`${row.source}:${row.id}`" :disabled="foreignDepositBank && !selectedReceipts.includes(`${row.source}:${row.id}`)">
-              <span>{{ row.receipt_no }} · {{ row.receipt_date }} · {{ row.contact_name || 'Cash sale' }}
+              <span>{{ row.receipt_no }} · {{ formatDate(row.receipt_date) }} · {{ row.contact_name || 'Cash sale' }}
                 <span v-if="row.payment_method"> · {{ row.payment_method }}</span>
                 <span v-if="row.reference"> · {{ row.reference }}</span>
               </span>
@@ -947,6 +948,7 @@ onMounted(loadInitial)
                 :placeholder="t('bankingLineDescription')"
               />
               <input
+                v-amount
                 v-model="line.amount"
                 data-testid="deposit-line-amount"
                 class="ui-field px-2 py-2 text-right font-mono text-sm"
@@ -1056,15 +1058,15 @@ onMounted(loadInitial)
               <tr
                 v-for="deposit in deposits"
                 :key="deposit.id"
-                class="border-t border-border align-top"
+                class="border-t border-border"
                 :data-testid="`deposit-row-${deposit.id}`"
               >
-                <td class="px-3 py-2 font-medium wrap-anywhere">{{ deposit.deposit_no }}</td>
-                <td class="px-3 py-2 wrap-anywhere">{{ deposit.deposit_date }}</td>
+                <td class="px-3 py-2 font-medium wrap-break-word">{{ deposit.deposit_no }}</td>
+                <td class="px-3 py-2 wrap-break-word">{{ formatDate(deposit.deposit_date) }}</td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ formatCents(deposit.amount_cents) }}
                 </td>
-                <td class="px-3 py-2 wrap-anywhere">
+                <td class="px-3 py-2 wrap-break-word">
                   <span
                     :data-testid="`deposit-status-${deposit.id}`"
                     class="rounded-full px-2 py-0.5 text-xs font-medium"
@@ -1073,8 +1075,8 @@ onMounted(loadInitial)
                     {{ statusLabel(deposit.status) }}
                   </span>
                 </td>
-                <td class="px-3 py-2 wrap-anywhere">{{ deposit.memo }}</td>
-                <td class="px-3 py-2 wrap-anywhere">
+                <td class="px-3 py-2 wrap-break-word">{{ deposit.memo }}</td>
+                <td class="px-3 py-2 wrap-break-word">
                   <div class="flex flex-wrap gap-2">
                     <button
                       v-if="deposit.status === 'draft'"
@@ -1215,6 +1217,7 @@ onMounted(loadInitial)
                 :placeholder="t('bankingLineDescription')"
               />
               <input
+                v-amount
                 v-model="line.amount"
                 data-testid="cheque-line-amount"
                 class="ui-field px-2 py-2 text-right font-mono text-sm"
@@ -1224,6 +1227,7 @@ onMounted(loadInitial)
                 :placeholder="t('bankingLineAmount')"
               />
               <input
+                v-amount
                 v-model="line.tax"
                 data-testid="cheque-line-tax"
                 class="ui-field px-2 py-2 text-right font-mono text-sm"
@@ -1333,16 +1337,16 @@ onMounted(loadInitial)
               <tr
                 v-for="cheque in cheques"
                 :key="cheque.id"
-                class="border-t border-border align-top"
+                class="border-t border-border"
                 :data-testid="`cheque-row-${cheque.id}`"
               >
-                <td class="px-3 py-2 font-medium wrap-anywhere">{{ cheque.cheque_no }}</td>
-                <td class="px-3 py-2 wrap-anywhere">{{ cheque.cheque_date }}</td>
-                <td class="px-3 py-2 wrap-anywhere">{{ cheque.payee_name }}</td>
+                <td class="px-3 py-2 font-medium wrap-break-word">{{ cheque.cheque_no }}</td>
+                <td class="px-3 py-2 wrap-break-word">{{ formatDate(cheque.cheque_date) }}</td>
+                <td class="px-3 py-2 wrap-break-word">{{ cheque.payee_name }}</td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ formatCents(cheque.amount_cents) }}
                 </td>
-                <td class="px-3 py-2 wrap-anywhere">
+                <td class="px-3 py-2 wrap-break-word">
                   <span
                     :data-testid="`cheque-status-${cheque.id}`"
                     class="rounded-full px-2 py-0.5 text-xs font-medium"
@@ -1351,7 +1355,7 @@ onMounted(loadInitial)
                     {{ statusLabel(cheque.status) }}
                   </span>
                 </td>
-                <td class="px-3 py-2 wrap-anywhere">
+                <td class="px-3 py-2 wrap-break-word">
                   <div class="flex flex-wrap gap-2">
                     <DocumentPrintButton :company="slug" :path="`cheques/${cheque.id}/print`" />
                     <button
@@ -1475,7 +1479,7 @@ onMounted(loadInitial)
             Show cleared
           </label>
           <p class="text-sm text-muted-foreground">
-            {{ t('bankingRegisterRange', { from: registerRange.from, to: registerRange.to }) }}
+            {{ t('bankingRegisterRange', { from: formatDate(registerRange.from), to: formatDate(registerRange.to) }) }}
           </p>
           <p class="mt-1 text-sm">
             {{ t('bankingRegisterOpening') }}:
@@ -1531,10 +1535,10 @@ onMounted(loadInitial)
                     <span v-else class="inline-block size-4 rounded border border-border" aria-hidden="true"></span>
                     <span class="sr-only">{{ entry.cleared ? 'Cleared' : entry.unsettled_void ? 'Voided' : 'Not cleared' }}</span>
                   </td>
-                  <td class="px-3 py-2 whitespace-nowrap">{{ entry.entry_date }}</td>
+                  <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(entry.entry_date) }}</td>
                   <td class="px-3 py-2 font-mono whitespace-nowrap">{{ entry.entry_no }}</td>
-                  <td class="px-3 py-2 wrap-anywhere">{{ entry.memo }}</td>
-                  <td class="px-3 py-2 wrap-anywhere">
+                  <td class="px-3 py-2 wrap-break-word">{{ entry.memo }}</td>
+                  <td class="px-3 py-2 wrap-break-word">
                     <RouterLink
                       v-if="sourceDocumentPath(entry.source_kind, entry.source_public_id)"
                       :to="sourceDocumentPath(entry.source_kind, entry.source_public_id)!"

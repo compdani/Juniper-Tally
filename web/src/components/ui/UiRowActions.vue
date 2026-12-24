@@ -38,7 +38,7 @@ function focusOut(event: FocusEvent): void {
 </script>
 
 <template>
-  <div ref="root" class="inline-flex" @keydown.esc="onEscape" @click="onClick" @focusout="focusOut">
+  <div ref="root" class="inline-flex align-middle" :class="{ '-my-2': !text }" @keydown.esc="onEscape" @click="onClick" @focusout="focusOut">
     <UiDropdown :open="open" end @toggle="open = true" @close="close()">
       <template #trigger="{ expanded }">
         <button

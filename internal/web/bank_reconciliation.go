@@ -1855,7 +1855,7 @@ func bankRecPaymentMethodForRow(
 ) (string, string) {
 	switch r.SourceKind {
 	case "cheque":
-		return "Cheque", "cheque"
+		return "Check", "cheque"
 	case "bill_payment":
 		if r.HasSourcePublicID {
 			if name := pmByBillPayment[r.SourcePublicID]; name != "" {

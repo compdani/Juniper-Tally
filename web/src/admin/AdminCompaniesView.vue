@@ -6,7 +6,7 @@ import AdminLayout from '@/admin/AdminLayout.vue'
 import { adminApi, adminMessage, isStepUpRequired, type AdminApi, type AdminCompany } from '@/admin/api'
 import Notice from '@/components/Notice.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
-import { formatShortUSDate } from '@/format'
+import { formatDate } from '@/format'
 
 const props = defineProps<{ api?: AdminApi }>()
 const api = props.api ?? adminApi
@@ -85,7 +85,7 @@ async function apply(): Promise<void> {
             <td class="whitespace-nowrap px-4 py-2 font-mono text-muted-foreground">{{ company.slug }}</td>
             <td class="px-4 py-2 text-muted-foreground">{{ company.owner || '—' }}</td>
             <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ company.members }}</td>
-            <td class="whitespace-nowrap px-4 py-2 text-muted-foreground">{{ formatShortUSDate(company.created) }}</td>
+            <td class="whitespace-nowrap px-4 py-2 text-muted-foreground">{{ formatDate(company.created) }}</td>
             <td class="whitespace-nowrap px-4 py-2">
               <UiBadge :tone="company.deleted_at ? 'danger' : 'positive'">{{ company.deleted_at ? t('adminDeleted') : t('adminActive') }}</UiBadge>
             </td>

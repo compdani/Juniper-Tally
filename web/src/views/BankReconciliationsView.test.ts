@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatDate } from '@/format'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -310,14 +311,14 @@ describe('BankReconciliationsView', () => {
     const { wrapper } = await mountView(fake)
 
     expect(fake.getWorkspace).toHaveBeenCalledWith('acme', null)
-    expect(wrapper.get('[data-testid="reconcile-subtitle"]').text()).toContain('2026-01-31')
+    expect(wrapper.get('[data-testid="reconcile-subtitle"]').text()).toContain(formatDate('2026-01-31'))
 
     const selectText = wrapper.get('[data-testid="reconcile-account-select"]').text()
     expect(selectText).toContain('1000 — Operating Chequing (Bank)')
     expect(selectText).toContain('2100 — Corporate Visa (Credit card)')
 
     const historyText = wrapper.get('[data-testid="reconciliation-history-table"]').text()
-    expect(historyText).toContain('2026-01-31')
+    expect(historyText).toContain(formatDate('2026-01-31'))
     expect(historyText).toContain('250.00')
     expect(historyText).toContain('Alice Owner')
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { documentStatusLabel } from '@/format'
+import { documentStatusLabel, formatDate } from '@/format'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -335,7 +335,7 @@ function populateForm(asset: AssetResult): void {
   formDescription.value = asset.description ?? ''
   formSerial.value = asset.serial_number ?? ''
   formLocation.value = asset.location ?? ''
-  formCategory.value = asset.asset_category_id ?? null
+  formCategory.value = asset.asset_category_id || null
   formAuto.value = asset.auto_depreciate
   formStatus.value = ['active', 'fully_depreciated'].includes(asset.status) ? 'in-service' : asset.status
   formDisposedAt.value = asset.disposed_at ?? ''
@@ -695,6 +695,7 @@ onMounted(loadInitial)
         <p v-if="!formOpen && mode !== 'accounting-assets-show'" class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('assetsIntro') }}</p>
       </div>
       <button
+        v-if="!formOpen && mode !== 'accounting-assets-show'"
         type="button"
         data-testid="new-asset"
         class="ui-button ui-button-primary"
@@ -711,7 +712,7 @@ onMounted(loadInitial)
       <Notice v-if="statusText" kind="status" :message="statusText" />
       <div
         v-if="lock.blocked.value || lock.state.value === 'lost'"
-        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        class="rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm text-warning-foreground"
         data-testid="asset-lock-banner"
       >
         <p class="font-medium">{{ t('editLockHeldTitle') }}</p>
@@ -719,7 +720,7 @@ onMounted(loadInitial)
         <button
           v-if="lock.blocked.value"
           type="button"
-          class="mt-3 inline-flex h-9 items-center rounded-md border border-amber-400 px-3 text-sm font-medium"
+          class="mt-3 inline-flex h-9 items-center rounded-md border border-warning px-3 text-sm font-medium"
           data-testid="asset-take-over"
           @click="takeOverAssetLock"
         >
@@ -1157,8 +1158,8 @@ onMounted(loadInitial)
     <section v-if="!loading && showMode && detail" class="mt-6 space-y-4" data-testid="asset-detail">
       <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
         <div><dt class="text-muted-foreground">{{ t('assetsNumber') }}</dt><dd class="font-mono">{{ detail.asset_no }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('assetsAcquiredDate') }}</dt><dd>{{ detail.acquired_date }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('assetsInServiceDate') }}</dt><dd>{{ detail.in_service_date }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('assetsAcquiredDate') }}</dt><dd>{{ formatDate(detail.acquired_date) }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('assetsInServiceDate') }}</dt><dd>{{ formatDate(detail.in_service_date) }}</dd></div>
         <div><dt class="text-muted-foreground">{{ t('assetsStatus') }}</dt><dd>{{ statusLabel(detail.status) }}</dd></div>
         <div><dt class="text-muted-foreground">{{ t('assetsCost') }}</dt><dd class="font-mono">{{ formatCents(detail.cost_cents) }}</dd></div>
         <div><dt class="text-muted-foreground">{{ t('assetsSalvage') }}</dt><dd class="font-mono">{{ formatCents(detail.salvage_value_cents) }}</dd></div>
@@ -1198,7 +1199,8 @@ onMounted(loadInitial)
 
     <section v-if="!loading && depreciationDrafts.length" class="ui-card mt-6 p-4" data-testid="depreciation-drafts">
       <h2 class="text-lg font-semibold">{{ t('assetsDraftsHeading') }}</h2>
-      <table class="ui-table mt-3">
+      <div class="ui-table-scroll mt-3">
+      <table class="ui-table">
         <thead class="bg-muted">
           <tr>
             <th class="px-3 py-2">{{ t('assetsPeriod') }}</th>
@@ -1209,17 +1211,18 @@ onMounted(loadInitial)
         </thead>
         <tbody>
           <tr v-for="draft in depreciationDrafts" :key="draft.entry_public_id" class="border-t border-border">
-            <td class="px-3 py-2 wrap-anywhere">{{ draft.period }}</td>
-            <td class="px-3 py-2 font-mono wrap-anywhere">
-              <RouterLink :to="{ name: 'accounting-journals', params: { company: slug, entry: String(draft.entry_public_id) } }" class="underline">
+            <td class="px-3 py-2 wrap-break-word">{{ draft.period }}</td>
+            <td class="px-3 py-2 font-mono wrap-break-word">
+              <RouterLink :to="{ name: 'accounting-journals', params: { company: slug, entry: String(draft.entry_public_id) } }" class="text-primary hover:underline">
                 {{ draft.entry_no }}
               </RouterLink>
             </td>
             <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(draft.amount_cents) }}</td>
-            <td class="px-3 py-2 wrap-anywhere">{{ documentStatusLabel(draft.entry_status) }}</td>
+            <td class="px-3 py-2 wrap-break-word">{{ documentStatusLabel(draft.entry_status) }}</td>
           </tr>
         </tbody>
       </table>
+      </div>
     </section>
 
     <template v-if="!loading && !showMode && !formMode">
@@ -1285,13 +1288,13 @@ onMounted(loadInitial)
             <tr
               v-for="asset in assets"
               :key="asset.id"
-              class="border-t border-border align-top"
+              class="border-t border-border"
               :data-testid="`asset-row-${asset.id}`"
             >
               <td class="max-w-40 truncate px-3 py-2 font-medium" :title="asset.asset_no">{{ asset.asset_no }}</td>
-              <td class="px-3 py-2 wrap-anywhere">{{ asset.name }}</td>
-              <td class="px-3 py-2 whitespace-nowrap">{{ asset.acquired_date }}</td>
-              <td class="px-3 py-2 whitespace-nowrap">{{ asset.in_service_date || '—' }}</td>
+              <td class="px-3 py-2 wrap-break-word">{{ asset.name }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(asset.acquired_date) }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(asset.in_service_date) || '—' }}</td>
               <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                 {{ formatCents(asset.cost_cents) }}
               </td>
@@ -1304,7 +1307,7 @@ onMounted(loadInitial)
               >
                 {{ formatCents(netBookValue(asset)) }}
               </td>
-              <td class="px-3 py-2 wrap-anywhere">
+              <td class="px-3 py-2 wrap-break-word">
                 <span
                   :data-testid="`asset-status-${asset.id}`"
                   class="rounded-full px-2 py-0.5 text-xs font-medium"
@@ -1313,7 +1316,7 @@ onMounted(loadInitial)
                   {{ statusLabel(asset.status) }}
                 </span>
               </td>
-              <td class="px-3 py-2 wrap-anywhere">
+              <td class="px-3 py-2 wrap-break-word">
                 <div class="flex flex-wrap gap-2">
                   <RouterLink
                     :to="{ name: 'accounting-assets-edit', params: { company: slug, id: String(asset.id) } }"

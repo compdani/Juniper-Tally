@@ -15,6 +15,7 @@ import {
   type CompanyCurrencySettings,
   type CurrencySettingsApi,
 } from '@/currencies/api'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   api?: CurrencySettingsApi
@@ -312,7 +313,7 @@ watch(slug, () => {
             </thead>
             <tbody class="divide-y divide-border">
               <tr v-for="rate in settings.rates" :key="rate.id">
-                <td class="whitespace-nowrap px-4 py-2 tabular-nums">{{ rate.rate_date }}</td>
+                <td class="whitespace-nowrap px-4 py-2 tabular-nums">{{ formatDate(rate.rate_date) }}</td>
                 <td class="whitespace-nowrap px-4 py-2">{{ rate.base_code }} → {{ rate.quote_code }}</td>
                 <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums" :data-testid="`rate-${rate.id}`">{{ rate.rate }}</td>
                 <td class="px-4 py-2">{{ sourceLabel(rate.source) }}<span v-if="rate.shared"> · {{ t('currenciesShared') }}</span></td>
@@ -346,7 +347,7 @@ watch(slug, () => {
             </thead>
             <tbody class="divide-y divide-border">
               <tr v-for="revaluation in settings.revaluations" :key="revaluation.id">
-                <td class="whitespace-nowrap px-4 py-2 tabular-nums">{{ revaluation.as_of_date }}</td>
+                <td class="whitespace-nowrap px-4 py-2 tabular-nums">{{ formatDate(revaluation.as_of_date) }}</td>
                 <td class="px-4 py-2">
                   <span v-for="(rate, code) in revaluation.rate_snapshot" :key="code" class="mr-2 inline-block rounded bg-muted px-1.5 py-0.5 font-mono text-xs tabular-nums">
                     {{ code }} {{ rate }}

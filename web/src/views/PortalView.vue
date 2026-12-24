@@ -386,7 +386,7 @@ onBeforeUnmount(() => {
     <div v-else-if="mode === 'email' && audience === 'employee'" class="flex flex-col gap-4">
       <div>
         <h1 class="text-xl font-semibold">{{ t('employeeLoginHeading') }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ t('employeeLoginIntro') }}</p>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">{{ t('employeeLoginIntro') }}</p>
       </div>
       <form class="flex flex-col gap-4" data-test="employee-password-form" @submit.prevent="onPassword">
         <Notice kind="error" :message="passwordFailure || errorText" />
@@ -402,7 +402,7 @@ onBeforeUnmount(() => {
           {{ pending || passwordPending ? t('working') : t('signIn') }}
         </button>
       </form>
-      <div class="flex items-center gap-3 text-xs uppercase text-muted-foreground">
+      <div class="flex items-center gap-3 text-xs text-muted-foreground">
         <span class="h-px flex-1 bg-border" />
         {{ t('employeeLoginOr') }}
         <span class="h-px flex-1 bg-border" />
@@ -415,7 +415,7 @@ onBeforeUnmount(() => {
     <form v-else-if="mode === 'email'" class="flex flex-col gap-4" @submit.prevent="onEmail">
       <div>
         <h1 class="text-xl font-semibold">{{ title }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ t('portalIntro', { company: slug }) }}</p>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">{{ t('portalIntro', { company: slug }) }}</p>
       </div>
       <Notice kind="error" :message="errorText" />
       <label class="grid gap-1 text-sm font-medium" for="portal-email">
@@ -429,7 +429,7 @@ onBeforeUnmount(() => {
     <form v-else class="flex flex-col gap-4" @submit.prevent="onCode">
       <div>
         <h1 class="text-xl font-semibold">{{ t('otpTitle') }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ t('portalSent') }}</p>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">{{ t('portalSent') }}</p>
         <p class="mt-1 text-sm">{{ t('expiresIn', { time: remaining }) }}</p>
       </div>
       <Notice kind="error" :message="errorText" />

@@ -7,6 +7,7 @@ import SettingsLayout from '@/components/SettingsLayout.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import { BackupError, backups, type BackupOperation } from '@/backups/api'
+import { formatDateTime } from '@/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -94,7 +95,7 @@ onUnmounted(() => { generation++; clearTimeout(poll) })
             <div class="space-y-1">
               <div class="flex items-center gap-2">
                 <UiBadge :tone="stateTone(record.state)" role="status" class="capitalize">{{ record.state }}</UiBadge>
-                <span class="text-muted-foreground">{{ new Date(record.created.replace(' ', 'T')).toLocaleString() }}</span>
+                <span class="text-muted-foreground">{{ formatDateTime(record.created) }}</span>
               </div>
               <p v-if="record.error" class="text-destructive">{{ record.error }}</p>
             </div>

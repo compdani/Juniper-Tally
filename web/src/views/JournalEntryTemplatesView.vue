@@ -10,6 +10,7 @@ import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import {
   type ClassificationRow,
   type FundRow,
@@ -205,9 +206,9 @@ async function loadDetail(id: number): Promise<void> {
           debit: line.debit_cents > 0 ? money(line.debit_cents) : '',
           credit: line.credit_cents > 0 ? money(line.credit_cents) : '',
           memo: line.memo ?? '',
-          classId: line.class_id ?? null,
-          locationId: line.location_id ?? null,
-          fundId: line.fund_id ?? null,
+          classId: line.class_id || null,
+          locationId: line.location_id || null,
+          fundId: line.fund_id || null,
         }))
       : [emptyLine(), emptyLine()]
   } catch (err) {
@@ -411,7 +412,7 @@ watch(
 
         <div class="ui-card mt-6 overflow-x-auto min-w-0">
           <table class="ui-table table-fixed min-w-[32rem]" data-testid="journal-template-lines">
-            <thead class="bg-muted/40">
+            <thead class="bg-muted">
               <tr>
                 <th class="w-[27%] px-3 py-2 text-left font-medium">{{ t('journalTemplatesAccount') }}</th>
                 <th class="w-24 px-3 py-2 text-right font-medium">{{ t('journalTemplatesDebit') }}</th>
@@ -423,7 +424,7 @@ watch(
             <tbody>
               <template v-for="(line, index) in form.lines" :key="line.key">
                 <tr class="align-top border-t border-border">
-                  <td class="px-3 py-2 wrap-anywhere">
+                  <td class="px-3 py-2 wrap-break-word">
                     <UiAccountCombo
                       v-model="line.accountId"
                       :options="accountChoices"
@@ -432,8 +433,9 @@ watch(
                       :data-testid="`journal-template-account-${index}`"
                     />
                   </td>
-                  <td class="px-3 py-2 wrap-anywhere">
+                  <td class="px-3 py-2 wrap-break-word">
                     <input
+                      v-amount
                       v-model="line.debit"
                       class="ui-field px-2 py-1 text-right font-mono"
                       type="text"
@@ -442,8 +444,9 @@ watch(
                       :data-testid="`journal-template-debit-${index}`"
                     />
                   </td>
-                  <td class="px-3 py-2 wrap-anywhere">
+                  <td class="px-3 py-2 wrap-break-word">
                     <input
+                      v-amount
                       v-model="line.credit"
                       class="ui-field px-2 py-1 text-right font-mono"
                       type="text"
@@ -452,7 +455,7 @@ watch(
                       :data-testid="`journal-template-credit-${index}`"
                     />
                   </td>
-                  <td class="px-3 py-2 wrap-anywhere">
+                  <td class="px-3 py-2 wrap-break-word">
                     <input
                       v-model="line.memo"
                       class="ui-field px-2 py-1"
@@ -495,14 +498,14 @@ watch(
             </tbody>
             <tfoot class="border-t border-border bg-muted/30">
               <tr>
-                <td class="px-3 py-2 font-medium wrap-anywhere">{{ t('journalTemplatesTotals') }}</td>
+                <td class="px-3 py-2 font-medium wrap-break-word">{{ t('journalTemplatesTotals') }}</td>
                 <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums" data-testid="template-total-debits">
                   {{ money(totalDebits) }}
                 </td>
                 <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums" data-testid="template-total-credits">
                   {{ money(totalCredits) }}
                 </td>
-                <td class="px-3 py-2 text-sm text-muted-foreground wrap-anywhere" data-testid="template-balance">
+                <td class="px-3 py-2 text-sm text-muted-foreground wrap-break-word" data-testid="template-balance">
                   {{
                     difference === 0 && totalDebits > 0
                       ? t('journalTemplatesBalanced')
@@ -559,7 +562,7 @@ watch(
       </p>
       <div v-else class="ui-card mt-6 overflow-x-auto bg-card min-w-0">
         <table class="ui-table min-w-[31rem]" data-testid="journal-templates-table">
-          <thead class="border-b border-border bg-muted/40">
+          <thead class="border-b border-border bg-muted">
             <tr>
               <th class="px-3 py-2 font-medium">{{ t('journalTemplatesName') }}</th>
               <th class="px-3 py-2 text-right font-medium">{{ t('journalTemplatesLines') }}</th>
@@ -575,18 +578,18 @@ watch(
               class="border-t border-border"
               data-testid="journal-template-row"
             >
-              <td class="px-3 py-2 font-medium wrap-anywhere">
-                <button type="button" class="underline" @click="openEdit(template)">
+              <td class="px-3 py-2 font-medium wrap-break-word">
+                <button type="button" class="text-primary hover:underline" @click="openEdit(template)">
                   {{ template.name }}
                 </button>
               </td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ template.line_count }}</td>
-              <td class="px-3 py-2 wrap-anywhere">
+              <td class="px-3 py-2 wrap-break-word">
                 <span class="rounded-full bg-muted px-2 py-0.5 text-xs">
                   {{ template.is_active ? t('listsActive') : t('listsInactive') }}
                 </span>
               </td>
-              <td class="px-3 py-2 wrap-anywhere">
+              <td class="px-3 py-2 wrap-break-word">
                 <input
                   v-model="draftDate"
                   class="rounded-md border border-border bg-card px-2 py-1"

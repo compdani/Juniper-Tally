@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { trimQuantity, formatDate } from '@/format'
 import { useSalesListSearch } from '@/documents/useSalesListSearch'
 import SalesLineTable from '@/documents/SalesLineTable.vue'
 import SalesLineHeading from '@/documents/SalesLineHeading.vue'
@@ -31,6 +32,7 @@ import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
@@ -438,7 +440,7 @@ function populateForm(estimate: EstimateDetail): void {
   formDate.value = estimate.estimate_date
   formExpiry.value = estimate.expires_on ?? ''
   formPO.value = estimate.customer_po ?? ''
-  formTerms.value = estimate.terms_id ?? null
+  formTerms.value = estimate.terms_id || null
   formMemo.value = estimate.memo
   formMessage.value = estimate.customer_message
   formLines.value = estimate.lines.length
@@ -460,7 +462,7 @@ function lineToDraft(line: EstimateLine): LineDraft {
     fund_id: line.fund_id || null,
     description: line.description,
     service_date: line.service_date ?? '',
-    quantity: line.quantity,
+    quantity: trimQuantity(line.quantity),
     unit_price: centsToDecimalString(line.unit_price_cents),
     discount_pct: line.line_discount_pct ?? '',
   }
@@ -794,12 +796,12 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyEstimateFilters)
           </thead>
           <tbody role="rowgroup" class="divide-y divide-border">
             <tr role="row" v-for="estimate in estimates" :key="estimate.id" :data-testid="`estimate-row-${estimate.id}`">
-              <td role="cell" data-card="detail" class="px-4 py-2 whitespace-nowrap">{{ estimate.estimate_date }}</td>
+              <td role="cell" data-card="detail" class="px-4 py-2 whitespace-nowrap">{{ formatDate(estimate.estimate_date) }}</td>
               <td role="cell" data-card="title" class="px-4 py-2 font-mono">
-                <RouterLink :to="estimatePath(estimate.id)" class="underline whitespace-nowrap">{{ estimate.estimate_no }}</RouterLink>
+                <RouterLink :to="estimatePath(estimate.id)" class="text-primary hover:underline whitespace-nowrap">{{ estimate.estimate_no }}</RouterLink>
               </td>
               <td role="cell" data-card="detail" class="px-4 py-2">{{ estimate.contact_name }}</td>
-              <td role="cell" data-card="detail" class="px-4 py-2 whitespace-nowrap">{{ estimate.expires_on || '—' }}</td>
+              <td role="cell" data-card="detail" class="px-4 py-2 whitespace-nowrap">{{ formatDate(estimate.expires_on) || '—' }}</td>
               <td role="cell" data-card="amount" class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(estimate.total_cents) }}</td>
               <td role="cell" data-card="badge" class="px-4 py-2">
                 <UiBadge :data-testid="`estimate-status-${estimate.id}`" :tone="estimate.effective_status === 'pending' ? 'warning' : estimate.effective_status === 'accepted' ? 'info' : estimate.effective_status === 'rejected' ? 'danger' : estimate.effective_status === 'converted' ? 'positive' : 'neutral'">{{ statusLabel(estimate.effective_status) }}</UiBadge>
@@ -921,7 +923,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyEstimateFilters)
                 <td role="cell">
                   <label class="block min-w-0 text-sm">
                     <span class="sales-line-label"><span>{{ t('estimatesLineUnitPrice') }}</span></span>
-                    <input v-model="line.unit_price" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-unit-price' : undefined" />
+                    <input v-amount v-model="line.unit_price" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'estimate-line-unit-price' : undefined" />
                   </label>
                 </td>
                 <td role="cell">
@@ -1057,8 +1059,8 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyEstimateFilters)
               {{ statusLabel(current.effective_status) }}
             </span>
           </p>
-          <p class="text-sm"><span class="text-muted-foreground">{{ t('estimatesDate') }}:</span> {{ current.estimate_date }}</p>
-          <p class="text-sm"><span class="text-muted-foreground">{{ t('estimatesExpiresOn') }}:</span> {{ current.expires_on || '—' }}</p>
+          <p class="text-sm"><span class="text-muted-foreground">{{ t('estimatesDate') }}:</span> {{ formatDate(current.estimate_date) }}</p>
+          <p class="text-sm"><span class="text-muted-foreground">{{ t('estimatesExpiresOn') }}:</span> {{ formatDate(current.expires_on) || '—' }}</p>
           <p v-if="current.customer_po" class="text-sm"><span class="text-muted-foreground">{{ t('estimatesCustomerPO') }}:</span> {{ current.customer_po }}</p>
           <p v-if="current.converted_invoice_id" class="text-sm">{{ t('estimatesLinkedInvoice') }} #{{ current.converted_invoice_id }}</p>
           <DocumentPrintButton :company="slug" :path="`sales-orders/${current.converted_sales_order_id}/print`" v-if="current.converted_sales_order_id" label="Print sales order" />
@@ -1084,8 +1086,8 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyEstimateFilters)
             <tbody class="divide-y divide-border">
               <tr v-for="line in current.lines" :key="line.id">
                 <td class="px-4 py-2">{{ line.description || '—' }}</td>
-                <td class="px-4 py-2">{{ line.service_date || '—' }}</td>
-                <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ line.quantity }}</td>
+                <td class="px-4 py-2">{{ formatDate(line.service_date) || '—' }}</td>
+                <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ trimQuantity(line.quantity) }}</td>
                 <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(line.unit_price_cents) }}</td>
                 <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(line.line_discount_cents) }}</td>
                 <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(line.line_tax_cents + line.secondary_tax_cents) }}</td>

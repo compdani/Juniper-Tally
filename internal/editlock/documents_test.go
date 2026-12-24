@@ -87,7 +87,7 @@ func TestDepositChequeAndItemLeasesFollowWebSections(t *testing.T) {
 		name, scope, noun string
 	}{
 		{editlock.ResourceDeposits, "deposits:write", "deposit"},
-		{editlock.ResourceCheques, "cheques:write", "cheque"},
+		{editlock.ResourceCheques, "cheques:write", "check"},
 		{editlock.ResourceItems, "items:write", "item"},
 	} {
 		scope, scopeOK := editlock.RequiredWriteScope(resource.name)

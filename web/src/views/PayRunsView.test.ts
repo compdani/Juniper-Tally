@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatDate } from '@/format'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -312,7 +313,7 @@ describe('PayRunsView', () => {
 
     const table = wrapper.get('[data-testid="pay-run-table"]').text()
     expect(table).toContain('PR-000001')
-    expect(table).toContain('2026-03-01 – 2026-03-14')
+    expect(table).toContain(`${formatDate('2026-03-01')} – ${formatDate('2026-03-14')}`)
     expect(wrapper.get('[data-testid="run-status-1"]').text()).toBe('Draft')
     expect(wrapper.get('[data-testid="run-status-2"]').text()).toBe('Posted')
     expect(wrapper.get('[data-testid="run-status-3"]').text()).toBe('Void')

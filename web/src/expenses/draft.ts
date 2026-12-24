@@ -101,13 +101,13 @@ export function expenseLineFromResult(line: ExpenseLineResult, key: number): Exp
     accountId: line.account_id,
     description: line.description,
     amount: centsField(line.amount_cents),
-    taxCodeId: line.tax_code_id ?? null,
+    taxCodeId: line.tax_code_id || null,
     taxOverride: overrideField(line.tax_override_cents),
-    secondaryTaxCodeId: line.secondary_tax_code_id ?? null,
+    secondaryTaxCodeId: line.secondary_tax_code_id || null,
     secondaryTaxOverride: overrideField(line.secondary_tax_override_cents),
-    classId: line.class_id ?? null,
-    locationId: line.location_id ?? null,
-    fundId: line.fund_id ?? null,
+    classId: line.class_id || null,
+    locationId: line.location_id || null,
+    fundId: line.fund_id || null,
   }
 }
 

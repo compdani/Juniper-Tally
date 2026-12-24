@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { identifierLabel } from '@/format'
+import { identifierLabel, formatDate } from '@/format'
 import TaxReturnLedgerLines from '@/components/TaxReturnLedgerLines.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -16,6 +16,7 @@ import { cachedMe } from '@/auth/session'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import {
@@ -189,7 +190,7 @@ const reconciliationReturnRows = computed(() => {
 const reconciliationLedgerRows = computed(() => {
   const r = reconciliation.value ?? {}
   const rows = [
-    { label: t('taxReconciliationOpening', { date: detail.value?.return.period_start ?? '' }), cents: r.opening_cents ?? 0, always: true },
+    { label: t('taxReconciliationOpening', { date: formatDate(detail.value?.return.period_start) }), cents: r.opening_cents ?? 0, always: true },
     { label: t('taxReconciliationOpeningEntries'), cents: r.opening_entries_cents ?? 0, always: false },
     { label: t('taxReconciliationPayments'), cents: r.payments_cents ?? 0, always: true },
     { label: t('taxCollected'), cents: r.collected_cents ?? 0, always: true },
@@ -743,8 +744,8 @@ onMounted(loadInitial)
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
         <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ pageTitle }}</h1>
-        <p v-if="isIndex" class="mt-1 text-sm text-muted-foreground">Filed sales tax and other tax returns. Each filing is a frozen audit-ready snapshot of the transactions that contributed to the return.</p>
-        <p v-else-if="isShow && detail" class="mt-1 text-sm text-muted-foreground">{{ agencyName }} · {{ detail.return.period_start }} → {{ detail.return.period_end }}</p>
+        <p v-if="isIndex" class="mt-1 max-w-prose text-sm text-muted-foreground">Filed sales tax and other tax returns. Each filing is a frozen audit-ready snapshot of the transactions that contributed to the return.</p>
+        <p v-else-if="isShow && detail" class="mt-1 text-sm text-muted-foreground">{{ agencyName }} · {{ formatDate(detail.return.period_start) }} → {{ formatDate(detail.return.period_end) }}</p>
         <p v-else-if="isForm" class="mt-1 text-sm text-muted-foreground">Pick a tax agency and period, check the figures and adjustments, and reconcile them to the ledger before filing.</p>
       </div>
       <RouterLink
@@ -819,23 +820,23 @@ onMounted(loadInitial)
           </thead>
           <tbody>
             <tr v-if="!returns.length">
-              <td colspan="8" class="px-3 py-6 text-center text-muted-foreground wrap-anywhere">{{ t('billPaymentsEmpty') }}</td>
+              <td colspan="8" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('billPaymentsEmpty') }}</td>
             </tr>
             <tr v-for="item in returns" :key="item.id" class="border-t border-border">
-              <td class="whitespace-nowrap">{{ item.period_end }}</td>
-              <td class="px-3 py-2 font-mono wrap-anywhere">
-                <RouterLink :to="{ name: 'tax-returns-show', params: { company: slug, id: String(item.id) } }" class="underline">
+              <td class="whitespace-nowrap">{{ formatDate(item.period_end) }}</td>
+              <td class="px-3 py-2 font-mono wrap-break-word">
+                <RouterLink :to="{ name: 'tax-returns-show', params: { company: slug, id: String(item.id) } }" class="text-primary hover:underline">
                   {{ item.tax_return_no || `#${item.id}` }}
                 </RouterLink>
               </td>
-              <td class="px-3 py-2 wrap-anywhere">
+              <td class="px-3 py-2 wrap-break-word">
                 {{ agencies.find((agency) => agency.id === item.tax_agency_id)?.name || item.tax_agency_id }}
               </td>
-              <td class="whitespace-nowrap">{{ item.period_start }} → {{ item.period_end }}</td>
+              <td class="whitespace-nowrap">{{ formatDate(item.period_start) }} → {{ formatDate(item.period_end) }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(item.sales_tax_cents) }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(item.input_tax_cents) }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(item.net_tax_cents) }}</td>
-              <td class="px-3 py-2 wrap-anywhere">
+              <td class="px-3 py-2 wrap-break-word">
                 <UiBadge :tone="item.status === 'filed' ? 'positive' : ['prepared', 'draft'].includes(item.status) ? 'warning' : 'neutral'">
                   {{ statusLabel(item.status) }}
                 </UiBadge>
@@ -871,12 +872,12 @@ onMounted(loadInitial)
               <table class="ui-table" data-testid="agency-table">
                 <thead class="bg-muted"><tr><th class="px-3 py-2">{{ t('taxColAgencyName') }}</th><th class="px-3 py-2">{{ t('taxColRegistration') }}</th><th class="px-3 py-2">{{ t('taxColLiabilityAccount') }}</th><th class="px-3 py-2">{{ t('taxColActive') }}</th></tr></thead>
                 <tbody>
-                  <tr v-if="!agencies.length"><td colspan="4" class="px-3 py-6 text-center text-muted-foreground wrap-anywhere">{{ t('taxAgenciesEmpty') }}</td></tr>
+                  <tr v-if="!agencies.length"><td colspan="4" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('taxAgenciesEmpty') }}</td></tr>
                   <tr v-for="agency in agencies" :key="agency.id" class="border-t border-border" :data-testid="`agency-row-${agency.id}`">
-                    <td class="px-3 py-2 font-medium wrap-anywhere">{{ agency.name }}</td>
-                    <td class="px-3 py-2 wrap-anywhere">{{ agency.registration_number || '—' }}</td>
-                    <td class="px-3 py-2 font-mono tabular-nums wrap-anywhere">{{ agency.liability_account_id }}</td>
-                    <td class="px-3 py-2 wrap-anywhere">{{ agency.is_active ? t('taxActiveYes') : t('taxActiveNo') }}</td>
+                    <td class="px-3 py-2 font-medium wrap-break-word">{{ agency.name }}</td>
+                    <td class="px-3 py-2 wrap-break-word">{{ agency.registration_number || '—' }}</td>
+                    <td class="px-3 py-2 font-mono tabular-nums wrap-break-word">{{ agency.liability_account_id }}</td>
+                    <td class="px-3 py-2 wrap-break-word">{{ agency.is_active ? t('taxActiveYes') : t('taxActiveNo') }}</td>
                   </tr>
                 </tbody>
               </table>
@@ -908,13 +909,13 @@ onMounted(loadInitial)
               <table class="ui-table" data-testid="tax-code-table">
                 <thead class="bg-muted"><tr><th class="px-3 py-2">{{ t('taxColCode') }}</th><th class="px-3 py-2">{{ t('taxColCodeName') }}</th><th class="px-3 py-2">{{ t('taxColAgencyName') }}</th><th class="px-3 py-2 text-right">{{ t('taxColRate') }}</th><th class="px-3 py-2">{{ t('taxColRecoverable') }}</th></tr></thead>
                 <tbody>
-                  <tr v-if="!codes.length"><td colspan="5" class="px-3 py-6 text-center text-muted-foreground wrap-anywhere">{{ t('taxCodesEmpty') }}</td></tr>
+                  <tr v-if="!codes.length"><td colspan="5" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('taxCodesEmpty') }}</td></tr>
                   <tr v-for="code in codes" :key="code.id" class="border-t border-border" :data-testid="`code-row-${code.id}`">
-                    <td class="px-3 py-2 font-medium wrap-anywhere">{{ code.code }}</td>
-                    <td class="px-3 py-2 wrap-anywhere">{{ code.name }}</td>
-                    <td class="px-3 py-2 wrap-anywhere">{{ agencies.find((agency) => agency.id === code.tax_agency_id)?.name || code.tax_agency_id }}</td>
+                    <td class="px-3 py-2 font-medium wrap-break-word">{{ code.code }}</td>
+                    <td class="px-3 py-2 wrap-break-word">{{ code.name }}</td>
+                    <td class="px-3 py-2 wrap-break-word">{{ agencies.find((agency) => agency.id === code.tax_agency_id)?.name || code.tax_agency_id }}</td>
                     <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{{ code.rate }}%</td>
-                    <td class="px-3 py-2 wrap-anywhere">{{ code.is_recoverable ? t('taxActiveYes') : t('taxActiveNo') }}</td>
+                    <td class="px-3 py-2 wrap-break-word">{{ code.is_recoverable ? t('taxActiveYes') : t('taxActiveNo') }}</td>
                   </tr>
                 </tbody>
               </table>
@@ -980,9 +981,9 @@ onMounted(loadInitial)
           <table class="ui-table">
             <thead class="bg-muted"><tr><th class="px-3 py-2">{{ t('taxInclude') }}</th><th class="px-3 py-2">{{ t('billPaymentsDate') }}</th><th class="px-3 py-2">{{ t('assetsEntry') }}</th><th class="px-3 py-2">{{ t('taxBucket') }}</th><th class="px-3 py-2 text-right">{{ t('assetsAmount') }}</th></tr></thead>
             <tbody>
-              <tr v-if="!(formPreview?.lines ?? []).length"><td colspan="5" class="px-3 py-6 text-center text-muted-foreground wrap-anywhere">{{ t('taxNoLines') }}</td></tr>
+              <tr v-if="!(formPreview?.lines ?? []).length"><td colspan="5" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('taxNoLines') }}</td></tr>
               <tr v-for="line in formPreview?.lines ?? []" :key="line.journal_line_id" class="border-t border-border">
-                <td class="px-3 py-2 wrap-anywhere">
+                <td class="px-3 py-2 wrap-break-word">
                   <input
                     type="checkbox"
                     :checked="!formExcluded.includes(line.journal_line_id)"
@@ -990,16 +991,16 @@ onMounted(loadInitial)
                     @change="toggleLine(line.journal_line_id)"
                   />
                 </td>
-                <td class="px-3 py-2 wrap-anywhere">{{ line.entry_date }}</td>
-                <td class="px-3 py-2 font-mono wrap-anywhere">{{ line.entry_no }}</td>
-                <td class="px-3 py-2 wrap-anywhere">{{ identifierLabel(line.bucket) }}</td>
+                <td class="px-3 py-2 wrap-break-word">{{ formatDate(line.entry_date) }}</td>
+                <td class="px-3 py-2 font-mono wrap-break-word">{{ line.entry_no }}</td>
+                <td class="px-3 py-2 wrap-break-word">{{ identifierLabel(line.bucket) }}</td>
                 <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(line.amount_cents) }}</td>
               </tr>
             </tbody>
           </table>
         </div>
         <TaxReturnLedgerLines :company="slug" :lines="formPreview?.ledger_only_lines" />
-        <div v-if="difference !== 0" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" data-testid="tax-difference">
+        <div v-if="difference !== 0" class="mt-4 rounded-lg border border-warning bg-warning-bg p-4 text-sm text-warning-foreground" data-testid="tax-difference">
           <p>{{ t('taxDifference', { amount: formatCents(difference) }) }}</p>
           <label class="mt-2 flex items-center gap-2">
             <input type="checkbox" :checked="acceptDifference" data-testid="tax-accept-difference" @change="acceptDiff" />
@@ -1013,34 +1014,36 @@ onMounted(loadInitial)
           <h2 class="text-lg font-semibold">{{ t('taxAdjustments') }}</h2>
           <button type="button" class="ui-button ui-button-outline" @click="addAdjustment">{{ t('taxAddAdjustment') }}</button>
         </div>
-        <table class="ui-table mt-3">
+        <div class="ui-table-scroll mt-3">
+        <table class="ui-table">
           <thead class="bg-muted"><tr><th class="px-3 py-2">{{ t('taxAdjustmentKind') }}</th><th class="px-3 py-2">{{ t('taxAdjustmentAccount') }}</th><th class="px-3 py-2 text-right">{{ t('taxAdjustmentAmount') }}</th><th class="px-3 py-2">{{ t('taxAdjustmentMemo') }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="(adjustment, index) in formAdjustments" :key="index" class="border-t border-border">
-              <td class="px-3 py-2 wrap-anywhere">
+              <td class="px-3 py-2 wrap-break-word">
                 <select v-model="adjustment.kind" class="ui-field px-2 py-1">
                   <option value="collected">{{ t('taxCollected') }}</option>
                   <option value="paid">{{ t('taxPaid') }}</option>
                   <option value="other">{{ t('taxOther') }}</option>
                 </select>
               </td>
-              <td class="px-3 py-2 wrap-anywhere">
+              <td class="px-3 py-2 wrap-break-word">
                 <select v-model.number="adjustment.account_id" class="ui-field px-2 py-1">
                   <option v-for="account in adjustmentAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
                 </select>
               </td>
-              <td class="px-3 py-2 wrap-anywhere">
-                <input :value="adjustmentAmount(adjustment)" class="ui-field px-2 py-1 text-right font-mono" inputmode="decimal" @input="setAdjustmentAmount(adjustment, $event)" />
+              <td class="px-3 py-2 wrap-break-word">
+                <input v-amount :value="adjustmentAmount(adjustment)" class="ui-field px-2 py-1 text-right font-mono" inputmode="decimal" @change="setAdjustmentAmount(adjustment, $event)" />
               </td>
-              <td class="px-3 py-2 wrap-anywhere">
+              <td class="px-3 py-2 wrap-break-word">
                 <input v-model="adjustment.memo" class="ui-field px-2 py-1" />
               </td>
-              <td class="px-3 py-2 wrap-anywhere">
-                <button type="button" class="text-sm underline" @click="removeAdjustment(index)">{{ t('taxRemoveAdjustment') }}</button>
+              <td class="px-3 py-2 wrap-break-word">
+                <button type="button" class="text-primary hover:underline text-sm" @click="removeAdjustment(index)">{{ t('taxRemoveAdjustment') }}</button>
               </td>
             </tr>
           </tbody>
         </table>
+        </div>
       </div>
 
       <p v-if="formError" class="text-sm text-destructive">{{ formError }}</p>
@@ -1062,7 +1065,7 @@ onMounted(loadInitial)
         <div class="mt-2 flex flex-wrap items-center gap-2">
           <span class="inline-block rounded-full px-2 py-0.5 text-xs font-medium" :class="statusClass(detail.return.status)">{{ statusLabel(detail.return.status) }}</span>
           <span v-if="detail.return.filing_reference" class="rounded-full border border-border px-2 py-0.5 text-xs">{{ t('taxFilingReferenceShort') }}: <span class="font-mono">{{ detail.return.filing_reference }}</span></span>
-          <span v-if="detail.return.filed_at" class="text-xs text-muted-foreground">{{ t('taxFiledAt', { date: detail.return.filed_at }) }}</span>
+          <span v-if="detail.return.filed_at" class="text-xs text-muted-foreground">{{ t('taxFiledAt', { date: formatDate(detail.return.filed_at) }) }}</span>
         </div>
         <div class="mt-3 grid gap-3 sm:grid-cols-4">
           <div><div class="text-xs text-muted-foreground">{{ t('taxCollected') }}</div><div class="font-mono">{{ formatCents(detail.return.collected_cents) }}</div></div>
@@ -1076,14 +1079,14 @@ onMounted(loadInitial)
         <table class="ui-table">
           <thead class="bg-muted"><tr><th class="px-3 py-2">{{ t('billPaymentsDate') }}</th><th class="px-3 py-2">{{ t('assetsEntry') }}</th><th class="px-3 py-2">{{ t('taxDocument') }}</th><th class="px-3 py-2">{{ t('taxBucket') }}</th><th class="px-3 py-2 text-right">{{ t('assetsAmount') }}</th></tr></thead>
           <tbody>
-            <tr v-if="!(detail.return.lines ?? []).length"><td colspan="5" class="px-3 py-6 text-center text-muted-foreground wrap-anywhere">{{ t('taxNoLines') }}</td></tr>
+            <tr v-if="!(detail.return.lines ?? []).length"><td colspan="5" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('taxNoLines') }}</td></tr>
             <tr v-for="line in detail.return.lines ?? []" :key="line.journal_line_id" class="border-t border-border" :class="{ 'text-muted-foreground': line.excluded }">
-              <td class="px-3 py-2 wrap-anywhere">{{ line.entry_date }}</td>
-              <td class="px-3 py-2 font-mono wrap-anywhere">
-                <RouterLink :to="{ name: 'accounting-journals', params: { company: slug, entry: String(line.journal_entry_id) } }" class="underline">{{ line.entry_no }}</RouterLink>
+              <td class="px-3 py-2 wrap-break-word">{{ formatDate(line.entry_date) }}</td>
+              <td class="px-3 py-2 font-mono wrap-break-word">
+                <RouterLink :to="{ name: 'accounting-journals', params: { company: slug, entry: String(line.journal_entry_id) } }" class="text-primary hover:underline">{{ line.entry_no }}</RouterLink>
               </td>
-              <td class="px-3 py-2 wrap-anywhere">{{ line.doc_label || '—' }}</td>
-              <td class="px-3 py-2 wrap-anywhere">{{ identifierLabel(line.bucket) }}</td>
+              <td class="px-3 py-2 wrap-break-word">{{ line.doc_label || '—' }}</td>
+              <td class="px-3 py-2 wrap-break-word">{{ identifierLabel(line.bucket) }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(line.amount_cents) }}</td>
             </tr>
           </tbody>
@@ -1097,10 +1100,10 @@ onMounted(loadInitial)
             <thead class="bg-muted"><tr><th class="px-3 py-2">{{ t('taxAdjustmentKind') }}</th><th class="px-3 py-2">{{ t('taxAdjustmentAccount') }}</th><th class="px-3 py-2">{{ t('taxAdjustmentMemo') }}</th><th class="px-3 py-2">{{ t('taxAdjustmentLedger') }}</th><th class="px-3 py-2 text-right">{{ t('assetsAmount') }}</th></tr></thead>
             <tbody>
               <tr v-for="(adjustment, index) in detail.return.adjustments ?? []" :key="adjustment.id ?? index" class="border-t border-border">
-                <td class="px-3 py-2 wrap-anywhere">{{ adjustmentKindLabel(adjustment.kind) }}</td>
-                <td class="px-3 py-2 wrap-anywhere">{{ accountLabelByID(adjustment.account_id) || '—' }}</td>
-                <td class="px-3 py-2 wrap-anywhere">{{ adjustment.memo || '—' }}</td>
-                <td class="px-3 py-2 text-muted-foreground wrap-anywhere">{{ adjustment.account_id === payableAccountID ? t('taxAdjustmentNoLedgerEntry') : t('taxAdjustmentPostedOnFiling') }}</td>
+                <td class="px-3 py-2 wrap-break-word">{{ adjustmentKindLabel(adjustment.kind) }}</td>
+                <td class="px-3 py-2 wrap-break-word">{{ accountLabelByID(adjustment.account_id) || '—' }}</td>
+                <td class="px-3 py-2 wrap-break-word">{{ adjustment.memo || '—' }}</td>
+                <td class="px-3 py-2 text-muted-foreground wrap-break-word">{{ adjustment.account_id === payableAccountID ? t('taxAdjustmentNoLedgerEntry') : t('taxAdjustmentPostedOnFiling') }}</td>
                 <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(adjustment.amount_cents) }}</td>
               </tr>
             </tbody>
@@ -1118,23 +1121,23 @@ onMounted(loadInitial)
         </div>
         <div class="grid grid-cols-1 divide-y divide-border md:grid-cols-2 md:divide-x md:divide-y-0">
           <div class="p-4">
-            <div class="mb-2 text-xs font-medium uppercase text-muted-foreground">{{ t('taxReturn') }}</div>
+            <div class="mb-2 text-xs font-medium text-muted-foreground">{{ t('taxReturn') }}</div>
             <dl class="space-y-1 text-sm">
               <div v-for="row in reconciliationReturnRows" :key="row.label" class="flex justify-between gap-4"><dt>{{ row.label }}</dt><dd class="font-mono">{{ formatCents(row.cents) }}</dd></div>
               <div class="flex justify-between gap-4 border-t border-border pt-1 font-semibold"><dt>{{ t('taxNet') }}</dt><dd class="font-mono">{{ formatCents(reconciliation.return_net_cents ?? detail.return.net_cents) }}</dd></div>
             </dl>
           </div>
           <div class="p-4">
-            <div class="mb-2 text-xs font-medium uppercase text-muted-foreground">{{ t('taxLedger') }}</div>
+            <div class="mb-2 text-xs font-medium text-muted-foreground">{{ t('taxLedger') }}</div>
             <dl class="space-y-1 text-sm">
               <div v-for="row in reconciliationLedgerRows" :key="row.label" class="flex justify-between gap-4"><dt>{{ row.label }}</dt><dd class="font-mono">{{ formatCents(row.cents) }}</dd></div>
-              <div class="flex justify-between gap-4 border-t border-border pt-1"><dt>{{ t('taxReconciliationClosing', { date: detail.return.period_end }) }}</dt><dd class="font-mono">{{ formatCents(reconciliation.closing_cents ?? 0) }}</dd></div>
+              <div class="flex justify-between gap-4 border-t border-border pt-1"><dt>{{ t('taxReconciliationClosing', { date: formatDate(detail.return.period_end) }) }}</dt><dd class="font-mono">{{ formatCents(reconciliation.closing_cents ?? 0) }}</dd></div>
               <div v-if="(reconciliation.to_post_cents ?? 0) !== 0" class="flex justify-between gap-4"><dt>{{ t('taxReconciliationToPost') }}</dt><dd class="font-mono">{{ formatCents(reconciliation.to_post_cents ?? 0) }}</dd></div>
               <div class="flex justify-between gap-4 border-t border-border pt-1 font-semibold"><dt>{{ t('taxReconciliationProjected') }}</dt><dd class="font-mono">{{ formatCents(reconciliation.projected_cents ?? 0) }}</dd></div>
             </dl>
           </div>
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-sm" :class="(reconciliation.difference_cents ?? 0) === 0 ? 'bg-positive-bg' : 'bg-amber-50 text-amber-900'">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-sm" :class="(reconciliation.difference_cents ?? 0) === 0 ? 'bg-positive-bg' : 'bg-warning-bg text-warning-foreground'">
           <span class="font-semibold">{{ t('taxReconciliationDifference') }}</span>
           <span class="font-mono font-semibold" data-testid="reconciliation-difference">{{ formatCents(reconciliation.difference_cents ?? 0) }}</span>
           <span v-if="(reconciliation.accepted_difference_cents ?? 0) !== 0" class="w-full text-xs text-muted-foreground">{{ t('taxReconciliationAccepted') }}</span>
@@ -1161,47 +1164,49 @@ onMounted(loadInitial)
 
       <div class="ui-card p-4">
         <h2 class="text-lg font-semibold">{{ t('taxPayments') }}</h2>
-        <table class="ui-table mt-3">
+        <div class="ui-table-scroll mt-3">
+        <table class="ui-table">
           <thead class="bg-muted"><tr><th class="px-3 py-2">{{ t('billPaymentsDate') }}</th><th class="px-3 py-2">{{ t('billPaymentsNumber') }}</th><th class="px-3 py-2">{{ t('taxPaymentDirection') }}</th><th class="px-3 py-2 text-right">{{ t('taxPaymentNet') }}</th><th class="px-3 py-2 text-right">{{ t('taxPaymentAddOns') }}</th><th class="px-3 py-2 text-right">{{ t('assetsAmount') }}</th><th class="px-3 py-2">{{ t('billPaymentsStatus') }}</th><th></th></tr></thead>
           <tbody>
-            <tr v-if="!filedPayments.length"><td colspan="8" class="px-3 py-6 text-center text-muted-foreground wrap-anywhere">{{ t('taxPaymentsEmpty') }}</td></tr>
+            <tr v-if="!filedPayments.length"><td colspan="8" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('taxPaymentsEmpty') }}</td></tr>
             <tr v-for="payment in filedPayments" :key="payment.id" class="border-t border-border">
-              <td class="px-3 py-2 wrap-anywhere">{{ payment.payment_date }}</td>
-              <td class="px-3 py-2 font-mono wrap-anywhere">
-                <RouterLink :to="{ name: 'tax-returns-payment-show', params: { company: slug, id: String(detail.return.id), payment: String(payment.id) } }" class="underline">{{ payment.payment_no }}</RouterLink>
+              <td class="px-3 py-2 wrap-break-word">{{ formatDate(payment.payment_date) }}</td>
+              <td class="px-3 py-2 font-mono wrap-break-word">
+                <RouterLink :to="{ name: 'tax-returns-payment-show', params: { company: slug, id: String(detail.return.id), payment: String(payment.id) } }" class="text-primary hover:underline">{{ payment.payment_no }}</RouterLink>
               </td>
-              <td class="px-3 py-2 wrap-anywhere">{{ paymentDirectionLabel(payment.direction) }}</td>
+              <td class="px-3 py-2 wrap-break-word">{{ paymentDirectionLabel(payment.direction) }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(payment.net_amount_cents) }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents((payment.penalty_cents ?? 0) + (payment.interest_cents ?? 0) + (payment.commission_cents ?? 0)) }}</td>
               <td class="px-3 py-2 text-right font-mono font-semibold whitespace-nowrap tabular-nums">{{ formatCents(payment.total_cents) }}</td>
-              <td class="px-3 py-2 wrap-anywhere">{{ statusLabel(payment.status) }}</td>
+              <td class="px-3 py-2 wrap-break-word">{{ statusLabel(payment.status) }}</td>
               <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                <button v-if="payment.status === 'draft'" type="button" class="text-sm underline" @click="postPayment(payment)">{{ t('taxPaymentPost') }}</button>
-                <button v-if="payment.status === 'draft'" type="button" class="ml-2 text-sm underline" @click="deletePayment(payment)">{{ t('taxPaymentDelete') }}</button>
-                <button v-if="payment.status === 'posted'" type="button" class="text-sm underline" @click="deletePayment(payment)">{{ t('taxPaymentDelete') }}</button>
+                <button v-if="payment.status === 'draft'" type="button" class="text-primary hover:underline text-sm" @click="postPayment(payment)">{{ t('taxPaymentPost') }}</button>
+                <button v-if="payment.status === 'draft'" type="button" class="text-primary hover:underline ml-2 text-sm" @click="deletePayment(payment)">{{ t('taxPaymentDelete') }}</button>
+                <button v-if="payment.status === 'posted'" type="button" class="text-primary hover:underline text-sm" @click="deletePayment(payment)">{{ t('taxPaymentDelete') }}</button>
               </td>
             </tr>
           </tbody>
         </table>
+        </div>
       </div>
     </section>
 
     <section v-else-if="isPaymentForm && detail" class="mt-6" data-testid="tax-payment-form">
       <form class="ui-card bg-card p-5" @submit.prevent="savePayment">
-        <p class="mt-1 text-sm text-muted-foreground">{{ detail.return.tax_return_no }} · {{ agencyName }} · {{ detail.return.period_start }} → {{ detail.return.period_end }}</p>
+        <p class="mt-1 text-sm text-muted-foreground">{{ detail.return.tax_return_no }} · {{ agencyName }} · {{ formatDate(detail.return.period_start) }} → {{ formatDate(detail.return.period_end) }}</p>
         <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label class="text-sm font-medium">{{ t('billPaymentsDate') }}<input v-model="paymentForm.payment_date" type="date" class="ui-field mt-1 px-3 py-2" /></label>
           <label class="text-sm font-medium">{{ t('taxPaymentDirection') }}<select v-model="paymentForm.direction" data-testid="tax-payment-direction" class="ui-field mt-1 px-3 py-2"><option value="outgoing">{{ t('taxPaymentOutgoing') }}</option><option value="incoming">{{ t('taxPaymentIncoming') }}</option></select></label>
           <label class="text-sm font-medium">{{ t('taxPaymentBank') }}<select v-model.number="paymentForm.bank_account_id" class="ui-field mt-1 px-3 py-2"><option v-for="account in options?.bank_accounts ?? []" :key="account.id" :value="account.id">{{ account.label }}</option></select></label>
           <label class="text-sm font-medium">{{ t('taxPaymentNumber') }}<input v-model="paymentForm.payment_no" class="ui-field mt-1 px-3 py-2 font-mono" data-testid="tax-payment-number" /></label>
           <label class="text-sm font-medium">{{ t('taxPaymentMethod') }}<select v-model.number="paymentForm.payment_method_id" class="ui-field mt-1 px-3 py-2" data-testid="tax-payment-method"><option :value="undefined">—</option><option v-for="method in options?.payment_methods ?? []" :key="method.id" :value="method.id">{{ method.name }}</option></select></label>
-          <label class="text-sm font-medium">{{ paymentIncoming ? t('taxPaymentRefundAmount') : t('taxPaymentAmount') }}<input :value="paymentForm.net_amount_cents ? centsToDecimalString(paymentForm.net_amount_cents) : ''" data-testid="tax-payment-net" class="ui-field mt-1 px-3 py-2 text-right font-mono" inputmode="decimal" @input="paymentForm.net_amount_cents = parseDecimalToCents(($event.target as HTMLInputElement).value) ?? 0" /></label>
-          <label class="text-sm font-medium">{{ paymentIncoming ? t('taxPaymentInterestReceived') : t('taxPaymentInterestPaid') }}<input :value="paymentForm.interest_cents ? centsToDecimalString(paymentForm.interest_cents) : ''" data-testid="tax-payment-interest" class="ui-field mt-1 px-3 py-2 text-right font-mono" inputmode="decimal" @input="paymentForm.interest_cents = parseDecimalToCents(($event.target as HTMLInputElement).value) ?? 0" /></label>
+          <label class="text-sm font-medium">{{ paymentIncoming ? t('taxPaymentRefundAmount') : t('taxPaymentAmount') }}<input :value="paymentForm.net_amount_cents ? centsToDecimalString(paymentForm.net_amount_cents) : ''" data-testid="tax-payment-net" class="ui-field mt-1 px-3 py-2 text-right font-mono" inputmode="decimal" @change="paymentForm.net_amount_cents = parseDecimalToCents(($event.target as HTMLInputElement).value) ?? 0" /></label>
+          <label class="text-sm font-medium">{{ paymentIncoming ? t('taxPaymentInterestReceived') : t('taxPaymentInterestPaid') }}<input :value="paymentForm.interest_cents ? centsToDecimalString(paymentForm.interest_cents) : ''" data-testid="tax-payment-interest" class="ui-field mt-1 px-3 py-2 text-right font-mono" inputmode="decimal" @change="paymentForm.interest_cents = parseDecimalToCents(($event.target as HTMLInputElement).value) ?? 0" /></label>
           <label v-if="(paymentForm.interest_cents ?? 0) > 0" class="text-sm font-medium">{{ paymentIncoming ? t('taxPaymentInterestIncomeAccount') : t('taxPaymentInterestAccount') }}<select v-model.number="paymentForm.interest_account_id" data-testid="tax-payment-interest-account" class="ui-field mt-1 px-3 py-2"><option :value="undefined">{{ paymentIncoming ? t('taxPaymentChooseIncome') : t('taxPaymentChooseExpense') }}</option><option v-for="account in paymentInterestAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option></select></label>
           <template v-if="!paymentIncoming">
-            <label class="text-sm font-medium">{{ t('taxPaymentPenalty') }}<input :value="paymentForm.penalty_cents ? centsToDecimalString(paymentForm.penalty_cents) : ''" data-testid="tax-payment-penalty" class="ui-field mt-1 px-3 py-2 text-right font-mono" inputmode="decimal" @input="paymentForm.penalty_cents = parseDecimalToCents(($event.target as HTMLInputElement).value) ?? 0" /></label>
+            <label class="text-sm font-medium">{{ t('taxPaymentPenalty') }}<input :value="paymentForm.penalty_cents ? centsToDecimalString(paymentForm.penalty_cents) : ''" data-testid="tax-payment-penalty" class="ui-field mt-1 px-3 py-2 text-right font-mono" inputmode="decimal" @change="paymentForm.penalty_cents = parseDecimalToCents(($event.target as HTMLInputElement).value) ?? 0" /></label>
             <label v-if="(paymentForm.penalty_cents ?? 0) > 0" class="text-sm font-medium">{{ t('taxPaymentPenaltyAccount') }}<select v-model.number="paymentForm.penalty_account_id" data-testid="tax-payment-penalty-account" class="ui-field mt-1 px-3 py-2"><option :value="undefined">{{ t('taxPaymentChooseExpense') }}</option><option v-for="account in expenseAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option></select></label>
-            <label class="text-sm font-medium">{{ t('taxPaymentCommission') }}<input :value="paymentForm.commission_cents ? centsToDecimalString(paymentForm.commission_cents) : ''" data-testid="tax-payment-commission" class="ui-field mt-1 px-3 py-2 text-right font-mono" inputmode="decimal" @input="paymentForm.commission_cents = parseDecimalToCents(($event.target as HTMLInputElement).value) ?? 0" /></label>
+            <label class="text-sm font-medium">{{ t('taxPaymentCommission') }}<input :value="paymentForm.commission_cents ? centsToDecimalString(paymentForm.commission_cents) : ''" data-testid="tax-payment-commission" class="ui-field mt-1 px-3 py-2 text-right font-mono" inputmode="decimal" @change="paymentForm.commission_cents = parseDecimalToCents(($event.target as HTMLInputElement).value) ?? 0" /></label>
             <label v-if="(paymentForm.commission_cents ?? 0) > 0" class="text-sm font-medium">{{ t('taxPaymentCommissionAccount') }}<select v-model.number="paymentForm.commission_account_id" data-testid="tax-payment-commission-account" class="ui-field mt-1 px-3 py-2"><option :value="undefined">{{ t('taxPaymentChooseExpense') }}</option><option v-for="account in expenseAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option></select></label>
           </template>
           <label class="text-sm font-medium sm:col-span-2">{{ t('taxPaymentReference') }}<input v-model="paymentForm.reference" class="ui-field mt-1 px-3 py-2" /></label>
@@ -1222,7 +1227,7 @@ onMounted(loadInitial)
       <div class="ui-card p-4">
         <p class="mt-1 text-sm text-muted-foreground">
           <RouterLink :to="{ name: 'tax-returns-show', params: { company: slug, id: String(detail.return.id) } }" class="underline">{{ detail.return.tax_return_no }}</RouterLink>
-          · {{ agencyName }} · {{ selectedPayment.payment_date }}
+          · {{ agencyName }} · {{ formatDate(selectedPayment.payment_date) }}
         </p>
         <div class="mt-2 flex flex-wrap items-center gap-2">
           <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="statusClass(selectedPayment.status)">{{ statusLabel(selectedPayment.status) }}</span>
@@ -1233,12 +1238,12 @@ onMounted(loadInitial)
         </div>
         <div class="mt-4 grid gap-3 sm:grid-cols-2">
           <div class="rounded-md border border-border p-3">
-            <div class="text-xs uppercase text-muted-foreground">{{ t('taxPaymentBank') }}</div>
+            <div class="text-xs text-muted-foreground">{{ t('taxPaymentBank') }}</div>
             <div class="mt-1">{{ accountLabelByID(selectedPayment.bank_account_id) || '—' }}</div>
             <div v-if="selectedPayment.payment_method_id" class="mt-1 text-sm text-muted-foreground">{{ t('taxPaymentMethod') }}: {{ options?.payment_methods.find((method) => method.id === selectedPayment?.payment_method_id)?.name }}</div>
           </div>
           <div class="rounded-md border border-border p-3">
-            <div class="text-xs uppercase text-muted-foreground">{{ t('taxPaymentDirection') }}</div>
+            <div class="text-xs text-muted-foreground">{{ t('taxPaymentDirection') }}</div>
             <div class="mt-1">{{ paymentDirectionLabel(selectedPayment.direction) }}</div>
           </div>
         </div>
@@ -1248,25 +1253,25 @@ onMounted(loadInitial)
         <table class="ui-table">
           <tbody>
             <tr class="border-b border-border">
-              <td class="px-4 py-2 wrap-anywhere">{{ selectedPayment.direction === 'incoming' ? t('taxPaymentNetRefunded') : t('taxPaymentNetRemitted') }}</td>
+              <td class="px-4 py-2 wrap-break-word">{{ selectedPayment.direction === 'incoming' ? t('taxPaymentNetRefunded') : t('taxPaymentNetRemitted') }}</td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(selectedPayment.net_amount_cents) }}</td>
             </tr>
             <tr v-if="(selectedPayment.penalty_cents ?? 0) > 0" class="border-b border-border">
-              <td class="px-4 py-2 wrap-anywhere">{{ t('taxPaymentPenalty') }} <span class="text-xs text-muted-foreground" data-testid="tax-payment-penalty-code">({{ accountLabelByID(selectedPayment.penalty_account_id).split(' — ')[0] }})</span></td>
+              <td class="px-4 py-2 wrap-break-word">{{ t('taxPaymentPenalty') }} <span class="text-xs text-muted-foreground" data-testid="tax-payment-penalty-code">({{ accountLabelByID(selectedPayment.penalty_account_id).split(' — ')[0] }})</span></td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(selectedPayment.penalty_cents) }}</td>
             </tr>
             <tr v-if="(selectedPayment.interest_cents ?? 0) > 0" class="border-b border-border">
-              <td class="px-4 py-2 wrap-anywhere">{{ selectedPayment.direction === 'incoming' ? t('taxPaymentInterestReceived') : t('taxPaymentInterestPaid') }} <span class="text-xs text-muted-foreground" data-testid="tax-payment-interest-code">({{ accountLabelByID(selectedPayment.interest_account_id).split(' — ')[0] }})</span></td>
+              <td class="px-4 py-2 wrap-break-word">{{ selectedPayment.direction === 'incoming' ? t('taxPaymentInterestReceived') : t('taxPaymentInterestPaid') }} <span class="text-xs text-muted-foreground" data-testid="tax-payment-interest-code">({{ accountLabelByID(selectedPayment.interest_account_id).split(' — ')[0] }})</span></td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(selectedPayment.interest_cents) }}</td>
             </tr>
             <tr v-if="(selectedPayment.commission_cents ?? 0) > 0" class="border-b border-border">
-              <td class="px-4 py-2 wrap-anywhere">{{ t('taxPaymentCommission') }} <span class="text-xs text-muted-foreground" data-testid="tax-payment-commission-code">({{ accountLabelByID(selectedPayment.commission_account_id).split(' — ')[0] }})</span></td>
+              <td class="px-4 py-2 wrap-break-word">{{ t('taxPaymentCommission') }} <span class="text-xs text-muted-foreground" data-testid="tax-payment-commission-code">({{ accountLabelByID(selectedPayment.commission_account_id).split(' — ')[0] }})</span></td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(selectedPayment.commission_cents) }}</td>
             </tr>
           </tbody>
           <tfoot class="bg-muted">
             <tr>
-              <td class="px-4 py-2 font-semibold wrap-anywhere">{{ t('taxPaymentTotalThroughBank') }}</td>
+              <td class="px-4 py-2 font-semibold wrap-break-word">{{ t('taxPaymentTotalThroughBank') }}</td>
               <td class="px-4 py-2 text-right font-mono font-semibold whitespace-nowrap tabular-nums">{{ formatCents(selectedPayment.total_cents) }}</td>
             </tr>
           </tfoot>
@@ -1274,8 +1279,8 @@ onMounted(loadInitial)
       </div>
 
       <p v-if="selectedPayment.notes" class="text-sm text-muted-foreground">{{ selectedPayment.notes }}</p>
-      <p v-if="selectedPayment.posted_at" class="text-xs text-muted-foreground">{{ t('taxPaymentPostedAt', { date: selectedPayment.posted_at }) }}</p>
-      <p v-if="selectedPayment.voided_at" class="text-xs text-destructive">{{ t('taxPaymentVoidedAt', { date: selectedPayment.voided_at }) }}</p>
+      <p v-if="selectedPayment.posted_at" class="text-xs text-muted-foreground">{{ t('taxPaymentPostedAt', { date: formatDate(selectedPayment.posted_at) }) }}</p>
+      <p v-if="selectedPayment.voided_at" class="text-xs text-destructive">{{ t('taxPaymentVoidedAt', { date: formatDate(selectedPayment.voided_at) }) }}</p>
 
       <div class="flex gap-2">
         <button v-if="selectedPayment.status === 'draft'" type="button" class="ui-button ui-button-primary" @click="postPayment(selectedPayment)">{{ t('taxPaymentPost') }}</button>

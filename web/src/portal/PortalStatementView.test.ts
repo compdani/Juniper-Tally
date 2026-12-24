@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatDate } from '@/format'
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
@@ -84,7 +85,7 @@ describe('portal statement', () => {
     expect(wrapper.get('[data-testid="portal-statement-opening"]').text()).toBe('5.00')
     const rows = wrapper.findAll('[data-testid="portal-statement-row"]')
     expect(rows).toHaveLength(2)
-    expect(rows[0].text()).toContain('2026-01-15')
+    expect(rows[0].text()).toContain(formatDate('2026-01-15'))
     expect(rows[0].text()).toContain('INV-OPEN')
     expect(rows[0].text()).toContain('100.00')
     expect(rows[1].text()).toContain('REC-1')

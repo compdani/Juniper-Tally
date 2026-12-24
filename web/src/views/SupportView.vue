@@ -64,7 +64,7 @@ async function submit(): Promise<void> {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold">{{ t('supportTitle') }}</h1>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('supportIntro') }}</p>
+        <p class="mt-2 max-w-prose text-sm text-muted-foreground">{{ t('supportIntro') }}</p>
       </div>
       <button type="button" class="ui-button ui-button-primary" data-testid="new-ticket" @click="showForm = true">
         <UiIcon name="plus" class="size-4" /> {{ t('supportNewTicket') }}
@@ -114,7 +114,7 @@ async function submit(): Promise<void> {
     <ul v-else class="mt-6 divide-y divide-border rounded-lg border border-border" data-testid="ticket-list">
       <li v-for="ticket in tickets" :key="ticket.id">
         <RouterLink :to="{ name: 'support-ticket', params: { id: ticket.id } }" class="flex items-center gap-3 px-4 py-3 hover:bg-muted" data-testid="ticket-row">
-          <span class="size-2 shrink-0 rounded-full" :class="ticket.unread ? 'bg-sky-500' : ''" :title="ticket.unread ? t('supportNewReply') : ''" />
+          <span class="size-2 shrink-0 rounded-full" :class="ticket.unread ? 'bg-info' : ''" :title="ticket.unread ? t('supportNewReply') : ''" />
           <span class="min-w-0 flex-1">
             <span class="block truncate font-medium">{{ ticket.subject }}</span>
             <span class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

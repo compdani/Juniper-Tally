@@ -6,6 +6,7 @@ import { formatCents } from '@/accounting/api'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import { createPortalApi, type PortalApi, type PortalStatement } from './api'
 import PortalPDFButton from './PortalPDFButton.vue'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   slug: string
@@ -144,7 +145,7 @@ watch(() => props.slug, load)
             class="border-t border-border"
             data-testid="portal-statement-row"
           >
-            <td class="whitespace-nowrap px-3 py-2">{{ line.date }}</td>
+            <td class="whitespace-nowrap px-3 py-2">{{ formatDate(line.date) }}</td>
             <td class="px-3 py-2">{{ line.type }}</td>
             <td class="px-3 py-2 font-mono">{{ line.doc_no }}</td>
             <td class="px-3 py-2 text-right font-mono tabular-nums">

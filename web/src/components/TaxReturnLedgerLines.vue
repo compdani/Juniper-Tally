@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TaxFilingLine } from '@/payroll/api'
 import { formatCents } from '@/accounting/api'
+import { formatDate } from '@/format'
 
 defineProps<{ company: string; lines?: TaxFilingLine[] }>()
 
@@ -18,7 +19,7 @@ const bucketLabels: Record<string, string> = {
     <table class="w-full text-sm">
       <tbody class="divide-y divide-border">
         <tr v-for="line in lines" :key="line.journal_line_id">
-          <td class="whitespace-nowrap py-1 pr-4">{{ line.entry_date }}</td>
+          <td class="whitespace-nowrap py-1 pr-4">{{ formatDate(line.entry_date) }}</td>
           <td class="py-1 pr-4 font-mono">
             <RouterLink :to="`/${company}/accounting/journal-entries/${line.journal_entry_id}`" class="underline">{{ line.entry_no }}</RouterLink>
           </td>

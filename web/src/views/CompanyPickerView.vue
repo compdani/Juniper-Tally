@@ -37,7 +37,7 @@ function roleLabel(role: string): string {
   <AppShell>
     <section class="mx-auto max-w-2xl sm:p-8">
     <h1 class="text-2xl font-semibold">Select an organization</h1>
-    <p class="mt-2 text-sm text-muted-foreground">Choose which organization you want to work in. You can open different organizations in separate tabs.</p>
+    <p class="mt-2 max-w-prose text-sm text-muted-foreground">Choose which organization you want to work in. You can open different organizations in separate tabs.</p>
     <div v-if="unavailable" class="mt-4">
       <Notice kind="error" :message="t('companyUnavailable')" />
     </div>

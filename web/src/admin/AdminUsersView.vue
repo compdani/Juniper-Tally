@@ -9,7 +9,7 @@ import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
-import { formatShortUSDate } from '@/format'
+import { formatDate } from '@/format'
 
 const props = defineProps<{ api?: AdminApi }>()
 const api = props.api ?? adminApi
@@ -157,7 +157,7 @@ async function disable(user: AdminUser): Promise<void> {
               <UiBadge :tone="user.two_factor ? 'positive' : 'neutral'">{{ user.two_factor ? 'On' : 'Off' }}</UiBadge>
             </td>
             <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ user.companies }}</td>
-            <td class="whitespace-nowrap px-4 py-2 text-muted-foreground">{{ formatShortUSDate(user.created) }}</td>
+            <td class="whitespace-nowrap px-4 py-2 text-muted-foreground">{{ formatDate(user.created) }}</td>
             <td class="whitespace-nowrap px-4 py-2 text-right">
               <UiRowActions :label="`Actions for ${user.name}`" testid="user-actions">
                 <button type="button" class="ui-menu-item" data-testid="user-edit" @click="openEdit(user)">

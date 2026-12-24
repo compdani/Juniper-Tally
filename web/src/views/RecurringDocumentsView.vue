@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { trimQuantity, formatDate } from '@/format'
 import SalesLineTable from '@/documents/SalesLineTable.vue'
 import SalesLineHeading from '@/documents/SalesLineHeading.vue'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
@@ -27,6 +28,7 @@ import {
 } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import type { EditLocksApi } from '@/editlock/api'
@@ -238,7 +240,7 @@ function fillForm(record: RecurringDocument): void {
         itemId: line.item_id ?? 0,
         accountId: line.account_id,
         description: line.description ?? '',
-        quantity: line.quantity,
+        quantity: trimQuantity(line.quantity),
         unitPrice: centsToDecimalString(line.unit_price_cents),
         taxCodeId: line.tax_code_id ?? 0,
         secondaryTaxCodeId: line.secondary_tax_code_id ?? 0,
@@ -332,7 +334,7 @@ function statusLabel(record: RecurringDocument): string {
 function statusClass(record: RecurringDocument): string {
   if (record.paused_reason) return 'bg-destructive/10 text-destructive'
   if (!record.is_active) return 'bg-muted text-muted-foreground'
-  return 'bg-emerald-500/10 text-emerald-700'
+  return 'bg-positive-bg text-positive'
 }
 
 function generatedStatusLabel(status: string): string {
@@ -1062,7 +1064,7 @@ watch(
       </p>
       <div v-else class="mt-4 ui-card overflow-x-auto sales-card-list">
         <table role="table" class="ui-table" data-testid="recurring-documents-table">
-          <thead role="rowgroup" class="border-b border-border bg-muted/40">
+          <thead role="rowgroup" class="border-b border-border bg-muted">
             <tr role="row">
               <th role="columnheader" class="px-3 py-2 font-medium">{{ t('recurringJournalsName') }}</th>
               <th role="columnheader" class="px-3 py-2 font-medium">{{ t('recurringDocumentsType') }}</th>
@@ -1096,7 +1098,7 @@ watch(
               </td>
               <td role="cell" data-card="detail" class="px-3 py-2">{{ contactLabel(record) }}</td>
               <td role="cell" data-card="detail" class="px-3 py-2">{{ frequencyLabel(record.frequency) }}</td>
-              <td role="cell" data-card="amount" class="px-3 py-2 whitespace-nowrap">{{ record.next_run_date || '—' }}</td>
+              <td role="cell" data-card="amount" class="px-3 py-2 whitespace-nowrap">{{ formatDate(record.next_run_date) || '—' }}</td>
               <td role="cell" data-card="secondary" class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ record.occurrences_generated }}</td>
               <td role="cell" data-card="badge" class="px-3 py-2">
                 <span class="rounded-full px-2 py-0.5 text-xs" :class="statusClass(record)">
@@ -1343,6 +1345,7 @@ watch(
                   <label class="block min-w-0 text-sm">
                     <span class="sales-line-label">{{ t('recurringDocumentsUnitPrice') }}</span>
                     <input
+                      v-amount
                       v-model="line.unitPrice"
                       class="ui-field px-2 py-1 text-right font-mono"
                       type="text"
@@ -1456,7 +1459,7 @@ watch(
     <section v-else-if="mode === 'show' && detail" class="mt-6">
       <p
         v-if="detail.paused_reason"
-        class="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
+        class="mt-4 rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm"
         data-testid="recurring-document-paused-reason"
       >
         {{ t('recurringJournalsPausedReason') }}: {{ detail.paused_reason }}
@@ -1469,7 +1472,7 @@ watch(
         </div>
         <div>
           <dt class="text-sm text-muted-foreground">{{ t('recurringJournalsNextRun') }}</dt>
-          <dd class="text-lg font-semibold">{{ detail.next_run_date || '—' }}</dd>
+          <dd class="text-lg font-semibold">{{ formatDate(detail.next_run_date) || '—' }}</dd>
         </div>
         <div>
           <dt class="text-sm text-muted-foreground">{{ t('recurringJournalsGenerated') }}</dt>
@@ -1484,7 +1487,7 @@ watch(
       <h2 class="mt-8 flex items-center gap-3 text-sm font-semibold after:h-px after:flex-1 after:bg-border">Template line items</h2>
       <div class="mt-3 ui-card overflow-x-auto">
         <table class="ui-table" data-testid="recurring-document-detail-lines">
-          <thead class="border-b border-border bg-muted/40">
+          <thead class="border-b border-border bg-muted">
             <tr>
               <th class="px-3 py-2 text-left font-medium">
                 {{ t('recurringDocumentsDescription') }}
@@ -1501,7 +1504,7 @@ watch(
             <tr v-for="(line, index) in detail.lines" :key="index" class="border-t border-border">
               <td class="px-3 py-2">{{ line.description }}</td>
               <td class="px-3 py-2">{{ accountLabel(line.account_id) }}</td>
-              <td class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ line.quantity }}</td>
+              <td class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ trimQuantity(line.quantity) }}</td>
               <td class="px-3 py-2 whitespace-nowrap text-right font-mono">
                 {{ formatCents(line.unit_price_cents) }}
               </td>
@@ -1518,7 +1521,7 @@ watch(
       </h2>
       <div class="mt-3 ui-card overflow-x-auto">
         <table class="ui-table" data-testid="recurring-document-generated">
-          <thead class="border-b border-border bg-muted/40">
+          <thead class="border-b border-border bg-muted">
             <tr>
               <th class="px-3 py-2 text-left font-medium">{{ t('recurringGeneratedDate') }}</th>
               <th class="px-3 py-2 text-left font-medium">{{ t('recurringGeneratedNumber') }}</th>
@@ -1535,7 +1538,7 @@ watch(
               class="border-t border-border"
               data-testid="recurring-document-generated-row"
             >
-              <td class="px-3 py-2 whitespace-nowrap">{{ document.document_date }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(document.document_date) }}</td>
               <td class="px-3 py-2 whitespace-nowrap font-mono">
                 <RouterLink v-if="document.path" :to="document.path" class="text-primary hover:underline">
                   {{ document.document_no }}

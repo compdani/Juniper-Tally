@@ -5,6 +5,7 @@ import { formatCents } from '../accounting/api'
 import UiPagination from '../components/ui/UiPagination.vue'
 import type { QuickBooksBackupJournal } from './api'
 import { quickBooksNativeTypeLabel } from './nativeType'
+import { formatDate } from '@/format'
 
 const props = defineProps<{ journal: QuickBooksBackupJournal }>()
 
@@ -66,7 +67,7 @@ function nativeType(code?: string): string {
       <details v-for="group in visibleGroups" :key="group.id" class="rounded-md border border-border px-3 py-2">
         <summary class="cursor-pointer">
           {{ t('quickbooksBackupJournalGroup', {
-            id: group.id, date: group.date, classification: t('quickbooksBackupJournalClass_' + group.classification),
+            id: group.id, date: formatDate(group.date), classification: t('quickbooksBackupJournalClass_' + group.classification),
           }) }}
         </summary>
         <p v-if="group.journal_number || group.document_type || group.settlement" class="mt-2">
@@ -104,7 +105,7 @@ function nativeType(code?: string): string {
                 <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ split.cents == null ? '—' : signedAmount(split.cents) }}</td>
                 <td class="break-words px-3 py-2">{{ split.reference || '—' }}</td>
                 <td class="break-words px-3 py-2">{{ split.memo || '—' }}</td>
-                <td class="whitespace-nowrap px-3 py-2">{{ split.due_date || '—' }}</td>
+                <td class="whitespace-nowrap px-3 py-2">{{ formatDate(split.due_date) || '—' }}</td>
               </tr>
             </tbody>
           </table>
@@ -154,7 +155,7 @@ function nativeType(code?: string): string {
               <tbody>
                 <tr v-for="link in journal.applications.samples" :key="link.id" class="border-t border-border">
                   <th scope="row" class="px-3 py-2 font-normal">{{ t('quickbooksBackupJournalApplicationKind_' + link.kind) }}</th>
-                  <td class="whitespace-nowrap px-3 py-2">{{ link.date }}</td>
+                  <td class="whitespace-nowrap px-3 py-2">{{ formatDate(link.date) }}</td>
                   <td class="whitespace-nowrap px-3 py-2">{{ link.document_group_id }} / {{ link.document_split_id }}</td>
                   <td class="whitespace-nowrap px-3 py-2">{{ link.related_group_id }} / {{ link.related_split_id }}</td>
                   <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ signedAmount(link.cents) }}</td>

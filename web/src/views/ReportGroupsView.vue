@@ -442,7 +442,7 @@ watch([isEdit, editingId], load, { immediate: true })
       <div class="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 class="text-2xl font-semibold">Combined report group</h1>
-          <p class="mt-1 text-sm text-muted-foreground">Map accounts across companies into combined lines.</p>
+          <p class="mt-1 max-w-prose text-sm text-muted-foreground">Map accounts across companies into combined lines.</p>
         </div>
         <div class="flex items-center gap-2">
           <RouterLink v-if="company" :to="`/${company}/report-groups/${editingId}/balance-sheet`" class="ui-button ui-button-outline">

@@ -262,13 +262,13 @@ func RegisterBankingAssetsReportsRoutes(r *router.Router[*core.RequestEvent], po
 			return err
 		}
 		type draftRow struct {
-			Period        string `db:"period"`
-			EntryPublicID int64  `db:"entry_public_id"`
-			EntryNo       string `db:"entry_no"`
-			EntryDate     string `db:"entry_date"`
-			EntryStatus   string `db:"entry_status"`
-			AmountCents   int64  `db:"amount_cents"`
-			AssetCount    int64  `db:"asset_count"`
+			Period        string `db:"period" json:"period"`
+			EntryPublicID int64  `db:"entry_public_id" json:"entry_public_id"`
+			EntryNo       string `db:"entry_no" json:"entry_no"`
+			EntryDate     string `db:"entry_date" json:"entry_date"`
+			EntryStatus   string `db:"entry_status" json:"entry_status"`
+			AmountCents   int64  `db:"amount_cents" json:"amount_cents"`
+			AssetCount    int64  `db:"asset_count" json:"asset_count"`
 		}
 		rows := make([]draftRow, 0)
 		err = e.App.DB().NewQuery(`

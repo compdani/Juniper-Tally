@@ -3,7 +3,7 @@ import { useLiveSearch } from '@/documents/liveSearch'
 import { tabToAddLine } from '@/documents/lineEditor'
 import PurchaseTotals from '@/documents/PurchaseTotals.vue'
 import UiModal from '@/components/ui/UiModal.vue'
-import { billStatusTone } from '@/format'
+import { billStatusTone, trimQuantity, formatDate } from '@/format'
 import UiDocumentListCard from '@/components/ui/UiDocumentListCard.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
@@ -23,6 +23,7 @@ import {
 import AppShell from '@/components/AppShell.vue'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import {
   documentsApi,
   DocumentsApiError,
@@ -165,7 +166,7 @@ const totals = computed(() => {
 })
 
 function loadForm(value: ReimbursementResult | null, opts: ReimbursementOptions): void {
-  employee.value = value?.contact_id ?? null
+  employee.value = value?.contact_id || null
   number.value = value?.bill_no ?? opts.next_number
   date.value = value?.bill_date ?? opts.today
   dueDate.value = value?.due_date ?? opts.today
@@ -377,11 +378,11 @@ async function submitPay(): Promise<void> {
   <AppShell>
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <RouterLink v-if="!listing" :to="{ name: 'reimbursements', params }" class="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-          <UiIcon name="arrow-left" /> Employee reimbursements
+        <RouterLink v-if="!listing" :to="{ name: 'reimbursements', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+          <UiIcon name="chevron-left" /> Employee reimbursements
         </RouterLink>
         <h1 class="text-2xl leading-tight font-semibold tracking-tight">
-          {{ listing ? 'Employee Reimbursements' : editing ? 'Edit reimbursement' : form ? 'New reimbursement' : `Reimbursement ${reimbursement?.bill_no ?? ''}` }}
+          {{ listing ? 'Employee reimbursements' : editing ? 'Edit reimbursement' : form ? 'New reimbursement' : `Reimbursement ${reimbursement?.bill_no ?? ''}` }}
         </h1>
         <p v-if="listing" class="mt-1 text-sm text-muted-foreground">Expenses paid by employees that you owe back.</p>
       </div>
@@ -420,7 +421,7 @@ async function submitPay(): Promise<void> {
           :number="row.bill_no"
           :name="row.contact_name"
           :date="row.bill_date"
-          :date-note="`Due ${row.due_date}`"
+          :date-note="`Due ${formatDate(row.due_date)}`"
           :total="formatCents(row.total_cents)"
           :total-note="`Bal ${formatCents(balanceOf(row))}`"
         >
@@ -436,14 +437,14 @@ async function submitPay(): Promise<void> {
           </tr></thead>
           <tbody>
             <tr v-for="row in visibleRows" :key="row.id" class="border-t border-border">
-              <td class="p-3 whitespace-nowrap">{{ row.bill_date }}</td>
+              <td class="p-3 whitespace-nowrap">{{ formatDate(row.bill_date) }}</td>
               <td class="p-3 font-mono">
                 <RouterLink class="whitespace-nowrap text-primary hover:underline" :to="{ name: 'reimbursements-show', params: { ...params, id: row.id } }">
                   {{ row.bill_no }}
                 </RouterLink>
               </td>
               <td class="p-3">{{ row.contact_name }}</td>
-              <td class="p-3 whitespace-nowrap">{{ row.due_date }}</td>
+              <td class="p-3 whitespace-nowrap">{{ formatDate(row.due_date) }}</td>
               <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(row.total_cents) }}</td>
               <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(balanceOf(row)) }}</td>
               <td class="p-3"><UiBadge :tone="billStatusTone(row.status)">{{ documentStatusLabel(row.status) }}</UiBadge></td>
@@ -528,7 +529,7 @@ async function submitPay(): Promise<void> {
                 <td class="block lg:table-cell">
                   <label class="block text-sm">
                     <span class="mb-1 block text-xs text-muted-foreground lg:sr-only">Amount</span>
-                    <input v-model="line.unit_price" data-testid="reimbursement-line-unit-price" inputmode="decimal" :class="field" class="text-right font-mono" placeholder="0.00">
+                    <input v-amount v-model="line.unit_price" data-testid="reimbursement-line-unit-price" inputmode="decimal" :class="field" class="text-right font-mono" placeholder="0.00">
                   </label>
                 </td>
                 <td class="block space-y-1 lg:table-cell">
@@ -544,7 +545,7 @@ async function submitPay(): Promise<void> {
                   />
                   <label v-if="line.tax_code_id" class="block text-xs text-muted-foreground">
                     Manual tax
-                    <input v-model="line.tax_overrides[String(line.tax_code_id)]" data-testid="reimbursement-line-tax-override" inputmode="decimal" :class="field" placeholder="Calculated">
+                    <input v-amount v-model="line.tax_overrides[String(line.tax_code_id)]" data-testid="reimbursement-line-tax-override" inputmode="decimal" :class="field" placeholder="Calculated">
                   </label>
                   <UiTaxCombo
                     v-model="line.secondary_tax_code_id"
@@ -556,7 +557,7 @@ async function submitPay(): Promise<void> {
                   />
                   <label v-if="line.secondary_tax_code_id" class="block text-xs text-muted-foreground">
                     Manual second tax
-                    <input v-model="line.tax_overrides[String(line.secondary_tax_code_id)]" data-testid="reimbursement-line-secondary-tax-override" inputmode="decimal" :class="field" placeholder="Calculated">
+                    <input v-amount v-model="line.tax_overrides[String(line.secondary_tax_code_id)]" data-testid="reimbursement-line-secondary-tax-override" inputmode="decimal" :class="field" placeholder="Calculated">
                   </label>
                 </td>
                 <td class="block text-right lg:table-cell">
@@ -591,8 +592,8 @@ async function submitPay(): Promise<void> {
     <section v-else-if="reimbursement" class="mt-5 space-y-4">
       <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
         <div><dt class="text-muted-foreground">Employee</dt><dd>{{ reimbursement.contact_name }}</dd></div>
-        <div><dt class="text-muted-foreground">Expense date</dt><dd>{{ reimbursement.bill_date }}</dd></div>
-        <div><dt class="text-muted-foreground">Pay by</dt><dd>{{ reimbursement.due_date }}</dd></div>
+        <div><dt class="text-muted-foreground">Expense date</dt><dd>{{ formatDate(reimbursement.bill_date) }}</dd></div>
+        <div><dt class="text-muted-foreground">Pay by</dt><dd>{{ formatDate(reimbursement.due_date) }}</dd></div>
         <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ documentStatusLabel(reimbursement.status) }}</dd></div>
       </dl>
       <div class="ui-card overflow-x-auto">
@@ -606,7 +607,7 @@ async function submitPay(): Promise<void> {
             <tr v-for="line in reimbursement.lines" :key="line.id" class="border-t border-border">
               <td class="p-3">{{ line.description }}</td>
               <td class="p-3">{{ options?.expense_accounts.find((a) => a.id === line.account_id)?.name || line.account_id }}</td>
-              <td class="p-3 text-right">{{ line.quantity }}</td>
+              <td class="p-3 text-right">{{ trimQuantity(line.quantity) }}</td>
               <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.unit_price_cents) }}</td>
               <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.line_tax_cents + (line.secondary_tax_cents ?? 0)) }}</td>
               <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.line_total_cents) }}</td>
@@ -642,7 +643,7 @@ async function submitPay(): Promise<void> {
               <input v-model="payDate" type="date" required :class="field">
             </label>
             <label class="text-sm">Amount
-              <input v-model="payAmount" inputmode="decimal" required :class="field">
+              <input v-amount v-model="payAmount" inputmode="decimal" required :class="field">
             </label>
             <label class="text-sm">Paid from
               <select v-model.number="payAccount" required :class="field">

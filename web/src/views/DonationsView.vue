@@ -7,7 +7,7 @@ import UiPageHeader from '@/components/ui/UiPageHeader.vue'
 import UiAccountCombo from '@/components/ui/UiAccountCombo'
 import UiContactCombo from '@/components/ui/UiContactCombo'
 import { comboOptions } from '@/components/ui/comboOptions'
-import { documentStatusLabel, formatShortUSDate } from '@/format'
+import { documentStatusLabel, formatDate } from '@/format'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -102,16 +102,16 @@ function resetForm(): void {
 function hydrate(donation: Donation): void {
   current.value = donation
   form.value = {
-    contact_id: donation.contact_id ?? null,
+    contact_id: donation.contact_id || null,
     gift_type: donation.gift_type,
     donation_date: donation.donation_date,
     amount: centsToDecimalString(donation.amount_cents),
     is_restricted: donation.is_restricted,
-    fund_id: donation.fund_id ?? null,
+    fund_id: donation.fund_id || null,
     restriction_note: donation.restriction_note ?? '',
-    deposit_to_account_id: donation.deposit_to_account_id ?? null,
-    revenue_account_id: donation.revenue_account_id ?? null,
-    deferred_account_id: donation.deferred_account_id ?? null,
+    deposit_to_account_id: donation.deposit_to_account_id || null,
+    revenue_account_id: donation.revenue_account_id || null,
+    deferred_account_id: donation.deferred_account_id || null,
     notes: donation.notes ?? '',
   }
 }
@@ -282,7 +282,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyDonationsFilters)
         <button v-if="current.status === 'draft'" type="button" class="ui-button ui-button-primary" :disabled="busy || lock.blocked.value" data-testid="donation-post" @click="post">
           {{ t('donationsPost') }}
         </button>
-        <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700" :disabled="busy || lock.blocked.value" data-testid="donation-void" @click="voidDonation">
+        <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" :disabled="busy || lock.blocked.value" data-testid="donation-void" @click="voidDonation">
           {{ t('donationsVoid') }}
         </button>
       </div>
@@ -336,7 +336,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyDonationsFilters)
                 </RouterLink>
               </td>
               <td class="px-4 py-2">{{ row.contact_name || t('donationsAnonymous') }}</td>
-              <td class="px-4 py-2 whitespace-nowrap">{{ formatShortUSDate(row.donation_date) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap">{{ formatDate(row.donation_date) }}</td>
               <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(row.amount_cents) }}</td>
               <td class="px-4 py-2"><UiBadge v-if="row.is_restricted" tone="warning">{{ t('donationsRestricted') }}</UiBadge>
                 <span v-else class="text-muted-foreground">{{ t('donationsUnrestricted') }}</span></td>
@@ -428,12 +428,12 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyDonationsFilters)
     <section v-else-if="current" class="mt-6 max-w-2xl space-y-4" data-testid="donation-show">
       <div class="flex flex-wrap items-center gap-3">
         <UiBadge :tone="current.status === 'posted' ? 'positive' : current.status === 'draft' ? 'warning' : 'neutral'" data-testid="donation-status">{{ documentStatusLabel(current.status) }}</UiBadge>
-        <span v-if="current.is_restricted" class="rounded-full border border-amber-300 px-2 py-1 text-xs text-amber-700">{{ t('donationsRestricted') }}</span>
+        <span v-if="current.is_restricted" class="rounded-full border border-warning px-2 py-1 text-xs text-warning-foreground">{{ t('donationsRestricted') }}</span>
       </div>
       <p class="text-sm text-muted-foreground">{{ current.contact_name || t('donationsAnonymous') }}</p>
       <dl class="grid grid-cols-2 gap-4 rounded-lg border border-border p-5 text-sm">
         <div><dt class="text-muted-foreground">{{ t('donationsGiftType') }}</dt><dd>{{ current.gift_type === 'in_kind' ? t('donationsInKind') : t('donationsCash') }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('donationsDate') }}</dt><dd>{{ current.donation_date }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('donationsDate') }}</dt><dd>{{ formatDate(current.donation_date) }}</dd></div>
         <div><dt class="text-muted-foreground">{{ t('donationsAmount') }}</dt><dd class="font-mono font-semibold" data-testid="donation-amount-value">{{ formatCents(current.amount_cents) }}</dd></div>
         <div v-if="current.fund_name"><dt class="text-muted-foreground">{{ t('donationsFund') }}</dt><dd>{{ current.fund_name }}</dd></div>
       </dl>

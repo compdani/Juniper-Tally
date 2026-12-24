@@ -38,6 +38,7 @@ import {
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import { payrollApi, type PayrollApi, type TaxCodeResult } from '@/payroll/api'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   catalogOnly?: boolean
@@ -781,7 +782,7 @@ async function voidAdjustment(adjustment: StockAdjustmentResult): Promise<void> 
 }
 
 function layerSummary(layer: InventoryLayerView): string {
-  return `${layer.layer_date} · ${layer.qty_remaining}/${layer.qty_initial} · ${formatCents(
+  return `${formatDate(layer.layer_date)} · ${layer.qty_remaining}/${layer.qty_initial} · ${formatCents(
     layer.unit_cost_cents,
   )}`
 }
@@ -868,7 +869,7 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
       <Notice v-if="statusText" kind="status" :message="statusText" />
       <div
         v-if="lock.blocked.value || lock.state.value === 'lost'"
-        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        class="rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm text-warning-foreground"
         data-testid="item-lock-banner"
       >
         <p class="font-medium">{{ t('editLockHeldTitle') }}</p>
@@ -876,7 +877,7 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
         <button
           v-if="lock.blocked.value"
           type="button"
-          class="mt-3 inline-flex h-9 items-center rounded-md border border-amber-400 px-3 text-sm font-medium"
+          class="mt-3 inline-flex h-9 items-center rounded-md border border-warning px-3 text-sm font-medium"
           data-testid="item-take-over"
           @click="takeOverItemLock"
         >
@@ -1221,7 +1222,7 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
               <tr
                 v-for="item in visibleItems"
                 :key="item.id"
-                class="border-t border-border align-top"
+                class="border-t border-border"
                 :data-testid="`item-row-${item.id}`"
               >
                 <td v-if="!catalogOnly" class="min-w-32 break-words">
@@ -1561,11 +1562,11 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
               <tr
                 v-for="adjustment in adjustments"
                 :key="adjustment.id"
-                class="border-t border-border align-top"
+                class="border-t border-border"
                 :data-testid="`adjustment-row-${adjustment.id}`"
               >
                 <td class="px-3 py-2 font-mono font-medium whitespace-nowrap">{{ adjustment.adjustment_no }}</td>
-                <td class="px-3 py-2 whitespace-nowrap">{{ adjustment.adjustment_date }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(adjustment.adjustment_date) }}</td>
                 <td>
                   {{ reasonLabel(adjustment.reason) }}
                   <p v-if="adjustment.notes" class="mt-0.5 text-xs text-muted-foreground">{{ adjustment.notes }}</p>
@@ -1726,7 +1727,7 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
               <tr
                 v-for="item in valuation.items"
                 :key="item.id"
-                class="border-t border-border align-top"
+                class="border-t border-border"
                 :data-testid="`valuation-row-${item.id}`"
               >
                 <td class="px-3 py-2 font-mono">{{ item.sku || '—' }}</td>

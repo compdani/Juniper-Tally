@@ -1,8 +1,16 @@
+<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+import AuthLayout from '@/components/AuthLayout.vue'
+
+const { t } = useI18n()
+</script>
+
 <template>
-  <main id="main" class="flex min-h-svh items-start justify-center bg-white pt-8 text-lg text-black [font-family:system-ui] sm:items-center sm:pt-0">
-    <div class="flex items-center">
-      <h1 class="border-r border-[#cbd5e0] px-4">403</h1>
-      <p class="ml-4">Forbidden</p>
+  <AuthLayout>
+    <div class="flex flex-col gap-4">
+      <h1 class="text-xl font-semibold">{{ t('noAccessTitle') }}</h1>
+      <p>{{ t('noAccessBody') }}</p>
+      <RouterLink class="text-sm text-primary underline-offset-2 hover:underline" to="/">{{ t('noAccessHome') }}</RouterLink>
     </div>
-  </main>
+  </AuthLayout>
 </template>

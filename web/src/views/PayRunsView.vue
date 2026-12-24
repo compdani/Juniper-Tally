@@ -33,6 +33,7 @@ import {
   type PayrollSchedule,
 } from '@/payroll/api'
 import { payRunWritePayloadFromDetail } from '@/payroll/forms'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   api?: PayrollApi
@@ -756,8 +757,8 @@ async function recalculate(): Promise<void> {
 
 <template>
   <AppShell>
-    <RouterLink v-if="mode !== 'list'" data-testid="back-to-runs" :to="{ name: 'pay-runs', params: { company: slug } }" class="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-      <UiIcon name="arrow-left" /> {{ t('payrollRunsHeading') }}
+    <RouterLink v-if="mode !== 'list'" data-testid="back-to-runs" :to="{ name: 'pay-runs', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+      <UiIcon name="chevron-left" /> {{ t('payrollRunsHeading') }}
     </RouterLink>
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -773,8 +774,8 @@ async function recalculate(): Promise<void> {
           </span>
         </div>
         <p v-if="mode === 'show' && run" class="mt-1 text-sm text-muted-foreground">
-          Pay date <time class="whitespace-nowrap">{{ run.pay_date }}</time> · period
-          <time class="whitespace-nowrap">{{ run.period_start }}</time> – <time class="whitespace-nowrap">{{ run.period_end }}</time>
+          Pay date <time class="whitespace-nowrap">{{ formatDate(run.pay_date) }}</time> · period
+          <time class="whitespace-nowrap">{{ formatDate(run.period_start) }}</time> – <time class="whitespace-nowrap">{{ formatDate(run.period_end) }}</time>
           · {{ frequencyLabel(run.pay_frequency) }}
         </p>
         <p v-if="mode === 'list'" class="mt-1 text-sm text-muted-foreground">
@@ -858,7 +859,7 @@ async function recalculate(): Promise<void> {
               <tr
                 v-for="item in visibleRuns"
                 :key="item.id"
-                class="border-t border-border align-top"
+                class="border-t border-border"
                 :data-testid="`pay-run-row-${item.id}`"
               >
                 <td class="px-3 py-2 font-medium">
@@ -871,8 +872,8 @@ async function recalculate(): Promise<void> {
                     {{ item.pay_run_no }}
                   </button>
                 </td>
-                <td class="px-3 py-2 whitespace-nowrap">{{ item.pay_date }}</td>
-                <td class="px-3 py-2 whitespace-nowrap">{{ item.period_start }} – {{ item.period_end }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(item.pay_date) }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(item.period_start) }} – {{ formatDate(item.period_end) }}</td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap" :data-testid="`run-employees-${item.id}`">{{ item.lines_count ?? 0 }}</td>
                 <td
                   class="px-3 py-2 text-right font-mono tabular-nums"

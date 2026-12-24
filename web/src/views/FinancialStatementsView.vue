@@ -171,7 +171,7 @@ onMounted(loadPnl)
     <section v-if="tab === 'pnl'" class="mt-6" data-testid="pnl-section">
       <form class="flex flex-wrap items-end gap-3" @submit.prevent="loadPnl">
         <div>
-          <label class="text-sm font-medium" for="pnl-from">{{ t('statementsFrom') }}</label>
+          <label class="block text-sm font-medium" for="pnl-from">{{ t('statementsFrom') }}</label>
           <input
             id="pnl-from"
             v-model="pnlFrom"
@@ -181,7 +181,7 @@ onMounted(loadPnl)
           />
         </div>
         <div>
-          <label class="text-sm font-medium" for="pnl-to">{{ t('statementsTo') }}</label>
+          <label class="block text-sm font-medium" for="pnl-to">{{ t('statementsTo') }}</label>
           <input
             id="pnl-to"
             v-model="pnlTo"
@@ -327,7 +327,7 @@ onMounted(loadPnl)
     <section v-else class="mt-6" data-testid="balance-section">
       <form class="flex flex-wrap items-end gap-3" @submit.prevent="loadBalance">
         <div>
-          <label class="text-sm font-medium" for="balance-as-of">{{ t('statementsAsOf') }}</label>
+          <label class="block text-sm font-medium" for="balance-as-of">{{ t('statementsAsOf') }}</label>
           <input
             id="balance-as-of"
             v-model="balanceAsOf"

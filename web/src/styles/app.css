@@ -24,80 +24,101 @@
     --color-warning-foreground: var(--warning-foreground);
     --color-warning-bg: var(--warning-bg);
     --color-sidebar: var(--sidebar);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar-border: var(--sidebar-border);
+    --color-info: var(--info);
+    --color-info-bg: var(--info-bg);
+    --color-accent-content: var(--primary);
     --color-danger-bg: var(--danger-bg);
     --color-positive-bg: var(--positive-bg);
 }
 
-:root {
-    --radius: 0.875rem;
-    --danger-bg: oklch(0.96 0.02 25);
-    --positive-bg: oklch(0.96 0.03 152);
+/*
+ * Colors come from the juniper mark: evergreen for the brand and actions, and
+ * juniper-berry blue for information. `ui-surface` restores the page tokens for
+ * popups opened from inside the evergreen `ui-evergreen` surfaces.
+ */
+:root,
+.ui-surface {
     color-scheme: light;
-    --background: oklch(0.992 0.003 210);
-    --foreground: oklch(0.23 0.028 235);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.23 0.028 235);
-    --muted: oklch(0.965 0.006 210);
-    --muted-foreground: oklch(0.53 0.02 228);
-    --secondary: oklch(0.95 0.006 210);
-    --secondary-foreground: oklch(0.34 0.02 230);
-    --border: oklch(0.915 0.008 215);
-    --input: oklch(0.915 0.008 215);
-    --ring: oklch(0.67 0.122 204);
-    --primary: oklch(0.67 0.122 204);
-    --primary-foreground: oklch(1 0 0);
-    --accent: oklch(0.31 0.035 233);
-    --accent-foreground: oklch(0.98 0.003 210);
-    --positive: oklch(0.63 0.15 152);
-    --positive-foreground: oklch(1 0 0);
-    --destructive: oklch(0.58 0.20 25);
-    --destructive-foreground: oklch(1 0 0);
-    --warning: oklch(0.74 0.10 75);
-    --warning-foreground: oklch(0.42 0.09 60);
-    --warning-bg: oklch(0.95 0.045 85);
-    --sidebar: oklch(0.985 0.004 210);
-    --sidebar-foreground: oklch(0.30 0.025 233);
-    --sidebar-border: oklch(0.91 0.008 215);
+    --background: #f6f8f7;
+    --foreground: #16241e;
+    --card: #ffffff;
+    --card-foreground: #16241e;
+    --muted: #edf1ef;
+    --muted-foreground: #56665f;
+    --secondary: #e4eae7;
+    --secondary-foreground: #33443c;
+    --border: #d9e1dd;
+    --input: #c3cec9;
+    --ring: #2a8c66;
+    --primary: #1d6b4e;
+    --primary-foreground: #ffffff;
+    --positive: #1c7046;
+    --positive-foreground: #ffffff;
+    --positive-bg: #e0f3e7;
+    --info: #40569f;
+    --info-bg: #e8ecf9;
+    --destructive: #b3352b;
+    --destructive-foreground: #ffffff;
+    --danger-bg: #fbeae7;
+    --warning: #d29a3a;
+    --warning-foreground: #7a4a0c;
+    --warning-bg: #fbf0d9;
+}
+
+:root {
+    --sidebar: #163c31;
+}
+
+:root[data-theme='dark'],
+:root[data-theme='dark'] .ui-surface {
+    color-scheme: dark;
+    --background: #111a16;
+    --foreground: #e9f0ec;
+    --card: #1a2621;
+    --card-foreground: #e9f0ec;
+    --muted: #22302a;
+    --muted-foreground: #a0b1a9;
+    --secondary: #2a3a33;
+    --secondary-foreground: #cad7d0;
+    --border: #2f4038;
+    --input: #42564c;
+    --ring: #86cca4;
+    --primary: #8fd4ac;
+    --primary-foreground: #0f2a20;
+    --positive: #7fd3a0;
+    --positive-foreground: #0f2a20;
+    --positive-bg: #1c3d2c;
+    --info: #b1bff0;
+    --info-bg: #222a42;
+    --destructive: #ef8a7f;
+    --destructive-foreground: #1d0906;
+    --danger-bg: #47211d;
+    --warning: #dfae5b;
+    --warning-foreground: #f2d59b;
+    --warning-bg: #43331a;
 }
 
 :root[data-theme='dark'] {
-    --danger-bg: oklch(0.3 0.05 25);
-    --positive-bg: oklch(0.28 0.05 152);
-    color-scheme: dark;
-    --background: oklch(0.205 0.018 236);
-    --foreground: oklch(0.95 0.005 210);
-    --card: oklch(0.245 0.020 236);
-    --card-foreground: oklch(0.95 0.005 210);
-    --muted: oklch(0.275 0.018 236);
-    --muted-foreground: oklch(0.72 0.015 218);
-    --secondary: oklch(0.30 0.018 236);
-    --secondary-foreground: oklch(0.82 0.01 210);
-    --border: oklch(0.32 0.018 236);
-    --input: oklch(0.32 0.018 236);
-    --ring: oklch(0.75 0.12 200);
-    --primary: oklch(0.78 0.115 199);
-    --primary-foreground: oklch(0.20 0.03 236);
-    --accent: oklch(0.74 0.05 220);
-    --accent-foreground: oklch(0.20 0.03 235);
-    --positive: oklch(0.74 0.15 155);
-    --positive-foreground: oklch(0.18 0.03 160);
-    --destructive: oklch(0.64 0.18 25);
-    --destructive-foreground: oklch(1 0 0);
-    --warning: oklch(0.80 0.11 78);
-    --warning-foreground: oklch(0.91 0.08 85);
-    --warning-bg: oklch(0.30 0.05 80);
-    --sidebar: oklch(0.18 0.018 238);
-    --sidebar-foreground: oklch(0.85 0.01 210);
-    --sidebar-border: oklch(0.29 0.018 236);
+    --sidebar: #123027;
+}
 
-    /* Hold the teal Flux accent in dark mode. Flux's dist CSS ships a
-     * `:root[data-theme='dark'] { --color-accent: white }`; this unlayered .dark rule sits later in
-     * source order and wins. var(--primary) resolves to the dark teal above. */
-    --color-accent: var(--primary);
-    --color-accent-content: var(--primary);
-    --color-accent-foreground: var(--primary-foreground);
+/* The logo's evergreen as a surface: the sidebar, mobile header and sign-in panel. */
+.ui-evergreen {
+    color-scheme: dark;
+    scrollbar-color: #4a7a69 transparent;
+    --background: var(--sidebar);
+    --foreground: #f0f7f3;
+    --card: #28564685;
+    --muted: #21493d;
+    --muted-foreground: #b3cdc0;
+    --secondary: #2c5a4a;
+    --secondary-foreground: #e1f5e7;
+    --border: #315c4d;
+    --ring: #b5e9c5;
+    --primary: #b5e9c5;
+    --primary-foreground: #163c31;
+    background: var(--sidebar);
+    color: var(--foreground);
 }
 
 @theme {
@@ -115,28 +136,6 @@
     --color-zinc-900: #171717;
     --color-zinc-950: #0a0a0a;
 
-    /* Flux accent rebridged to the Tidewater teal. --primary is redefined inside
-     * .dark, so var() makes the accent track light/dark automatically — no
-     * separate dark override needed. */
-    --color-accent: var(--primary);
-    --color-accent-content: var(--primary);
-    --color-accent-foreground: var(--primary-foreground);
-}
-
-/*
- * Brand teal accent, scoped to the auth layouts only (login/register/forgot
- * password). Uses the navy logo color for foreground text — white-on-teal
- * fails WCAG AA (~2.1:1) whereas navy-on-teal passes AAA (~8.4:1). Declared
- * outside @layer so it wins over the .dark theme-layer accent for descendants.
- */
-.auth-brand {
-    --primary: #21c6de;
-    --primary-foreground: #0f1b2a;
-    --ring: #21c6de;
-
-    --color-accent: #21c6de;
-    --color-accent-content: #21c6de;
-    --color-accent-foreground: #0f1b2a;
 }
 
 html,
@@ -155,6 +154,13 @@ body {
 :focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+
+/* Amounts and document numbers use the text face with aligned digits. Typed
+   codes, scripts and secrets keep the monospace face. */
+:where(td, th, dd, dt, span, div, a, p, output, input[inputmode='decimal'], input[inputmode='numeric']).font-mono {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .skip-link {
@@ -206,8 +212,10 @@ body {
   .ui-button-danger { @apply bg-destructive text-destructive-foreground hover:brightness-95; }
   .ui-button-sm { @apply min-h-8 rounded-md px-3; }
   .ui-button-icon { @apply size-9 shrink-0 p-0; }
-  .ui-card { @apply min-w-0 rounded-xl border border-border break-words; }
+  .ui-card { @apply min-w-0 rounded-xl border border-border bg-card break-words; }
   .ui-table-scroll { @apply min-w-0 max-w-full overflow-x-auto; }
+  /* Keep hidden labels inside the scroller so they cannot widen the page. */
+  :where(.ui-table-scroll, .overflow-x-auto:has(> table)) { position: relative; }
   .ui-table {
     @apply w-full text-left text-sm;
     & :is(th, td) { @apply border-b border-border px-3 py-2.5; }
@@ -215,11 +223,21 @@ body {
       @apply font-semibold text-muted-foreground;
       overflow-wrap: normal;
     }
-    & td { @apply wrap-anywhere; }
+    & td { @apply wrap-break-word; }
     /* A scrolling wrapper lets long words widen the column instead of
        squeezing every column to a few letters. */
     .ui-table-scroll & td { @apply break-words; }
     & tbody tr:last-child td { @apply border-b-0; }
+    /* Cards cannot clip their overflow (row menus), so round the header fill. */
+    .ui-card > & thead tr:first-child > :first-child { border-start-start-radius: calc(var(--radius-xl) - 1px); }
+    .ui-card > & thead tr:first-child > :last-child { border-start-end-radius: calc(var(--radius-xl) - 1px); }
+    /* Bookkeeping convention: a single rule above a final total, a double rule below. */
+    & .ui-grand-total > span {
+      display: inline-block;
+      border-block-start: 1px solid currentColor;
+      border-block-end: 3px double currentColor;
+      padding: .125rem 0 .1875rem .75rem;
+    }
   }
   @media (width < 64rem) {
     .ui-line-table {
@@ -232,8 +250,8 @@ body {
     }
   }
   .ui-sidebar-item {
-    @apply flex min-h-8 w-full min-w-0 items-center gap-3 rounded-lg border border-transparent px-3 text-left text-sm font-medium text-zinc-500 hover:bg-muted hover:text-foreground dark:text-zinc-300;
-    &[aria-current='page'] { @apply border-zinc-200 bg-card text-accent-content shadow-xs dark:border-border; }
+    @apply flex min-h-8 w-full min-w-0 items-center gap-3 rounded-lg border border-transparent px-3 text-left text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground;
+    &[aria-current='page'] { @apply border-border bg-card text-accent-content; }
   }
   .ui-sidebar-group { @apply not-first:mt-4 not-first:border-t not-first:border-border not-first:pt-3; }
   .ui-sidebar-heading { @apply mb-1.5 px-3 text-xs font-bold tracking-wide text-foreground uppercase; }
@@ -242,7 +260,7 @@ body {
     @apply flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm wrap-anywhere hover:bg-muted focus-visible:bg-muted;
     & > svg { @apply shrink-0; }
   }
-  .ui-avatar { @apply inline-grid size-8 shrink-0 place-items-center overflow-hidden rounded-md border border-zinc-300 bg-zinc-200 text-sm font-semibold text-zinc-800 dark:border-border dark:bg-muted dark:text-foreground; }
+  .ui-avatar { @apply inline-grid size-8 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-secondary text-sm font-semibold text-secondary-foreground; }
   .ui-layout-grid { @apply grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8; }
   .ui-field { @apply w-full min-w-0 max-w-full rounded-lg border border-input bg-card text-foreground; }
   .ui-tab {

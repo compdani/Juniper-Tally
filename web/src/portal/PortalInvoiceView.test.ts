@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatDate } from '@/format'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -90,8 +91,8 @@ describe('portal invoice detail', () => {
 
     expect(fake.getCustomerInvoice).toHaveBeenCalledWith('acme', '41')
     expect(wrapper.get('[data-testid="portal-invoice-heading"]').text()).toBe('Invoice INV-OPEN')
-    expect(wrapper.text()).toContain('Issued 2026-01-15')
-    expect(wrapper.text()).toContain('Due 2026-02-15')
+    expect(wrapper.text()).toContain(`Issued ${formatDate('2026-01-15')}`)
+    expect(wrapper.text()).toContain(`Due ${formatDate('2026-02-15')}`)
     const rows = wrapper.findAll('[data-testid="portal-invoice-lines"] tbody tr')
     expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain('Install panel')

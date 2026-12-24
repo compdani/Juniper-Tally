@@ -142,7 +142,7 @@ export interface ListContactsOptions {
   q?: string
   page?: number
   per_page?: number
-  sort?: 'name' | 'open_balance'
+  sort?: 'name' | 'open_balance' | 'receivable' | 'payable'
   dir?: 'asc' | 'desc'
 }
 

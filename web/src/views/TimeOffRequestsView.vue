@@ -19,6 +19,7 @@ import {
   type TimeOffRequestStatus,
 } from '@/payroll/api'
 import { timeOffRequestFormPayload } from '@/payroll/forms'
+import { formatDate } from '@/format'
 
 const props = defineProps<{ api?: PayrollApi }>()
 const api = props.api ?? payrollApi
@@ -201,7 +202,7 @@ void load()
       <div>
 
         <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('timeOffRequestsHeading') }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ t('timeOffRequestsIntro') }}</p>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">{{ t('timeOffRequestsIntro') }}</p>
       </div>
       <button type="button" class="ui-button ui-button-primary" data-testid="new-time-off-request" @click="openCreate">
         <UiIcon name="plus" />
@@ -288,20 +289,20 @@ void load()
           <tr v-for="request in requests" :key="request.id" data-testid="time-off-request-row">
             <td class="px-4 py-2">{{ request.employee_name || employeeName(request.contact_id) }}</td>
             <td class="px-4 py-2">{{ request.policy_name || policyName(request.time_off_policy_id) }}</td>
-            <td class="px-4 py-2 whitespace-nowrap">{{ request.start_date }} → {{ request.end_date }}</td>
+            <td class="px-4 py-2 whitespace-nowrap">{{ formatDate(request.start_date) }} → {{ formatDate(request.end_date) }}</td>
             <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ request.total_hours }}</td>
             <td class="px-4 py-2"><UiBadge :tone="request.status === 'approved' ? 'positive' : request.status === 'pending' ? 'warning' : request.status === 'manager_approved' ? 'info' : 'neutral'">{{ statusLabels[request.status as TimeOffRequestStatus] ?? '—' }}</UiBadge></td>
             <td class="px-4 py-2 text-right">
               <button
                 v-if="request.status === 'pending' || request.status === 'manager_approved'"
                 type="button"
-                class="mr-3 text-sm underline"
+                class="text-primary hover:underline mr-3 text-sm"
                 :data-testid="`edit-time-off-request-${request.id}`"
                 @click="openEditRequest(request)"
               >
                 {{ t('payrollEditRun') }}
               </button>
-              <button type="button" class="text-sm underline" data-testid="review-time-off-request" @click="review(request)">{{ t('timeOffReview') }}</button>
+              <button type="button" class="text-primary hover:underline text-sm" data-testid="review-time-off-request" @click="review(request)">{{ t('timeOffReview') }}</button>
             </td>
           </tr>
         </tbody>
@@ -312,7 +313,7 @@ void load()
       <div v-if="deciding" class="p-5" data-testid="time-off-decision">
         <h2 class="text-lg font-semibold">{{ deciding.employee_name || employeeName(deciding.contact_id) }} · {{ deciding.policy_name || policyName(deciding.time_off_policy_id) }}</h2>
         <div class="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-          <p><span class="text-muted-foreground">{{ t('timeOffDates') }}:</span> {{ deciding.start_date }} → {{ deciding.end_date }}</p>
+          <p><span class="text-muted-foreground">{{ t('timeOffDates') }}:</span> {{ formatDate(deciding.start_date) }} → {{ formatDate(deciding.end_date) }}</p>
           <p><span class="text-muted-foreground">{{ t('timeOffHours') }}:</span> {{ deciding.total_hours }}</p>
           <p><span class="text-muted-foreground">{{ t('payrollColStatus') }}:</span> {{ statusLabels[deciding.status as TimeOffRequestStatus] ?? '—' }}</p>
           <p><span class="text-muted-foreground">{{ t('timeOffApprover') }}:</span> {{ deciding.manager_decided_by_name || t('timeOffAnyPayrollUser') }}</p>
@@ -322,7 +323,7 @@ void load()
         <p v-if="deciding.decision_note" class="mt-2 text-sm text-muted-foreground">{{ t('timeOffFinalNote', { note: deciding.decision_note }) }}</p>
         <div v-if="projection" class="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm" data-testid="balance-projection">
           {{ t('timeOffProjection', { current: projection.current.toFixed(2), pending: projection.pending.toFixed(2), projected: projection.projected.toFixed(2) }) }}
-          <p v-if="projection.projected < 0" class="mt-1 text-amber-600">{{ t('timeOffNegativeWarning') }}</p>
+          <p v-if="projection.projected < 0" class="mt-1 text-warning-foreground">{{ t('timeOffNegativeWarning') }}</p>
         </div>
         <label v-if="deciding.status === 'pending' || deciding.status === 'manager_approved' || deciding.status === 'approved'" class="mt-3 block text-sm">
           {{ t('timeOffDecisionNote') }}

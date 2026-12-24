@@ -98,9 +98,9 @@ func TestChequeMachineWritesRespectStaffLease(t *testing.T) {
 	created := readData[chequeResource](t, a.request(http.MethodPost, chequesURL, writer.Plaintext, "", draftBody, http.StatusCreated))
 	row := bankingRecord(t, a, ledger.CollectionCheques, created.ID)
 	path := chequesURL + "/" + itoa(created.ID)
-	token := leaseStaffRecord(t, a, editlock.ResourceCheques, row.Id, "cheque")
+	token := leaseStaffRecord(t, a, editlock.ResourceCheques, row.Id, "check")
 	version := leaseVersion(t, a, row.Id)
-	const message = "This cheque is being edited by someone else in LineLedger. Try again shortly."
+	const message = "This check is being edited by someone else in LineLedger. Try again shortly."
 	renamed := `{"bank_account_id":201,"cheque_no":"1001","cheque_date":"2026-05-20","payee_name":"Changed","lines":[{"account_id":210,"amount_cents":6400}]}`
 
 	a.request(http.MethodGet, path, writer.Plaintext, "", "", http.StatusOK)

@@ -150,7 +150,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/accounting/accounts.png",
-        "alt": "The Chart of Accounts list grouped into Asset, Liability, Equity, Income, and Expense sections, with the search box, Show inactive switch, Columns menu, Import, and New account controls above it",
+        "alt": "The Chart of accounts list grouped into Assets, Liabilities, Equity, Income, and Expenses, with the search box, Show inactive, the Columns menu, Import, and New account above it",
         "caption": "The Chart of Accounts, grouped by type. Search, Show inactive, and the Columns menu sit above the list; every account code and name opens the General Ledger for that account."
       },
       {
@@ -234,8 +234,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/accounting/account-edit.png",
-        "alt": "The Edit account dialog for the Accounts Receivable system account, with the note “This is a system account. Its type cannot be changed.” under the heading, the Code and Name fields editable, the Type dropdown disabled, and the Account ID (API) and Active switch near the bottom",
-        "caption": "The Edit account dialog for a system account. Code and name are editable on every account; the Type dropdown is disabled for system accounts and for any account that already has transactions. The read-only Account ID (API) is the id the REST API takes as account_id."
+        "alt": "The Edit account dialog for Accounts Receivable, with Code, Name, Subtype, Parent account, Default tax code, Description, Cash flow activity, and Active fields",
+        "caption": "The Edit account dialog. Change the code, name, or grouping of an account here; clear Active to retire one you no longer use."
       },
       {
         "type": "callout",
@@ -365,7 +365,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/accounting/journal-create.png",
-        "alt": "The New journal entry form with Entry #, Date, and Memo filled in, two account lines under Account, Tax code, Debit, Credit, and Line memo columns, and a Totals row reading Balanced",
+        "alt": "The New journal entry form with a Journal template picker, Date, Entry number, and Memo fields, two account lines with Tax, Debit, Credit, and Line memo columns, and a Totals row marked Balanced",
         "caption": "The New journal entry form. The Totals row tallies debits against credits as you type; Save as template keeps the lines for next time."
       },
       {
@@ -383,7 +383,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/accounting/journal-control-account-line.png",
-        "alt": "A journal entry line coded to Accounts Receivable with the Search or add a customer box open beneath the account picker",
+        "alt": "A journal entry line coded to Accounts Receivable with a Search or add a customer box beneath the account picker",
         "caption": "A line coded to Accounts Receivable. The customer picker appears beneath the account; type to search, or add a new customer without leaving the entry."
       },
       {
@@ -419,8 +419,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/accounting/journal-source-link.png",
-        "alt": "A journal entry posted by a bill, with a blue “Source: Bill” badge, a View Bill button in the toolbar, and the Actions menu open showing only Duplicate and Memorize",
-        "caption": "A source-linked journal entry. The Source badge and the View Bill button both lead to the bill that posted it; the Actions menu offers Duplicate and Memorize, but not Reverse or Void."
+        "alt": "A posted journal entry for a bill, showing the debit and credit lines, their totals, the audit trail, and the Memorize, Void, and Reverse buttons",
+        "caption": "A journal entry posted by a bill. The memo names the bill behind it, and the audit trail records when it was posted."
       },
       {
         "type": "paragraph",
@@ -429,8 +429,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/accounting/journal-header-edit.png",
-        "alt": "The Edit journal entry form for a reconciliation adjustment, with a Created by Bank reconciliation notice and Open Bank reconciliation link, editable Entry #, Date, and Memo fields, and a read-only line table",
-        "caption": "Header-only editing of a reconciliation adjustment. Date, entry number, and memo are editable; the lines are shown but locked to the reconciliation."
+        "alt": "A posted journal entry showing its number, date, revision, memo, line table, audit trail, and attachments",
+        "caption": "A posted entry. The date, revision, and memo sit above the lines, and the audit trail lists every change to the entry."
       },
       {
         "type": "callout",
@@ -441,8 +441,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/accounting/journal-duplicate.png",
-        "alt": "A posted manual journal entry with no Source badge, its Actions menu open showing Duplicate, Memorize, Reverse, and Void",
-        "caption": "The Actions menu on a posted manual entry: Duplicate, Memorize, Reverse, and Void. On a source-linked entry Reverse and Void are absent, and Duplicate appears only when the source is a bill or a deposit."
+        "alt": "A posted manual journal entry with its lines, audit trail, and the Memorize, Void, and Reverse buttons",
+        "caption": "The buttons on a posted manual entry: Memorize, Void, and Reverse."
       },
       {
         "type": "heading",
@@ -607,8 +607,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/accounting/close-the-books.png",
-        "alt": "The Close the books dialog in organization settings with a Lock date field, the Block and Warn and confirm choices, a Your account password field, and a Confirm button",
-        "caption": "The Close the books dialog. Leave the Lock date blank to remove the lock and reopen the books; either way, your password is required."
+        "alt": "The Lock dates section of Company settings with the Lock date, When a date is on or before the lock date, and Warning date fields",
+        "caption": "The Lock dates section of Company settings. Clear the Lock date to remove the lock and reopen the books."
       },
       {
         "type": "callout",
@@ -856,7 +856,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/register.png",
-        "alt": "The bank register for the Checking account: Ledger balance and Cleared balance tiles, a Show cleared switch, and rows with a green tick for cleared lines and a void mark on a voided check",
+        "alt": "The bank register for the Checking account, with account, date, and source filters, Ledger balance and Cleared balance tiles, a Show cleared box, and a Cleared column on each row",
         "caption": "The bank register. Each Entry # links to the journal entry behind it, the Memo column carries the document’s own memo, and the tiles up top show your ledger and cleared balances."
       },
       {
@@ -889,8 +889,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/import-upload.png",
-        "alt": "The Import statement page with the Account selector, a Go to For Review link, the statement file picker, and the Upload & analyze button",
-        "caption": "Step 1 — upload. Pick the account, choose the file your bank gave you, and select Upload & analyze. The Go to For Review link at the top opens the queue of lines still waiting to be categorized."
+        "alt": "The Import statement page with the Bank account selector, the Statement file picker, the Stage statement button, and the list of staged imports",
+        "caption": "Step 1 — upload. Pick the bank account, choose the file your bank gave you, and select Stage statement. The file then appears under Staged imports, ready to review."
       },
       {
         "type": "callout",
@@ -924,8 +924,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/import-mapping.png",
-        "alt": "The column-mapping step with the Amount columns switch, selectors for the date, description, and amount columns, a Date format picker, and the Remember this mapping checkbox",
-        "caption": "Step 2 — map your columns (CSV and Excel only). Save it as a profile and the next file from the same bank skips this step."
+        "alt": "The Map columns step for a staged CSV file, with sample rows from the file and the Amount columns choice",
+        "caption": "Step 2 — map your columns (CSV and Excel only). The sample rows show what is in the file, so you can match each column."
       },
       {
         "type": "callout",
@@ -955,8 +955,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/import-review.png",
-        "alt": "The import review table showing statement lines with Matched, Add, Possible match, and Duplicate badges, a category picked in the Add to… selector, and the Import & reconcile button",
-        "caption": "Step 3 — review. The summary bar counts matched, to-add, suggested, and duplicate lines; Import & reconcile carries them all to the reconciliation screen pre-ticked."
+        "alt": "A staged statement under review, with Preview matches and Save matches for review buttons and a table of lines showing Line status, Ledger candidate, and Category",
+        "caption": "Step 3 — review. The summary counts matched, suggested, unmatched, and duplicate lines. Previewing saves nothing; Save matches for review keeps the result."
       },
       {
         "type": "callout",
@@ -1032,8 +1032,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/review.png",
-        "alt": "The For Review feed listing imported transactions with a Suggested badge, category and contact selectors, and Confirm, Split, and Exclude buttons",
-        "caption": "The For Review feed. Bank rules and your own history pre-fill the Category and Contact columns; Confirm or Accept posts the line, Split divides it across categories, Exclude sets it aside. Tick several rows and the bulk bar appears above the list."
+        "alt": "The For review feed listing imported transactions with a status, category, tax, and payee selectors, and Add, Create rule, Split, Pay bills, and Exclude actions",
+        "caption": "The For review feed. Pick a category and select Add to post a line, Split to divide it across categories, or Exclude to set it aside. Tick several rows to use the bar above the list."
       },
       {
         "type": "callout",
@@ -1073,7 +1073,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/reconcile.png",
-        "alt": "The Reconcile screen for the Checking account listing past reconciliations with their statement dates, beginning and ending balances, and who completed them, with Reconcile and Undo last reconciliation buttons",
+        "alt": "The Reconcile screen for the Savings account listing a past reconciliation with its statement date, beginning and ending balances, and who completed it, with Reconcile and Undo last reconciliation buttons",
         "caption": "The Reconcile screen. Past reconciliations stay listed here — open one to see exactly which transactions were cleared, or use Undo last reconciliation to reopen the period."
       },
       {
@@ -1149,8 +1149,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/reconcile-attach.png",
-        "alt": "The Statement & documents box on an in-progress reconciliation, with a file queued, the “1 file(s) will be attached when you reconcile” note, and the Upload now button",
-        "caption": "The Statement & documents box. A queued file attaches when you finalize the reconciliation, or right away with Upload now."
+        "alt": "An in-progress reconciliation with its statement file under Attachments, the Checks and Payments list, and the running totals along the bottom",
+        "caption": "The Attachments box on a reconciliation in progress. Add the bank’s statement here to keep it with the reconciliation."
       },
       {
         "type": "heading",
@@ -1177,7 +1177,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/transfer-create.png",
-        "alt": "The New transfer form with From account, To account, Date, Amount, and Memo fields",
+        "alt": "The New transfer form with From account, To account, Date, Number, Amount, and Memo fields",
         "caption": "The New transfer form. The same amount leaves one account and arrives in the other."
       },
       {
@@ -1229,14 +1229,14 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/cheque-create.png",
-        "alt": "The Write check form with Bank account, Check #, Date, the Pay to the order of payee picker, the payee’s address folded to a one-line summary with a Show button, a Memo, and expense lines with Account, Description, Amount, and Tax cells",
+        "alt": "The Write check form with Bank account, Check number, Date, Memo, the Pay to the order of picker, the payee’s address folded behind a Show button, and expense lines with Account, Description, Amount, and Tax fields",
         "caption": "The Write check form. The address under the payee prints on the check; it is folded to one line until you select Show. Add as many expense lines as the check needs — the Total at the bottom is what gets paid."
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/cheque-ar-line.png",
-        "alt": "A check line coded to Accounts Receivable, showing the Customer picker under the account and “Included in the invoice” in the Tax cell",
-        "caption": "A line coded to Accounts Receivable. The Customer picker names whose balance the line settles, and the Tax cell explains why there is no tax to add."
+        "alt": "A check line coded to Accounts Receivable, with a Customer / vendor picker under the account",
+        "caption": "A line coded to Accounts Receivable. The Customer / vendor picker names whose balance the line settles."
       },
       {
         "type": "callout",
@@ -1325,7 +1325,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/cheque-duplicate.png",
-        "alt": "A posted check with its Actions menu open showing Print check, Duplicate, and Void",
+        "alt": "A posted check with its Actions menu open showing Print, Duplicate, and Void",
         "caption": "The Actions menu on a check. Duplicate opens a fresh draft with everything but the date and number copied — the usual way to re-issue a voided check."
       },
       {
@@ -1367,7 +1367,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/deposit-create.png",
-        "alt": "The Make deposit form with Deposit to, Deposit #, and Date fields, the Undeposited receipts table with a select-all checkbox and sortable Date, Receipt #, From, Payment type, Ref, and Amount columns, and the Export menu open showing PDF, CSV, and Excel",
+        "alt": "The Make deposit form with Deposit to, Deposit number, Date, and Memo fields, the Undeposited receipts table with its Export menu, and an Other lines section",
         "caption": "The Make deposit form. Receipts you sent to Undeposited Funds wait here until you group them into a deposit; Export downloads the list as a deposit slip."
       },
       {
@@ -1407,7 +1407,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/banking/deposit-edit.png",
-        "alt": "A posted deposit reopened in the Edit deposit form, with its own receipts ticked in the Undeposited receipts table and a Save changes button",
+        "alt": "A posted deposit reopened in the Edit deposit form, with its details, the Undeposited receipts table, its Other lines, and a Save changes button",
         "caption": "Editing a posted deposit. The same form you used to make the deposit is reused for changes, and Save changes reposts it in place."
       },
       {
@@ -1518,8 +1518,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/budgets/list.png",
-        "alt": "The Budgets list showing each saved budget with its name, fiscal year, scope, and account count, with a row’s Actions menu open",
-        "caption": "The Budgets list. Each row shows the fiscal year, the scope (a class or location, or All), and how many accounts are budgeted. The Actions menu opens Budget vs. Actual for that budget, or lets you Edit, Duplicate, or Delete it."
+        "alt": "The Budgets list showing a saved budget with its name, fiscal year, scope, account count, and its Budget vs. Actual, Edit, Duplicate, and Delete actions",
+        "caption": "The Budgets list. Each row shows the fiscal year, the scope (a class or location, or All), and how many accounts are budgeted, with its actions at the end of the row."
       },
       {
         "type": "heading",
@@ -1574,8 +1574,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/budgets/form.png",
-        "alt": "The New budget form with Name, Fiscal year, Class, and Location fields, the Start from box, and a twelve-month grid with one row per account",
-        "caption": "The Budget form. Leave a month blank to mean zero; the row total updates as you type. Every month cell doubles as a calculator."
+        "alt": "The New budget form with Name, Fiscal year, Class, Location, and Notes fields, the Start from box, and a monthly grid with one row per account",
+        "caption": "The Budget form. Leave a month blank to mean zero. Start from can fill the grid for you, and every month cell doubles as a calculator."
       },
       {
         "type": "callout",
@@ -1632,8 +1632,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/budgets/vs-actual.png",
-        "alt": "The Budget vs. Actual report with Period, Start, End, Class, Location, Title, and Budget controls, grouped into Income, Cost of Goods Sold, and Expenses with Actual, Budget, Variance, and % columns",
-        "caption": "The Budget vs. Actual report. Accounts are grouped like an income statement, with section totals and Gross Profit and Net Income lines at the bottom; favourable variances are green, unfavourable red."
+        "alt": "The Budget vs. Actual report with date, budget, class, and location controls, grouped into Income, Cost of Goods Sold, and Expenses with Actual, Budget, Variance, and Variance % columns",
+        "caption": "The Budget vs. Actual report. Accounts are grouped like an income statement, with section totals and a summary of gross profit and net income at the bottom. The Favorable column says whether each variance helps you."
       },
       {
         "type": "paragraph",
@@ -1664,8 +1664,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/budgets/by-month.png",
-        "alt": "The Budget vs. Actual by Month report showing a twelve-month grid grouped by income-statement section, with the Budget selector and the Show selector set to Variance",
-        "caption": "Budget vs. Actual by Month. The Show selector flips the grid between Variance, Actual, and Budget without changing anything else."
+        "alt": "The Budget vs. Actual by Month report showing a twelve-month grid grouped by income-statement section, with Budget and Metric selectors",
+        "caption": "Budget vs. Actual by Month. The Metric selector switches the grid between variance, actual, and budget."
       },
       {
         "type": "callout",
@@ -1898,8 +1898,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/customer-portal/online-payments-setting.png",
-        "alt": "The Online payments section of the organization settings page, reading “Not connected.” with a Connect Stripe button",
-        "caption": "The Online payments section on your organization’s page. Connect Stripe sends the owner to Stripe and back; once linked it shows “Stripe connected” and a Disconnect button."
+        "alt": "The Online payments section of Company settings with a Connect Stripe button",
+        "caption": "The Online payments section of Company settings. Connect Stripe sends the owner to Stripe and back."
       },
       {
         "type": "callout",
@@ -2044,8 +2044,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/customers/list.png",
-        "alt": "The Customers list showing four customers, their open balances, and a row menu open with Edit, Statement…, Merge…, and Deactivate",
-        "caption": "The Customers list. Select an Open balance to generate a statement; the row menu holds Edit, Statement…, Merge…, and Deactivate. Toggle “Show inactive” to include customers you no longer do business with."
+        "alt": "The Customers list showing four customers, their open balances, and a row menu open with Statement, Print statement, Download statement, Customer portal, Edit, and Merge",
+        "caption": "The Customers list. The row menu holds statements, the customer portal, Edit, and Merge. Change Status to include customers you no longer do business with."
       },
       {
         "type": "heading",
@@ -2075,14 +2075,14 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/customers/customer-form.png",
-        "alt": "The New customer dialog on its Profile tab, with the Profile, Address, Payment & billing, Tax info, Notes, and Attachments tabs across the top",
-        "caption": "The New customer dialog opens on the Profile tab. Only a display name is required — everything on the other tabs is optional."
+        "alt": "The New customer dialog with name, currency, contact, credit limit, language, email preference, role, and address fields",
+        "caption": "The New customer dialog. Only a display name is required — everything else is optional."
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/customers/customer-form-billing-tab.png",
-        "alt": "The Payment & billing tab with default terms, tax code, preferred payment method, credit limit, Sub-customer of, the Email preferences switches, and the Opening balance box",
-        "caption": "The Payment & billing tab. Defaults set here flow onto every new invoice for this customer; the Opening balance box appears only while you are creating the customer."
+        "alt": "The Edit customer dialog for Northwind Traders showing currency, credit limit, Sub-customer of, the Email preferences boxes, roles, and the billing and shipping addresses",
+        "caption": "The Edit customer dialog. Email preferences decide whether this customer is sent invoices and payment reminders."
       },
       {
         "type": "callout",
@@ -2216,8 +2216,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/customers/invoice-posted.png",
-        "alt": "A partly paid invoice showing its Partial status, GL entry link, line items, its Payments list with Paid and Balance due, and the Actions menu open with Print, Send to client, Edit, Credit Memo, and Void",
-        "caption": "A posted invoice. The “Receive payment” button records money against it; the GL entry link opens the journal entry it created; Actions holds Print, Send to client, Edit, Credit Memo, and Void."
+        "alt": "A partly paid invoice showing its Partial status, line items, Paid and Balance due, its payment, and the Actions menu open with Edit, Send invoice, Close settled balance, Credit memo, and Void",
+        "caption": "A posted invoice. Receive payment records money against it; Actions holds Edit, Send invoice, Close settled balance, Credit memo, and Void."
       },
       {
         "type": "callout",
@@ -2261,7 +2261,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/customers/field-visibility-settings.png",
-        "alt": "The Fields menu on the New invoice form showing header-field toggles for terms, template, sales rep, customer PO, ship date, ship via, FOB, tracking, memo, and message, and line-column toggles including class and location",
+        "alt": "The Fields menu on the New invoice form with a checkbox for each optional header field and line column",
         "caption": "The Fields menu on the invoice form controls which optional fields and line columns show up on every new invoice."
       },
       {
@@ -2271,8 +2271,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/customers/invoice-extra-fields.png",
-        "alt": "An invoice form with the optional fields enabled — sales rep, customer PO, ship date, ship via, FOB, tracking no, and a per-line discount column",
-        "caption": "An invoice form with the optional fields turned on. Hide the ones you do not use to keep new invoices fast to fill in."
+        "alt": "A draft invoice open for editing with a line for a branded mug and class, location, and fund selectors",
+        "caption": "A draft invoice open for editing. Use Fields to add the optional fields you need and hide the ones you do not."
       },
       {
         "type": "heading",
@@ -2299,7 +2299,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/customers/payment-schedule.png",
-        "alt": "The Payment schedule panel in edit mode with milestone rows for a deposit and a balance",
+        "alt": "The Payment schedule panel in edit mode with two milestone rows, Add milestone, and Save schedule",
         "caption": "The Payment schedule panel in edit mode. Each milestone is a percentage or a fixed amount, with an optional due date."
       },
       {
@@ -2544,7 +2544,7 @@ export const docPages: DocPage[] =
       "Every Expected in and Expected out figure is dotted-underlined. Hover it and a tooltip lists the documents that make up the number, largest first. Each invoice shows its due date, how many days overdue it is when it is late, and — when your customers typically pay late — the date it is now expected: “due Sep 14 · 5 days overdue · expected Sep 26 (customers typically pay 12 days late)”. An item whose expected date has already passed is marked “counted now” instead: every overdue bill, and an overdue invoice once the typical delay has run out as well. Each post-dated entry shows where it came from and the date it is booked. A period with more than twelve items lists its eleven largest and folds the rest into a twelfth row, such as “3 more items”, that carries their combined amount.",
       "The committed track only knows about documents already posted — it cannot see a sale you have not invoiced yet — and the run-rate is a simple 90-day average, so one unusual month can skew it. Treat the forecast as an early-warning signal: when it turns red, act on the specific invoices and bills the tooltips name. Both fixes — collecting an overdue invoice or moving a bill’s due date — change the underlying documents, and the forecast updates the moment you do.",
       "The forecast is one of the cash-focused reports under Reports → Company & Financial. The\n Reports \n page covers the rest of the reporting suite, including the historical Cash Flow statement that explains where cash already went.",
-      "Below the cards, the Dashboard draws a few charts straight from your posted books so you can read the trend without opening a report. They are always expanded — there is nothing to set up.",
+      "Below the cards, the Dashboard draws two charts straight from your posted books so you can read the trend without opening a report. They are always expanded — there is nothing to set up.",
       "Every chart in the app — on the Dashboard, the financial statements, and the forecast — carries the same three buttons: PNG saves it as an image, PDF wraps it in a branded one-page report, and Print opens your browser’s print dialog. Handy for dropping a cash-flow chart into a board deck or emailing it to your accountant.",
       "At the bottom, a single feed lists the eight latest documents across the whole business — invoices, bills (including employee reimbursements), checks, vendor payments, customer receipts, and deposits — newest first, each with its number, the customer or vendor (or the deposit’s memo), its date, and its amount. Drafts and voided documents are left out. Money coming in is marked with a green inbound arrow; money going out with a grey outbound arrow and a minus sign. Select any row to open the document it came from.",
       "A brand-new organization shows a couple of one-time helpers above the cards. Both are per organization, and both go away on their own once you are done with them.",
@@ -2570,7 +2570,6 @@ export const docPages: DocPage[] =
       "Not counted — an amber panel below the table, present only when something was excluded: “Not counted: $X in receivables overdue by more than 90 days”, followed by each invoice, its due date, and how many days overdue it is. Raise the cut-off to include them, or chase them from the AR Aging report.",
       "Cash flow — the last six months as grouped bars, money in beside money out for each month. Each journal entry’s cash lines are netted first, so a transfer between two of your own accounts — Undeposited Funds to the bank on a deposit, say — does not inflate both bars.",
       "Income & expenses — your fiscal year to date with income, expenses, and the resulting net income side by side. It appears once there is activity in the year.",
-      "Cash, receivables & payables — today’s cash on hand, what customers owe you, and what you owe vendors — the same three figures as the cards — so your liquidity is one glance away.",
       "Finish setting up your company — if you started a QuickBooks import and did not finish, an amber banner offers a Continue import button. Dismiss it with the × and it stays hidden for good; you can still resume the import from the Import from QuickBooks page in the organization’s settings.",
       "Getting-started tips — a blue box that walks through a few short tips one at a time — customizing the sidebar, the bank register, and on an organization that tracks membership, such as Demo Community Society, the Members and Membership Levels pages — each with a button that opens the page in question. Tick Mark as done as you work through them; the box closes itself once every tip is checked. Close it early with the × and you can bring it back later from Settings → Organizations → your organization → Getting-started tips → Show tips.",
       "Select the switcher at the top of the sidebar. The menu, headed Organizations, lists every organization you belong to; the one you are in carries a check mark.",
@@ -2593,8 +2592,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/dashboard/dashboard.png",
-        "alt": "The Dashboard for Demo Company Inc. showing the Daily insight card, four summary cards, the Cash flow chart, and the Recent transactions list, with Dashboard and Insights at the top of the sidebar",
-        "caption": "The Dashboard for Demo Company Inc. The Daily insight card sits above the four summary cards — Cash on hand, Accounts receivable, Accounts payable, and Net income (MTD) — with the charts and Recent transactions below. Insights sits just under Dashboard in the sidebar."
+        "alt": "The Dashboard for Demo Company Inc. showing the Daily insight card, the summary figures, the Cash flow and Income & expenses charts, and the Recent transactions list",
+        "caption": "The Dashboard for Demo Company Inc. The Daily insight card sits above Cash on hand, Accounts receivable, Accounts payable, and Net income (MTD), with the charts and Recent transactions below."
       },
       {
         "type": "heading",
@@ -2708,8 +2707,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/dashboard/cash-flow-forecast.png",
-        "alt": "The Cash flow forecast report with the Weekly/Monthly toggle, the Low-cash alert at and Ignore receivables overdue past fields, three summary tiles, the forecast chart, and the period-by-period table",
-        "caption": "The Cash flow forecast for Demo Company Inc. Three controls sit top-right; the Cash on hand today tile breaks the opening balance down once a bank account has been reconciled; the table separates the committed balance from the with-run-rate estimate."
+        "alt": "The Cash Flow Forecast report with its controls, the period-by-period table, the items behind it, doubtful receivables, and the cash position",
+        "caption": "The Cash Flow Forecast for Demo Company Inc. The first table projects each period; the tables below list the items behind it, doubtful receivables, and the opening cash position."
       },
       {
         "type": "paragraph",
@@ -2718,8 +2717,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/dashboard/forecast-rationale.png",
-        "alt": "The forecast table with an Expected in tooltip open, listing the invoices behind the period’s total with their due dates and expected collection dates",
-        "caption": "Hover an Expected in or Expected out figure to see the invoices, bills, and post-dated entries behind it, and why each one lands in that period."
+        "alt": "The Items table of the forecast, listing each invoice and bill with its expected date, amount, details, and period",
+        "caption": "The Items table in the forecast. Each invoice and bill shows when it is expected and why it lands in that period."
       },
       {
         "type": "callout",
@@ -2739,22 +2738,21 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Below the cards, the Dashboard draws a few charts straight from your posted books so you can read the trend without opening a report. They are always expanded — there is nothing to set up."
+        "text": "Below the cards, the Dashboard draws two charts straight from your posted books so you can read the trend without opening a report. They are always expanded — there is nothing to set up."
       },
       {
         "type": "list",
         "ordered": false,
         "items": [
           "Cash flow — the last six months as grouped bars, money in beside money out for each month. Each journal entry’s cash lines are netted first, so a transfer between two of your own accounts — Undeposited Funds to the bank on a deposit, say — does not inflate both bars.",
-          "Income & expenses — your fiscal year to date with income, expenses, and the resulting net income side by side. It appears once there is activity in the year.",
-          "Cash, receivables & payables — today’s cash on hand, what customers owe you, and what you owe vendors — the same three figures as the cards — so your liquidity is one glance away."
+          "Income & expenses — your fiscal year to date with income, expenses, and the resulting net income side by side. It appears once there is activity in the year."
         ]
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/dashboard/charts.png",
         "alt": "The Dashboard Cash flow chart showing six months of money-in and money-out bars with PNG, PDF, and Print buttons",
-        "caption": "The Cash flow chart on the Dashboard for Demo Company Inc. The Income & expenses and Cash, receivables & payables charts sit beneath it, each with the same PNG, PDF, and Print buttons."
+        "caption": "The Cash flow chart on the Dashboard for Demo Company Inc. The Income & expenses chart sits beneath it, with the same PNG, PDF, and Print buttons."
       },
       {
         "type": "callout",
@@ -2810,8 +2808,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/dashboard/company-switcher.png",
-        "alt": "The organization switcher menu open at the top of the sidebar, listing Demo Company Inc. with a check mark, Demo Community Society with an open-in-new-tab arrow, and a New organization item",
-        "caption": "The organization switcher. The current organization carries a check mark; every other one opens in a new tab and leaves this tab alone."
+        "alt": "The organization switcher open at the top of the sidebar, listing Demo Community Society and Demo Company Inc. with a check mark, then Companies and New organization",
+        "caption": "The organization switcher. The current organization carries a check mark."
       },
       {
         "type": "callout",
@@ -2928,7 +2926,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/documents/index.png",
-        "alt": "The Documents repository showing a grid of folder cards with subfolder and file counts, one carrying a Shared badge, and the Attachment index and New folder buttons in the top-right corner",
+        "alt": "The Documents repository showing folder cards with subfolder and file counts, and the Attachment index and New folder buttons",
         "caption": "The Documents repository. Use New folder to start a folder, or Attachment index to jump to every file attached to a transaction."
       },
       {
@@ -2989,8 +2987,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/documents/folder-show.png",
-        "alt": "Inside a folder: the breadcrumb, the New subfolder and Actions buttons, a Documents list of files each with a pencil and an X control, and the Add documents dropzone with a staged file and an Upload 1 file(s) button",
-        "caption": "Inside a folder. Use the pencil icon next to a file to rename it or add a description; use the X to remove it. The Upload button appears once you have staged a file."
+        "alt": "Inside a folder: the list of documents with Download, Edit, and Remove on each, and the Add documents picker with a file chosen and an Upload button",
+        "caption": "Inside a folder. Edit renames a file or adds a description; Remove deletes it. The Upload button appears once you have chosen a file."
       },
       {
         "type": "callout",
@@ -3031,8 +3029,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/documents/share-modal.png",
-        "alt": "The Share folder dialog with a checkbox per member, the note that Owners and admins always have access, and Cancel and Save buttons",
-        "caption": "The Share folder dialog. Tick each member who should be able to view the folder; Owners and Admins can already see everything, so ticking them gives them no extra access."
+        "alt": "The Share dialog with a checkbox per member, the note that owners and admins always have access, and Cancel and Save buttons",
+        "caption": "The Share dialog. Tick each member who should be able to view the folder and its documents."
       },
       {
         "type": "callout",
@@ -3085,8 +3083,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/documents/attached-index.png",
-        "alt": "The Attachment index table listing files with File, Description, Attached to, Uploaded by, Date, and Size columns, where an invoice row shows a linked document number, a vendor row shows Contact and the vendor’s name, and a check row shows Check and an internal ID as plain text",
-        "caption": "The Attachment index, newest file first. An invoice or bill number in the Attached to column is a link; a customer or vendor row shows the contact’s name, and a check, expense, or reconciliation row shows only its record type and internal ID, with no link."
+        "alt": "The Attachment index table listing files with File, Description, Attached to, Uploaded by, Date, and Size columns",
+        "caption": "The Attachment index, newest file first. The Attached to column names the record each file belongs to; links open it."
       },
       {
         "type": "callout",
@@ -3139,8 +3137,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/documents/attachment-card.png",
-        "alt": "The Attachments panel on a check form with one attached file, the drag-and-drop dropzone noting PDF, images, or Office docs up to 10 MB each, and an Upload 1 file(s) button",
-        "caption": "The Attachments panel on a check. Every record that accepts files uses this same panel; on a record you have not saved yet, the button is replaced by a note that the files will be attached when you save."
+        "alt": "The Attachments panel on a check with one attached file and the Add files picker",
+        "caption": "The Attachments panel on a check. Every record that accepts files uses this same panel."
       },
       {
         "type": "callout",
@@ -3159,8 +3157,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/documents/reconciliation-attachments.png",
-        "alt": "The Statement & documents panel on a reconciliation in progress, with a staged statement PDF, the note that 1 file(s) will be attached when you reconcile, and the Upload now button, below the Reconcile now button",
-        "caption": "Statement & documents on a reconciliation in progress. Staged files are attached when you select Reconcile now, or straight away with Upload now."
+        "alt": "The Attachments panel on a reconciliation in progress, with the bank statement attached and the Add files picker",
+        "caption": "The Attachments panel on a reconciliation in progress."
       },
       {
         "type": "heading",
@@ -3278,8 +3276,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/employees/list.png",
-        "alt": "The Employees list showing each employee’s name, email, phone, and the Owed to employee column",
-        "caption": "The Employees list. Search by name or email, or switch on “Show inactive” to include people who have left."
+        "alt": "The Employees list showing each employee’s name, roles, email, phone, status, and open balance",
+        "caption": "The Employees list. Search by name or email, or change Status to include people who have left."
       },
       {
         "type": "heading",
@@ -3308,8 +3306,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/employees/employee-form.png",
-        "alt": "The New employee dialog with fields for display name, contact details, job title, employee ID, address, and notes",
-        "caption": "The New employee dialog. Only a display name is required — job title, employee ID, address, and notes are all optional."
+        "alt": "The New contact form on the Employees page with name, contact, job title, language, role, and address fields, and Employee ticked",
+        "caption": "The New contact form for an employee. Only a display name is required."
       },
       {
         "type": "paragraph",
@@ -3342,8 +3340,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/employees/payee-picker-create-employee.png",
-        "alt": "The Pay to the order of picker on the check form with a new name typed in and the Create as a new employee option shown",
-        "caption": "The payee picker on a check. Type a name that is not on file yet and choose Create as a new employee to set them up without leaving the check."
+        "alt": "The Pay to the order of picker on the check form with a new name typed in and the Add other name option shown",
+        "caption": "The payee picker on a check. Type a name that is not on file yet and choose Add other name to use it without leaving the check."
       },
       {
         "type": "heading",
@@ -3378,7 +3376,7 @@ export const docPages: DocPage[] =
         "type": "figure",
         "src": "/docs/screenshots/employees/reimbursement-form.png",
         "alt": "The New reimbursement form with employee, reimbursement number, expense date, pay by date, memo, and a line grid for description, expense account, quantity, amount, and tax",
-        "caption": "The New reimbursement form. Each line points an out-of-pocket cost at the expense account it belongs to; each tax code ticked in the Tax picker gets its own amount box under it."
+        "caption": "The New reimbursement form. Each line points an out-of-pocket cost at the expense account it belongs to."
       },
       {
         "type": "callout",
@@ -3403,8 +3401,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/employees/pay-employee-form.png",
-        "alt": "The Pay bills form reached from Pay employee, with Pay to set to Employee (reimbursement), the bank account and method chosen, and the open reimbursement listed with an Apply amount",
-        "caption": "Paying an employee back. Pay to is set to Employee (reimbursement) for you; the Open bills table lists their unpaid reimbursements."
+        "alt": "The Pay employee dialog with Date, Amount, Paid from, Payment method, Reference, and Memo fields",
+        "caption": "Paying an employee back. The amount starts at what you still owe on the reimbursement."
       },
       {
         "type": "callout",
@@ -3427,8 +3425,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/employees/reimbursement-posted.png",
-        "alt": "A posted reimbursement showing its Posted badge, GL entry link, Pay employee button, Actions menu, line items, and the Paid and Owed totals",
-        "caption": "A posted reimbursement. Pay employee records the payment; the GL entry link opens the journal entry it created; Owed is what is still unpaid."
+        "alt": "A posted reimbursement showing its status, line items, Paid and Owed totals, and the Pay employee and Void buttons",
+        "caption": "A posted reimbursement. Pay employee records the payment; Owed is what is still unpaid."
       },
       {
         "type": "callout",
@@ -3483,8 +3481,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/employees/sales-by-rep-detail.png",
-        "alt": "The Sales by Rep drill-down for one employee, grouped by revenue account with the invoices under each account, a subtotal per account, and the View control set to Accounts & documents",
-        "caption": "The Sales by Rep drill-down. Each revenue account lists the invoices and credit memos credited to the rep; switch View to Accounts only for an income-statement view with prior-period comparison."
+        "alt": "The Sales by Rep Detail report listing each invoice with its account, date, customer, and amount, and a total",
+        "caption": "The Sales by Rep Detail report. It lists the invoices credited to a rep; switch View to Accounts to see totals by revenue account."
       },
       {
         "type": "paragraph",
@@ -3628,7 +3626,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/estimates/create.png",
-        "alt": "A blank New estimate form: the Estimate #, Date and Expires on already filled in, the Customer still to choose, and one empty line in the grid",
+        "alt": "A blank New estimate form with Customer, Estimate number, dates, Terms, Memo, and Message to customer fields and one empty line in the grid",
         "caption": "The New estimate form. Account is required on every line; the Expires on date drives whether a pending estimate later shows as Expired."
       },
       {
@@ -3640,8 +3638,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/estimates/line-tax-codes.png",
-        "alt": "A line’s Tax dropdown open with two tax codes ticked and the remaining codes greyed out, and two tax rows in the totals below the grid",
-        "caption": "The Tax cell takes up to two codes per line. Once two are ticked the rest grey out, and each code gets its own row in the totals."
+        "alt": "An estimate line with its Tax picker open, listing the available tax codes",
+        "caption": "The Tax picker on an estimate line. Pick the code that applies to the line."
       },
       {
         "type": "paragraph",
@@ -3709,8 +3707,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/estimates/actions-menu.png",
-        "alt": "A Pending estimate’s Actions menu open, showing Convert to sales order, Print, Edit, Accept, and Reject",
-        "caption": "The Actions menu on a Pending estimate: Convert to sales order, Print, Edit, Accept, and Reject. On a narrow window, Convert to invoice moves in here too."
+        "alt": "A Pending estimate’s Actions menu open, showing Convert to sales order, Accept, Reject, Edit, and Delete",
+        "caption": "The Actions menu on a Pending estimate: Convert to sales order, Accept, Reject, Edit, and Delete."
       },
       {
         "type": "callout",
@@ -3743,8 +3741,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/estimates/show.png",
-        "alt": "An open Pending estimate for Riverside Cafe showing its status badge, the line items and totals, and the Convert to invoice button",
-        "caption": "An open estimate. Convert to invoice creates a Draft invoice; the Actions menu also offers Convert to sales order. Once converted, the badge links to the document it became."
+        "alt": "An open Pending estimate for Riverside Cafe showing its status, dates, line items and totals, and the Convert to invoice button",
+        "caption": "An open estimate. Convert to invoice creates a Draft invoice; the Actions menu also offers Convert to sales order."
       },
       {
         "type": "paragraph",
@@ -3784,7 +3782,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/estimates/print.png",
-        "alt": "The printed estimate PDF for Demo Company Inc. showing the ESTIMATE title, the Terms, Valid Until, P.O. # and Rep strip, the lines, per-tax-code totals, and the footer",
+        "alt": "The printed estimate PDF for Demo Company Inc. showing the date, number, and expiry, the Bill To name, the lines, and the subtotal, tax, and total",
         "caption": "The printed estimate. Header, optional line columns, tax number, and footer message all come from Settings → Invoices."
       },
       {
@@ -3886,8 +3884,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/fixed-assets/list.png",
-        "alt": "The Fixed assets register on Demo Company Inc., with the search box, status and category filters, and the Show inactive switch above a table listing the Delivery Van at a cost of 35,000.00 with a green In service badge",
-        "caption": "The Fixed assets register. Filter by status or category, search by number, name, or serial, sort by any column heading except Category, and toggle “Show inactive” to include archived assets."
+        "alt": "The Fixed assets register with a Depreciation drafts card above a table listing the Delivery Van with its cost, accumulated depreciation, net book value, and Edit, Depreciate, and Dispose buttons",
+        "caption": "The Fixed assets register. Search by number, name, or serial, filter by status or category, and tick Show inactive to include archived assets."
       },
       {
         "type": "callout",
@@ -3924,8 +3922,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/fixed-assets/create.png",
-        "alt": "The New asset form with Identification, Acquisition, GL accounts, Details, Depreciation, and Status sections, the Auto-generate monthly depreciation switch, and a Notes box above the Save asset button",
-        "caption": "The New asset form. Turn on “Auto-generate monthly depreciation” to have Juniper Tally draft the entries for you; the switch stays greyed out until the in-service date, useful life, and both depreciation accounts are set."
+        "alt": "The New asset form with Identification, Acquisition, GL accounts, Details, Depreciation, and Status sections and a Depreciate automatically box",
+        "caption": "The New asset form. Tick Depreciate automatically to have Juniper Tally draft the monthly entries for you."
       },
       {
         "type": "callout",
@@ -3957,8 +3955,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/fixed-assets/create-asset-from-bill-line.png",
-        "alt": "A bill on Demo Company Inc. with a line coded to a fixed-asset account, the cube button at the end of the row showing its Create asset record tooltip",
-        "caption": "The cube button at the end of a fixed-asset line on a bill. It opens the New asset form with the name, account, date, and cost already filled in."
+        "alt": "A new bill with a line for a standing desk coded to a fixed-asset account",
+        "caption": "A bill line coded to a fixed-asset account. The purchase posts to the asset account instead of an expense."
       },
       {
         "type": "callout",
@@ -3992,8 +3990,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/fixed-assets/opening-balances-asset-import.png",
-        "alt": "The Opening balances page with the Other opening data card, and the Import dialog for fixed assets open showing the Download template button, the CSV file chooser, and the Preview button",
-        "caption": "Importing the asset register from the Opening balances workspace. Download the template, fill in one asset per row, preview, then import."
+        "alt": "The Opening balances page with the CSV import section set to Fixed assets, showing Download CSV template, the file chooser, and Preview CSV",
+        "caption": "Importing the asset register from the Opening balances page. Download the template, fill in one asset per row, then preview it."
       },
       {
         "type": "callout",
@@ -4022,8 +4020,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/fixed-assets/show.png",
-        "alt": "The Delivery Van detail page showing the Identification, Acquisition, GL accounts, and Details cards, with a cost of 35,000.00, salvage value 5,000.00, useful life 60 months, and the asset account 1500 — Office Equipment",
-        "caption": "The Delivery Van: cost 35,000.00, salvage value 5,000.00, and a 60-month useful life, posting to the Office Equipment asset account. Edit and the Actions menu sit top-right; attachments are at the bottom of the page."
+        "alt": "The Delivery Van page showing its number, dates, cost, salvage value, accumulated depreciation, and net book value, with Edit, Depreciate, Dispose asset, Archive, and Delete buttons",
+        "caption": "The Delivery Van: cost 35,000.00 and salvage value 5,000.00. The buttons under the summary edit, depreciate, or dispose of it; attachments are below."
       },
       {
         "type": "callout",
@@ -4071,8 +4069,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/fixed-assets/depreciation-card.png",
-        "alt": "The Depreciation card on the Delivery Van with the green Auto-depreciation on badge, Accumulated (as generated) and Net book value figures, and a month-by-month schedule whose earlier rows show Posted and Draft badges with View entry links and later rows show Pending",
-        "caption": "The Depreciation card. Each month lists its straight-line amount, a status, and a View entry link once a journal entry exists. The final month absorbs any rounding so the schedule totals the depreciable base exactly."
+        "alt": "The Depreciation drafts card listing a month with its journal entry, amount, and Draft status",
+        "caption": "The Depreciation drafts card. Each row links to the journal entry drafted for that month, ready for you to check and post."
       },
       {
         "type": "callout",
@@ -4311,7 +4309,7 @@ export const docPages: DocPage[] =
         "type": "figure",
         "src": "/docs/screenshots/fundraising/donations-list.png",
         "alt": "The Donations list showing the Donation #, Donor, Date, Amount, Restriction, and Status columns with the Record donation button, search box, and Status filter",
-        "caption": "The Donations list on Demo Community Society. The Restricted badge marks gifts the donor tied to a specific purpose; the pledge left as a draft still shows Draft until it is posted."
+        "caption": "The Donations list on Demo Community Society. The Restricted badge marks gifts the donor tied to a specific purpose; a donation shows Draft until it is posted."
       },
       {
         "type": "heading",
@@ -4342,8 +4340,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/fundraising/grant-form.png",
-        "alt": "The New grant form showing the Grant name, Funder, Award amount, Period start and Period end, Deposit to / receivable account, Grant revenue account, the Restricted grant switch with the Fund picker open, and the Recognize a receivable on award switch",
-        "caption": "The New grant form on Demo Community Society. The Fund picker shows under the Restricted fund method; under the Deferral method the Deferred / restricted liability and Recognition method fields appear in its place."
+        "alt": "The New grant form showing the Grant name, Funder, Award, Period start and end, account pickers, the Restricted grant box with its liability account and Recognition method, and Recognize a receivable on award",
+        "caption": "The New grant form on Demo Community Society. The deferred liability and Recognition method fields appear when Restricted grant is ticked."
       },
       {
         "type": "callout",
@@ -4358,8 +4356,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/fundraising/grant-detail.png",
-        "alt": "A posted grant showing the Completed and Restricted badges, the Award, Recognized, Deferred balance, and Period tiles, the View award journal entry link, and the empty Revenue recognized table",
-        "caption": "The Community Programs Grant 2026 on Demo Community Society. Because the society uses the Restricted fund method, the award was recognized in full at posting: Recognized equals the Award, the Deferred balance is zero, and the grant is Completed."
+        "alt": "A posted grant showing the Active and Restricted grant badges, the Award, Recognized, Deferred balance, and Period figures, the View award journal entry link, and an empty Revenue recognized table",
+        "caption": "A posted restricted grant. Nothing has been recognized yet, so the whole award sits in the Deferred balance."
       },
       {
         "type": "heading",
@@ -4385,8 +4383,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/fundraising/grant-recognize.png",
-        "alt": "A posted restricted grant under the Deferral method with the Recognize revenue button, and the Recognize grant revenue dialog open showing the pre-filled Amount and the Date",
-        "caption": "The Recognize grant revenue dialog on a Deferral-method grant. The Amount arrives pre-filled with an even monthly slice; change it to release more or less."
+        "alt": "The Recognize grant revenue dialog open over a restricted grant, with Amount, Date, and Notes fields",
+        "caption": "The Recognize grant revenue dialog. The amount moves from the deferred balance to revenue on the date you choose."
       },
       {
         "type": "callout",
@@ -4426,7 +4424,7 @@ export const docPages: DocPage[] =
     "subheading": "A quick tour of the app and where to find things.",
     "paragraphs": [
       "Welcome to your bookkeeping workspace. This guide is written like a manual: each area below walks you through what a feature is for, then gives you the exact steps — \"To add a customer\", \"To create an invoice\", \"To customize your invoices\" — with screenshots along the way. The examples all use a sample business, Demo Company Inc.; membership and fundraising examples use a sample charity, Demo Community Society. Start here for the lay of the land, then jump into whichever area you need.",
-      "The whole app wears the Tidewater design system — a teal-accented palette with light and dark modes. It opens in Light the first time you sign in on a browser; under Settings → Appearance you can switch to Dark, or to System so it follows your operating-system preference. Everything below works the same in either mode.",
+      "The app has light and dark modes. It opens in Light the first time you sign in on a browser; under Settings → Appearance you can switch to Dark, or to System so it follows your operating-system preference. Everything below works the same in either mode.",
       "Every page lives inside an organization. Your accounting data, contacts, and reports are scoped to the organization you are working in, and the switcher at the top of the sidebar lists every organization you belong to under an Organizations heading, with a check mark beside the one you are in.",
       "Picking a different organization opens it in a new browser tab and leaves the tab you are in alone, so you can keep two organizations open side by side — say, Demo Company Inc. in one tab and Demo Community Society in the other. New organization, at the bottom of the same menu, starts the setup wizard.",
       "Underneath the app is a standard double-entry ledger. When you post an invoice, bill, payment, or journal entry, the system writes balanced debits and credits to the affected accounts. Reports read from those entries — nothing is calculated by hand.",
@@ -4515,7 +4513,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The whole app wears the Tidewater design system — a teal-accented palette with light and dark modes. It opens in Light the first time you sign in on a browser; under Settings → Appearance you can switch to Dark, or to System so it follows your operating-system preference. Everything below works the same in either mode."
+        "text": "The app has light and dark modes. It opens in Light the first time you sign in on a browser; under Settings → Appearance you can switch to Dark, or to System so it follows your operating-system preference. Everything below works the same in either mode."
       },
       {
         "type": "heading",
@@ -4532,8 +4530,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/getting-started/company-switcher.png",
-        "alt": "The organization switcher menu open at the top of the sidebar, listing Demo Company Inc. with a check mark, Demo Community Society with an open-in-new-tab icon, and a New organization link",
-        "caption": "The organization switcher. The check mark shows where you are; choosing another organization opens it in a new tab."
+        "alt": "The organization switcher open at the top of the sidebar, listing Demo Community Society and Demo Company Inc. with a check mark, then Companies and New organization",
+        "caption": "The organization switcher. The check mark shows where you are."
       },
       {
         "type": "paragraph",
@@ -4753,7 +4751,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/getting-started/account-menu.png",
-        "alt": "The account menu open at the bottom of the sidebar, showing the signed-in user, then Documentation, Support with an unread-reply badge, Settings, Site Admin, and Log out",
+        "alt": "The account menu open at the bottom of the sidebar, showing the signed-in user, then Documentation, Support, Settings, Site Admin, and Log out",
         "caption": "The account menu. Support shows a badge when a ticket has a reply you have not read yet."
       },
       {
@@ -4829,7 +4827,7 @@ export const docPages: DocPage[] =
         "type": "figure",
         "src": "/docs/screenshots/inbox/review-queue.png",
         "alt": "The Inbox review queue with a drag-and-drop zone above a table of staged documents showing their source, vendor, total, and status badges, with Review and Dismiss buttons",
-        "caption": "The Inbox review queue. Drop files in the zone at the top; items appear below and update on their own while they are being read. A Promoted row stays listed until you dismiss it."
+        "caption": "The Inbox review queue. Drop files in the zone at the top; they appear below, ready to review or dismiss."
       },
       {
         "type": "heading",
@@ -4925,7 +4923,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/inbox/email-settings.png",
-        "alt": "Settings → Inbox email showing the Accept documents by email switch, the generated forwarding address with its copy button, the Generate new address button, and the Read receipts automatically switch with its own Save",
+        "alt": "Settings → Inbox email showing the Accept documents by email and Read receipts automatically boxes, each with its own Save button",
         "caption": "Settings → Inbox email. Saving with Accept documents by email on mints the forwarding address; the second switch, with its own Save, controls automatic reading."
       },
       {
@@ -4951,7 +4949,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/inbox/item-review.png",
-        "alt": "The review screen with the receipt preview on the left, the Create as, Vendor / payee, Contact, and Date fields on the right, a Category suggestion line, and the line grid with Category account, Description, Amount, Tax, and Total columns",
+        "alt": "The review screen with the receipt preview on the left, the Create as, Vendor, Contact, and Date fields on the right, and the line grid with Category account, Description, Amount, Tax, and Total columns",
         "caption": "The review screen. Check the figures we read against the document, fill in anything missing, then create the draft."
       },
       {
@@ -5013,7 +5011,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/inbox/bank-match.png",
-        "alt": "The review screen with Create as set to Match a bank transaction, showing the Bank transaction selector and its hint that the line total must equal the transaction amount, no Contact or Date fields, and the Record transaction button",
+        "alt": "The review screen with Create as set to Match a bank transaction, showing the Bank transaction selector and the Record transaction button",
         "caption": "Matching a receipt to a bank transaction. The Contact and Date fields disappear, the Bank transaction list appears, and the button becomes Record transaction — this one posts immediately."
       },
       {
@@ -5447,8 +5445,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/inventory/items.png",
-        "alt": "The Stock on hand list showing the Branded Mug with 50 on hand at an average unit cost of 9.00 and an asset value of 450.00, with the Total value in the heading and the Adjustments and Manage items buttons",
-        "caption": "The Stock on hand list. Search by name or SKU, or switch on “Low stock only” to see items that have fallen below their reorder point. Select a name to open its movement history."
+        "alt": "The Stock on hand list showing the Branded Mug with 31 on hand at an average unit cost of 9.00 and an asset value of 279.00, with the Adjustments and Manage items buttons",
+        "caption": "The Stock on hand list. Search by name or SKU, or tick Low stock only to see items that have fallen below their reorder point. Open a row to see its movement history."
       },
       {
         "type": "callout",
@@ -5489,7 +5487,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/inventory/item-form-inventory.png",
-        "alt": "The New item dialog with Type set to Inventory, showing the pre-filled Inventory asset account and COGS account, the Reorder point, the Opening quantity and Opening unit cost fields, and the note that saving posts DR Inventory Asset / CR Opening Balance Equity",
+        "alt": "The New item form with Type set to Inventory, showing price, reorder point, tax, income, expense, inventory asset, and cost of goods sold accounts, and the Opening quantity and Opening unit cost fields",
         "caption": "Set Type to Inventory and the item form reveals the inventory section: asset account, COGS account, reorder point, and an opening quantity and cost."
       },
       {
@@ -5629,14 +5627,14 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/inventory/adjustment-form.png",
-        "alt": "The New stock adjustment dialog with Reason, Date, and Notes fields and a line for the Branded Mug showing the item, Qty (±), Unit cost, Class, and Location cells, with the Post adjustment button",
-        "caption": "The New stock adjustment dialog. One reason and date cover every line; a positive quantity adds stock at the unit cost you enter, a negative one removes it at your costing method’s cost."
+        "alt": "The New stock adjustment dialog with Adjustment date, Reason, and Notes fields and a line with Item, Qty change, Class, and Location",
+        "caption": "The New stock adjustment dialog. One reason and date cover every line; a positive quantity adds stock and a negative one removes it."
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/inventory/adjustments.png",
         "alt": "The Stock adjustments list showing the Opening balance adjustment ADJ-000001 with one line and a Posted status",
-        "caption": "The Stock adjustments list. Each entry shows its number, date, reason, line count, and status — Posted, Draft, or Voided. Search by number or notes; the × at the end of a posted row voids it."
+        "caption": "The Stock adjustments list. Each entry shows its number, date, reason, line count, and status. Search by number or notes; Void reverses a posted one."
       },
       {
         "type": "callout",
@@ -5655,8 +5653,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/inventory/item-show.png",
-        "alt": "The Branded Mug history page showing 50 on hand at 9.00 per unit and one movement row sourced from StockAdjustment #1 with the note “Opening stock count”",
-        "caption": "The Branded Mug’s history. The opening count of 50 at 9.00 came in through StockAdjustment #1; the Notes column shows the note typed on the adjustment."
+        "alt": "The Branded Mug history page showing 31 on hand at 9.00 per unit and each sale and adjustment that moved the stock",
+        "caption": "The Branded Mug’s history, newest first. It started with an opening count of 50; each invoice and sales receipt since has reduced it."
       },
       {
         "type": "heading",
@@ -5808,8 +5806,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/lists/all-lists.png",
-        "alt": "The All lists hub with one row per list, each with a short description and a count badge",
-        "caption": "Settings → Lists → All lists. The badge on each row is the number of records in that list right now."
+        "alt": "The All lists page with one row per list, each with a short description",
+        "caption": "Settings → Lists → All lists. Select a list to open it."
       },
       {
         "type": "callout",
@@ -5844,8 +5842,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/lists/items.png",
-        "alt": "The Items list with Import and New item buttons, a Search name or SKU box, and a Show inactive switch above two rows: Branded Mug, an Inventory item with 50 on hand, and Consulting (hourly), a Service item with a dash in the On hand column",
-        "caption": "The Items list. Search matches a name or SKU; inactive items stay hidden until you switch on “Show inactive”. The Type column shows whether a row is a service, non-inventory, other-charge, inventory, or bundle item, and “On hand” shows the live quantity for inventory items — in amber once it falls below the reorder point."
+        "alt": "The Items list with an Import button, New item, and two rows: Branded Mug, a tracked Inventory item with 31 on hand, and Consulting (hourly), a Service item",
+        "caption": "The Items list. Type shows what kind of item each row is, and Qty on hand shows the live quantity for tracked inventory items."
       },
       {
         "type": "callout",
@@ -5908,8 +5906,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/lists/item-categories.png",
-        "alt": "The Item categories list showing Merchandise with Caskets and Urns nested under it",
-        "caption": "The Item categories list. The Parent column shows where each category nests in the hierarchy."
+        "alt": "The Item categories list showing Caskets, Merchandise, and Urns",
+        "caption": "The Item categories list for Demo Company Inc."
       },
       {
         "type": "callout",
@@ -6009,8 +6007,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/lists/payment-methods.png",
-        "alt": "The Payment methods list with Cash, Check, E-transfer, EFT, Wire, and Credit card, and a check mark in the Check column beside Check",
-        "caption": "The Payment methods list. The check mark in the Check column marks methods that enable check printing."
+        "alt": "The Payment methods list with ACH, Cash, Check, Credit card, E-transfer, EFT, and Wire",
+        "caption": "The Payment methods list."
       },
       {
         "type": "heading",
@@ -6037,8 +6035,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/lists/other-names.png",
-        "alt": "The Other names list showing Raffle winner — J. Chen with a Transactions button, an edit button, and the row menu open on Convert to vendor, Convert to customer, and Convert to employee",
-        "caption": "The Other names list for Demo Company Inc. Transactions opens everything paid to that name; the row menu converts it into a vendor, customer, or employee."
+        "alt": "The Other names list showing Raffle winner — J. Chen with its row menu open on Edit, Deactivate, Convert to vendor, Convert to customer, and Convert to employee",
+        "caption": "The Other names list for Demo Company Inc. The row menu edits a name or converts it into a vendor, customer, or employee."
       },
       {
         "type": "callout",
@@ -6118,8 +6116,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/lists/funds.png",
-        "alt": "The Funds list for Demo Community Society with a New fund button above three rows: Building Fund as a Restricted fund, Endowment as an Endowment fund, and General Fund as a General fund",
-        "caption": "The Funds list. The Type column shows each fund’s restriction class. Funds are listed by name, after the default fund if there is one."
+        "alt": "The Funds list for Demo Community Society with three rows: Building Fund as a Restricted fund, Endowment as an Endowment fund, and General Fund as a General fund",
+        "caption": "The Funds list. The Fund type column shows each fund’s restriction class."
       },
       {
         "type": "callout",
@@ -6360,7 +6358,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/members/member-detail.png",
-        "alt": "A member detail page showing the status badge, the Edit, Renew, and Bill dues now actions, the Joined, Term start, Expires and Dues card, the auto-renew note, and the Dues invoices table",
+        "alt": "A member page showing the status badge, the Edit, Renew, and Bill dues now buttons, the Joined, Term start, Expires, and Dues figures, and the Dues invoices table",
         "caption": "A member detail page. The Dues invoices table is the running record of everything the member has been billed."
       },
       {
@@ -6452,8 +6450,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/members/auto-renew-schedule.png",
-        "alt": "The recurring invoice page for “Membership renewal — Individual” showing the Frequency, Next run, Generated and Status cards and the single Membership dues template line",
-        "caption": "A member’s auto-renew schedule under Revenues → Recurring. It is a normal recurring invoice, but the member record rebuilds it on every save."
+        "alt": "A recurring invoice page showing the Frequency, Next run, Generated, and Status figures, its template line, and the documents it has generated",
+        "caption": "A recurring invoice schedule. A member’s auto-renew schedule under Revenues → Recurring looks the same."
       },
       {
         "type": "callout",
@@ -6635,7 +6633,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/migration/conversion-date.png",
-        "alt": "The Setup step in Opening balances mode showing the Conversion date field and the two use-original-dates checkboxes",
+        "alt": "The Setup step showing the QuickBooks source, the Conversion date field, and the two boxes for keeping original invoice and bill dates",
         "caption": "The Setup step in Opening balances mode. The conversion date is your starting line; pre-conversion entries are locked once the run finishes."
       },
       {
@@ -6663,8 +6661,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/migration/import.png",
-        "alt": "The Import from QuickBooks wizard with the numbered step list on the left, finished steps marked with a green check, and the current upload step on the right with Download template, Upload CSV, Preview, Commit, and Skip this step",
-        "caption": "The import wizard. The numbered list on the left tracks your progress — a green check marks finished steps; the panel on the right is the current step, with Download template above the upload box and Preview, Commit, and Skip this step below it."
+        "alt": "The Import from QuickBooks wizard with the numbered step list on the left, finished steps marked Done, and the current step on the right with Download CSV template, a file chooser, Preview, Commit, and Skip this step",
+        "caption": "The import wizard. The numbered list on the left tracks your progress; the panel on the right is the current step."
       },
       {
         "type": "heading",
@@ -6733,8 +6731,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/migration/gl-bulk-upload.png",
-        "alt": "The Transaction history step with the Journal-report note, the Source format choice, the Account types (optional) box, and a drag-and-drop zone accepting several Journal CSV or IIF files",
-        "caption": "The Transaction history step accepts several files at once. Drop them all in together; with Journal CSV and Auto-create accounts selected, the Account types (optional) box above the drop zone takes your Account Listing."
+        "alt": "The General ledger step with a picker for one or more files and an optional Account listing file",
+        "caption": "The General ledger step accepts several files at once. Add your account listing to fill in account types when missing accounts are created."
       },
       {
         "type": "heading",
@@ -6766,7 +6764,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/migration/tb-mapping.png",
-        "alt": "The Trial balance step after Preview, listing each matched account code with its debit or credit amount and the issues callout for any rejected row",
+        "alt": "The Trial balance step after Preview, showing row counts, debit and credit totals, the plug amount, two rejected rows with the reason for each, and the accepted accounts",
         "caption": "The trial-balance preview. Rows are matched to your accounts by code; the difference is plugged to Opening Balance Equity so the books open in balance."
       },
       {
@@ -6846,8 +6844,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/migration/review-finish.png",
-        "alt": "The Review & finish step in Full transaction history mode with the All import steps complete callout, the AR / AP reconciliation panel, the three report links, the Lock everything on or before the history start date checkbox, and the Finish import button",
-        "caption": "Review & finish in Full transaction history mode. Compare the replayed AR and AP balances with the open-document totals, open the three reports, then decide whether to lock the imported history."
+        "alt": "The Review step in Full transaction history mode listing every step as Done, with the Lock books at the history start date box, and the Finalize import and Roll back full-history journals buttons",
+        "caption": "The Review step in Full transaction history mode. Check that each step is done, decide whether to lock the imported history, then finalize."
       },
       {
         "type": "list",
@@ -7021,7 +7019,7 @@ export const docPages: DocPage[] =
         "type": "figure",
         "src": "/docs/screenshots/multi-currency/currencies.png",
         "alt": "The Settings → Currencies page showing CAD as the home currency, USD listed under Foreign currencies with its AR control and AP control account codes and an Active badge, the Add a currency selector, and the Exchange rates and Period-end revaluation sections below",
-        "caption": "Settings → Currencies. Demo Company Inc. keeps its home currency in CAD with USD enabled and Active. The Exchange rates and Period-end revaluation sections appear once a foreign currency is on."
+        "caption": "Settings → Currencies. Demo Company Inc. keeps its home currency in CAD with USD enabled and Active. Exchange rates and Period-end revaluation sit below."
       },
       {
         "type": "heading",
@@ -7056,7 +7054,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/multi-currency/account-currency.png",
-        "alt": "The New account dialog on the Chart of Accounts with a Bank type chosen, the Currency box set to USD with its “Foreign-denominated Bank / Credit Card account. Fixed once it has activity.” note, and the foreign-currency opening-balance note in place of the Opening balance box",
+        "alt": "The New account dialog on the Chart of accounts with the Bank subtype chosen and Currency set to USD, and a note about recording the foreign opening balance with a journal entry",
         "caption": "The New account dialog for a foreign bank account. The Currency box appears only for Bank and Credit Card types, and a foreign account cannot take an opening balance here."
       },
       {
@@ -7151,8 +7149,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/multi-currency/foreign-invoice.png",
-        "alt": "A posted invoice to Stateside Imports (USD) showing the totals block, with USD beside the Total and a Home equivalent (CAD @ rate) row beneath it",
-        "caption": "A posted USD invoice. The Total is in the customer’s currency; the Home equivalent row shows the CAD value and the rate locked onto the invoice when it posted."
+        "alt": "A posted invoice to Stateside Imports showing its line, subtotal, tax, total, and balance due",
+        "caption": "A posted invoice to a USD customer. The amounts are in the customer’s currency."
       },
       {
         "type": "callout",
@@ -7364,8 +7362,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/opening-balances/overview.png",
-        "alt": "The Opening balances Overview tab for Demo Company Inc. showing the Conversion date card with an As of date and Finalize & lock button, the Draft trial balance card with its Imbalance, the Unexplained balance tile, the Customers owe you (AR) and You owe vendors (AP) cards, the Bank accounts table, and the Other opening data card",
-        "caption": "The Overview tab is the checklist. Green figures tie; amber ones still need detail. Every other tab feeds the numbers you see here."
+        "alt": "The Opening balances Overview tab with the As-of date, Finalize and lock, the Draft trial balance, Unexplained balance, Customers owe you (AR), and You owe vendors (AP) cards, and the Bank accounts table",
+        "caption": "The Overview tab is the checklist. Every other tab feeds the numbers you see here."
       },
       {
         "type": "callout",
@@ -7461,8 +7459,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/opening-balances/trial-balance.png",
-        "alt": "The Trial balance tab showing account rows with editable Debit and Credit cells, a sub-ledger target badge on the Accounts Receivable row, the Totals footer with an Out of balance line, and the Add account row with Debit, Credit, and Add controls",
-        "caption": "The draft trial balance grid. Each cell saves when you leave it; the footer shows the totals and any amount that is out of balance and headed for Opening Balance Equity."
+        "alt": "The Trial balance tab showing each account’s debit and credit targets, posted amount, and variance, with a Totals row and an add row below",
+        "caption": "The draft trial balance. Variance shows what is still to be explained; the Totals row shows any difference between debits and credits."
       },
       {
         "type": "paragraph",
@@ -7505,8 +7503,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/opening-balances/receivables.png",
-        "alt": "The Customers (AR) tab listing Demo Company Inc. customers with an Opening document no. cell and an Opening balance cell per row, and a footer showing Entered (home currency), Draft trial balance target, and Still to explain",
-        "caption": "The Customers (AR) tab. Each balance becomes an opening invoice or credit memo under the number you choose; the footer compares what you have entered with the Accounts Receivable target from the draft."
+        "alt": "The Receivables tab listing customers with Opening balance and Document number cells and a Save button on each row",
+        "caption": "The Receivables tab. Each balance becomes an opening invoice under the number you choose."
       },
       {
         "type": "paragraph",
@@ -7574,8 +7572,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/opening-balances/cheques.png",
-        "alt": "The Outstanding checks tab listing carried-over checks with Check #, Date, Payee, Bank, and Amount columns, the Import and Add check buttons, and the Bank math card showing Book balance (target), Outstanding checks, Deposits in transit, and First rec beginning balance per bank account",
-        "caption": "The Outstanding checks tab. Each check posts at its original date; the Bank math card works out the beginning balance for each account’s first reconciliation."
+        "alt": "The Outstanding checks tab listing two carried-over checks with Date, Number, Bank, Payee, and Amount columns, the Add check button, and the CSV import section",
+        "caption": "The Outstanding checks tab. Each check posts at its original date."
       },
       {
         "type": "paragraph",
@@ -7846,8 +7844,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/purchase-orders/line-grid.png",
-        "alt": "The purchase order line grid with the Tax picker open and two tax codes ticked, alongside the Item, Description, Account, Qty, Unit price, Disc %, Class, Location, and Amount columns",
-        "caption": "The line grid. The Tax picker accepts up to two codes per line, and the Class and Location columns appear once those features are on."
+        "alt": "The purchase order line grid with two lines, showing the Item, Description, Account, Qty, Unit cost, Disc %, Tax, Class, Location, and Total columns",
+        "caption": "The line grid. Each line has room for a second tax code, and the Class and Location columns appear once those features are on."
       },
       {
         "type": "callout",
@@ -8043,7 +8041,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/recurring/list.png",
-        "alt": "The Recurring list with the All / Invoices / Bills selector, showing the Monthly retainer invoice schedule for Northwind Traders with an Active badge",
+        "alt": "The Recurring list with a Type selector, showing the Monthly retainer schedule as Active and the Quarterly maintenance schedule as Needs attention",
         "caption": "The Recurring list. Create schedules with New invoice schedule or New bill schedule in the top-right corner; the selector above the table switches between invoice schedules, bill schedules, or both."
       },
       {
@@ -8118,8 +8116,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/recurring/runs-on.png",
-        "alt": "The Schedule section of the form with Runs on set to Last business day of the month and its help text visible beneath the picker",
-        "caption": "{{ __('The Runs on picker. Choosing a"
+        "alt": "The Schedule section of the form with Runs on set to Last business day of the month",
+        "caption": "The Runs on picker. Choose a set day, the last day, or the last business day of the month."
       },
       {
         "type": "heading",
@@ -8140,7 +8138,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/recurring/schedule.png",
-        "alt": "The Monthly retainer schedule page showing the Frequency, Next run, Generated and Status tiles, the Generate now button, the Actions menu open with Edit, Pause and Delete, the Template line items table and the Generated documents table",
+        "alt": "The Monthly retainer schedule page showing Frequency, Next run, Generated, and Status, the Generate now button, the Actions menu open with Edit, Pause, and Delete, and the Generated documents table",
         "caption": "A schedule's page. The tiles show where it stands, the Actions menu edits, pauses, resumes, or deletes it, and the Generated documents table links to everything it has produced."
       },
       {
@@ -8163,7 +8161,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/recurring/automation-mode.png",
-        "alt": "The When each invoice is generated dropdown open on the recurring invoice form, listing Save as a draft for review, Issue automatically (post to the books), and Issue and email each invoice automatically",
+        "alt": "The When each invoice is generated setting on the recurring invoice form, set to Save as a draft for review",
         "caption": "The automation choice on an invoice schedule. The default keeps every invoice as a draft until you post it."
       },
       {
@@ -8187,8 +8185,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/recurring/email-opt-in.png",
-        "alt": "The Payment & billing tab of the Edit customer dialog for Northwind Traders with the Email preferences panel showing the Email invoices to this customer switch turned on",
-        "caption": "The Email invoices to this customer switch on the customer's Payment & billing tab. Without it, an Issue and email schedule posts but never sends."
+        "alt": "The Edit customer dialog for Northwind Traders showing the Email preferences boxes",
+        "caption": "The Email invoices to this customer box under Email preferences. Without it, a schedule set to email posts the invoice but never sends it."
       },
       {
         "type": "heading",
@@ -8259,7 +8257,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/recurring/paused.png",
-        "alt": "A schedule page showing the Paused — needs attention notice reading The linked contact no longer exists, with the Status tile reading Needs attention and Resume available in the Actions menu",
+        "alt": "A schedule page showing the notice Paused — needs attention. The linked contact no longer exists, with Status reading Needs attention and Resume in the Actions menu",
         "caption": "A schedule the nightly run paused because its customer was deleted. A deleted customer cannot be brought back, so choose Actions → Edit, pick another customer, save, then Resume."
       },
       {
@@ -8421,7 +8419,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/hub.png",
-        "alt": "The Reports hub showing report cards grouped by area, with the Search reports box and the Memorized button at the top-right",
+        "alt": "The Reports page showing report cards grouped by area, with the Search reports box and the Memorized and Combined reports buttons at the top-right",
         "caption": "The Reports hub. Use the Memorized button in the top-right to jump straight to reports you have saved."
       },
       {
@@ -8465,14 +8463,14 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/control-bar-full.png",
-        "alt": "The Income Statement control bar showing Period, Start, End, Compare, Basis, Negatives, Numbers, Title, Memorize, Email, Sections, Print, and Download",
-        "caption": "The Income Statement carries the fullest control bar. Other reports show the subset of these controls that applies to them."
+        "alt": "The Income Statement controls: From, Through, Date range, Compare with, Accounting basis, Class, Location, Negative numbers, Show numbers, and Title, with Memorize, Sections, Print, and Download",
+        "caption": "The Income Statement carries the fullest set of controls. Other reports show the ones that apply to them."
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/balance-sheet.png",
-        "alt": "The Balance Sheet with the Period, As of, Compare, Negatives, Numbers, Title, Memorize, Email, Sections, Print, and Download controls along the top",
-        "caption": "The Balance Sheet takes a single As of date. Set Compare to Prior period or Prior year for a second column, or leave it Off for a single-column report."
+        "alt": "The Balance Sheet with As of, Period, Compare with, Negative numbers, Show numbers, and Title controls, and Memorize, Sections, Print, and Download above them",
+        "caption": "The Balance Sheet takes a single As of date."
       },
       {
         "type": "heading",
@@ -8501,8 +8499,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/comparison-basis.png",
-        "alt": "The Balance Sheet with Compare set to Prior period, showing Current, Prior, Change, and % columns and both dates in the subtitle",
-        "caption": "Compare set to Prior period on the Balance Sheet adds Prior, Change, and % columns. The same control appears on every report listed under Compare above."
+        "alt": "The Income Statement with Compare with set to Prior year, showing Current, Prior, Change, and % Change columns and both date ranges in the subtitle",
+        "caption": "Compare with set to Prior year on the Income Statement adds Prior, Change, and % Change columns."
       },
       {
         "type": "callout",
@@ -8513,8 +8511,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/balance-sheet-drill.png",
-        "alt": "The Transactions report opened from the Balance Sheet, scoped to the Accounts Receivable account from the start of the books to the As of date, with an Open button on each row",
-        "caption": "Selecting an account on the Balance Sheet opens the Transactions report scoped to that account."
+        "alt": "The Transactions report filtered to the Accounts Receivable account, listing each entry with its date, name, memo, debit, and credit",
+        "caption": "The Transactions report filtered to one account shows every entry behind its balance."
       },
       {
         "type": "heading",
@@ -8527,7 +8525,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/income-statement.png",
-        "alt": "The Income Statement showing income, expenses, and net income with Start, End, Compare, Basis, Class, and Location controls",
+        "alt": "The Income Statement showing income, cost of goods sold, expenses, and net income with date, comparison, basis, class, and location controls",
         "caption": "The Income Statement. Income and Expenses are subtotaled, and the bottom line is Net Income."
       },
       {
@@ -8593,7 +8591,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/gl-pagination.png",
-        "alt": "The General Ledger for a single account with the Account picker, Rows per page selector, Columns picker, opening balance, running balance, and closing balance",
+        "alt": "The General Ledger for the Checking account with the Account picker, a Rows per page field, and a running balance on each row",
         "caption": "The General Ledger paginates rows on screen. Exports stream the entire date range."
       },
       {
@@ -8640,8 +8638,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/cash-flow-forecast.png",
-        "alt": "The Cash Flow Forecast with a Weekly/Monthly toggle, the Low-cash alert at and Ignore receivables overdue past fields, three summary cards, a chart, and a period-by-period table",
-        "caption": "The Cash Flow Forecast for Demo Company Inc. The committed balance drives the low-cash alert; the with-run-rate column adds an estimate of ongoing operations."
+        "alt": "The Cash Flow Forecast with its controls, a period-by-period table, the items behind it, doubtful receivables, and the cash position",
+        "caption": "The Cash Flow Forecast for Demo Company Inc. The committed closing balance uses only open documents; the run-rate column adds an estimate of ongoing operations."
       },
       {
         "type": "callout",
@@ -8721,8 +8719,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/transactions-exports.png",
-        "alt": "The Transactions report with the Group by, Type, and Columns controls and the Download dropdown open showing CSV, Excel, and PDF",
-        "caption": "The Transactions report. Group by adds subtotals, Type filters by source document, and Download streams CSV, Excel, or PDF for the full date range."
+        "alt": "The Transactions report with its filters and the Download menu open showing CSV, Excel, and Print PDF",
+        "caption": "The Transactions report. Group by adds subtotals, Source filters by document type, and Download exports the full date range."
       },
       {
         "type": "heading",
@@ -8743,8 +8741,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/ar-aging.png",
-        "alt": "The AR Aging report in Summary view with the View toggle, Owing only switch, Columns picker, and Current, 1–30, 31–60, 61–90, 90+, and Total columns per customer",
-        "caption": "AR Aging for Demo Company Inc. in Summary view. Owing only is on by default, so customers with a credit balance are left out; switch View to Detail to list each open invoice inside its bucket."
+        "alt": "The AR Aging report with Current, 1-30, 31-60, 61-90, and 90+ day columns and a total per customer",
+        "caption": "AR Aging for Demo Company Inc. Switch View to list each open invoice inside its bucket."
       },
       {
         "type": "heading",
@@ -8757,7 +8755,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/open-invoices.png",
-        "alt": "The Open Invoices report listing every unpaid customer invoice with dates, totals, and balance owing",
+        "alt": "The Open Invoices report listing every unpaid invoice and open credit with dates, days overdue, totals, and balances",
         "caption": "The Open Invoices report. Linked from the dashboard AR card and exportable to Excel or PDF."
       },
       {
@@ -8783,7 +8781,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/vendor-activity.png",
-        "alt": "The Vendor Activity report with the Vendor picker, rows grouped by vendor showing Date, Type, No., Memo, Account, Split, and Amount, and an Open button on each row",
+        "alt": "The Vendor Activity report with a Vendor picker, listing bills and payments with Date, Type, Document, Memo, Account, Split, and Amount",
         "caption": "Vendor Activity for Demo Company Inc. Bills, payments, and checks appear together — including payments that never went through Accounts Payable."
       },
       {
@@ -8817,8 +8815,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/sales-tax.png",
-        "alt": "The Sales Tax report showing collected on sales, paid (ITC), and net owing per tax agency",
-        "caption": "Sales Tax for Demo Company Inc., grouped by agency. Net owing is what you remit; a negative figure is a refund due to you."
+        "alt": "The Sales Tax report showing tax collected, tax paid, and net tax per agency",
+        "caption": "Sales Tax for Demo Company Inc., grouped by agency. Net tax is what you remit; a negative figure is a refund due to you."
       },
       {
         "type": "callout",
@@ -8872,8 +8870,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/sales-by-rep-detail.png",
-        "alt": "The Sales by Rep drill-down for one rep in the Accounts only view, with the View control, Compare set to Prior period, and Sales, Prior, Change, and % Change columns",
-        "caption": "A single rep’s sales in the Accounts only view with a prior-period comparison. Switch View to Accounts & documents to see the invoices behind each account."
+        "alt": "The Sales by Rep Detail report in the Accounts view, compared with the prior period, with Sales, Prior, Change, and % Change columns",
+        "caption": "A rep’s sales in the Accounts view with a prior-period comparison."
       },
       {
         "type": "heading",
@@ -8942,8 +8940,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/report-groups.png",
-        "alt": "The Combined reports settings page listing a group with its member organizations, its currency badge, the chart and pencil buttons, and a New group button",
-        "caption": "Combined reports under Settings. Each group lists its members and the shared currency; the chart icon opens its combined statements and the pencil opens its mapping."
+        "alt": "The Combined reports settings page listing a group with its member companies and currency, links to its combined statements, Edit, Delete, and New group",
+        "caption": "Combined reports under Settings. Each group lists its members and shared currency, with links to its combined statements."
       },
       {
         "type": "paragraph",
@@ -8978,8 +8976,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/memorized-page.png",
-        "alt": "The Memorized Reports page showing a group heading with a Scheduled · monthly badge and Schedule, Download group, and Delete group buttons, rows with Run and Schedule buttons, and an Ungrouped section",
-        "caption": "The Memorized Reports page. Groups carry Schedule, Download group, and Delete group; each report has Run, Schedule, and delete. A badge shows when a schedule is attached."
+        "alt": "The Memorized reports page listing saved reports with Favorite, Run, Edit, and Delete, a New saved report form, and the saved report groups",
+        "caption": "The Memorized reports page. Run reopens a report with its saved filters; Download group exports a whole group together."
       },
       {
         "type": "heading",
@@ -9015,7 +9013,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/reports/email-schedule-modal.png",
-        "alt": "The Email schedule dialog with Frequency, Start date, Runs on, Day of month, Ends, To, Subject, and Also attach as Excel fields and a Save schedule button",
+        "alt": "The Email schedule dialog with Target, Saved report, Frequency, Start date, Runs on, Day of month, Ends, To, Subject, and Message fields, and an Also attach as Excel box",
         "caption": "The Email schedule dialog. Runs on lets a monthly or quarterly schedule land on the last day or last business day of the month."
       },
       {
@@ -9093,7 +9091,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/sales-orders/list.png",
-        "alt": "The Sales Orders list showing one Open order for Acme Studios, with the search box and status filter above it",
+        "alt": "The Sales orders list showing one Open and one Partial order for Acme Studios, with the search box and status filter above them",
         "caption": "The Sales Orders list. Search by order number or customer, or use the status filter to see only Open or Partial orders — that is your backorder list."
       },
       {
@@ -9136,14 +9134,14 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/sales-orders/create.png",
-        "alt": "The New sales order form with the Customer, Order #, Date, Expected date, Terms, Sales rep, Customer PO #, and shipping fields above a line-item grid with Item, Description, Service date, Account, Qty, Unit price, Disc %, Tax, and Amount columns",
-        "caption": "The New sales order form. The Order # is prefilled but editable, and the quantities you enter become the amounts you fulfill against later."
+        "alt": "The New sales order form with the Customer, Order number, dates, Terms, Sales rep, Customer PO, and shipping fields above a line-item grid",
+        "caption": "The New sales order form. Leave the order number blank to have one assigned; the quantities you enter become the amounts you fulfill against later."
       },
       {
         "type": "figure",
         "src": "/docs/screenshots/sales-orders/line-tax.png",
-        "alt": "A sales order line with the Tax dropdown open and two tax codes ticked, in the Tax column just after Disc %",
-        "caption": "The Tax picker on a line. Tick up to two codes when a sale carries both a federal and a provincial tax; each tax then shows on its own row in the totals."
+        "alt": "A sales order line with its Tax picker open, listing the available tax codes",
+        "caption": "The Tax picker on a line. Pick the code that applies."
       },
       {
         "type": "callout",
@@ -9255,7 +9253,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/sales-orders/actions-menu.png",
-        "alt": "An Open sales order with its Actions menu open, showing Print, Edit, and Cancel order",
+        "alt": "An Open sales order with its Actions menu open, showing Edit, Cancel order, and Delete draft",
         "caption": "The Actions menu on an Open sales order. Edit disappears once anything has been invoiced; Cancel order disappears once the order is Closed."
       },
       {
@@ -9421,8 +9419,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/sales-receipts/create.png",
-        "alt": "The New sales receipt form showing the Customer (optional), Sales receipt #, Date, Deposit to, Payment method, Reference and Memo fields above a line grid with Item, Description, Account, Qty, Unit price, Disc %, Tax and Amount columns and per-tax totals",
-        "caption": "The New sales receipt form. The Deposit to account is what makes this a pay-now sale — there is no Accounts Receivable step. Save draft and Save & post sit bottom-right."
+        "alt": "The New sales receipt form showing the Customer, Sales receipt #, Date, Deposit to, Payment method, Reference, and Memo fields above a line grid",
+        "caption": "The New sales receipt form. The Deposit to account is what makes this a pay-now sale — there is no Accounts Receivable step."
       },
       {
         "type": "callout",
@@ -9493,8 +9491,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/sales-receipts/show.png",
-        "alt": "A posted sales receipt showing its Posted badge, the GL entry badge, the Total, Method and Reference tiles, the line items with a per-tax breakdown, and the Actions menu open with Print, Edit and Void",
-        "caption": "A posted sales receipt. The GL entry badge opens the journal entry; the Actions menu prints, edits, or voids it."
+        "alt": "A posted sales receipt showing its Total, Method, Reference, and Status, its line, the tax, and the Actions menu open with Edit and Void",
+        "caption": "A posted sales receipt. Print PDF opens the receipt; the Actions menu edits or voids it."
       },
       {
         "type": "paragraph",
@@ -9736,7 +9734,7 @@ export const docPages: DocPage[] =
       "Open Settings → Sidebar.",
       "Switch off any groups or links you do not want to see; switch on anything you want back.",
       "Select Save. To start over, select Reset to defaults.",
-      "Theme — Light, Dark, or System (System follows your device’s light or dark setting). The app uses the Tidewater design system, a teal-accented palette tuned for both modes so amounts, totals, and warnings stay readable in either.",
+      "Theme — Light, Dark, or System (System follows your device’s light or dark setting). Amounts, totals, and warnings stay readable in either.",
       "Calculator mode — how the sidebar calculator behaves. Standard works like a normal calculator: enter a number, pick an operator, then = for the result, with every step printed to the tape. Adding machine works like an accountant’s 10-key: + and − add or subtract each entry to a running total, and Total gives the grand total. This setting is separate from the calculator built into every dollar cell, where you can type an expression such as 100*1.13 with + − × ÷ and the cell commits the result.",
       "Escape goes back — on by default. Pressing Escape on any page does what the browser’s Back button does. If something is open — a dialog, a dropdown, a date picker, a search box with text in it — Escape closes that first and the page stays put. If you have unsaved changes in a form, you are asked “Leave this page?” before it goes anywhere, and with no page behind the current one Escape does nothing. Switch it off if you prefer Escape to leave the page alone."
     ],
@@ -9829,8 +9827,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/settings/company-switcher-new-tab.png",
-        "alt": "The organization switcher menu open above the sidebar, showing Demo Community Society with an open-in-new-tab icon and Demo Company Inc. checked as current",
-        "caption": "The organization switcher. Each other organization opens in a new tab, marked by the trailing icon; the current one is checked."
+        "alt": "The organization switcher open above the sidebar, listing Demo Community Society and Demo Company Inc. checked as current",
+        "caption": "The organization switcher. The current organization is checked."
       },
       {
         "type": "heading",
@@ -9896,8 +9894,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/settings/team-members.png",
-        "alt": "The Company members section listing each member with their role badge, Edit and remove controls, an Invite member button, and the Pending invitations list below",
-        "caption": "The Company members section. Each member shows their role; the Owner uses Edit to change it or the × to remove them. Pending invitations sit just below with a cancel control."
+        "alt": "The Members tab of Company settings listing each member with their role and the sections they can open, with Edit access and Remove member buttons",
+        "caption": "The Members tab of Company settings. Each member shows their role and sections. The Invitations tab holds invitations that have not been accepted."
       },
       {
         "type": "callout",
@@ -9972,8 +9970,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/settings/company-preferences.png",
-        "alt": "The organization edit page showing the Auto-apply customer credits and Warn if duplicate bill number switches, the Getting-started tips block with Show tips, the Daily insight AI switch, the AI assistant writes (MCP) switch, and the Check print alignment offsets",
-        "caption": "The preference blocks on the organization edit page. Show tips and the AI switches apply immediately; the rest save with the form."
+        "alt": "The Automation and access section of Company settings with boxes for applying customer credits automatically, warning about repeated vendor reference numbers, and requiring two-factor authentication",
+        "caption": "The Automation and access section of Company settings. Changes save with the form."
       },
       {
         "type": "heading",
@@ -10000,8 +9998,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/settings/company-edit.png",
-        "alt": "The Features section of the organization edit page, with a switch for each module such as Employees, Payroll, Inventory, Fixed assets, Estimates, Classes, Locations, and Budgets",
-        "caption": "The Features section. Each switch shows or hides a module for everyone in the organization; turning one off never deletes its data."
+        "alt": "The Organization and modules section of Company settings, with a checkbox for each module such as Employees, Inventory, Fixed assets, Payroll, Estimates, Classes, Locations, and Budgets",
+        "caption": "The Organization and modules section. Each box shows or hides a module for everyone in the organization."
       },
       {
         "type": "heading",
@@ -10134,8 +10132,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/settings/inbox-email.png",
-        "alt": "The Inbox email settings page showing the Accept documents by email switch turned on, the copyable Forwarding address with Save and Generate new address buttons, and the Read receipts automatically switch",
-        "caption": "The Inbox email settings page after inbound email has been switched on and saved. The Forwarding address appears only once you save; “Generate new address” rotates it if it ever leaks."
+        "alt": "The Inbox email settings page showing the Accept documents by email and Read receipts automatically boxes, each with a Save button",
+        "caption": "The Inbox email settings page. Your forwarding address appears once you turn on Accept documents by email and save."
       },
       {
         "type": "callout",
@@ -10200,8 +10198,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/settings/navigation.png",
-        "alt": "Settings → Sidebar showing per-group and per-link switches, including the Opening balances link under Accounting, with Save and Reset to defaults buttons",
-        "caption": "Settings → Sidebar. Switch whole groups or individual links; Reset to defaults restores everything. Only affects you."
+        "alt": "Settings → Sidebar showing a checkbox for each group and link, with Save and Reset to defaults buttons",
+        "caption": "Settings → Sidebar. Turn whole groups or individual links on or off; Reset to defaults restores everything. Only affects you."
       },
       {
         "type": "paragraph",
@@ -10228,7 +10226,7 @@ export const docPages: DocPage[] =
         "type": "list",
         "ordered": false,
         "items": [
-          "Theme — Light, Dark, or System (System follows your device’s light or dark setting). The app uses the Tidewater design system, a teal-accented palette tuned for both modes so amounts, totals, and warnings stay readable in either.",
+          "Theme — Light, Dark, or System (System follows your device’s light or dark setting). Amounts, totals, and warnings stay readable in either.",
           "Calculator mode — how the sidebar calculator behaves. Standard works like a normal calculator: enter a number, pick an operator, then = for the result, with every step printed to the tape. Adding machine works like an accountant’s 10-key: + and − add or subtract each entry to a running total, and Total gives the grand total. This setting is separate from the calculator built into every dollar cell, where you can type an expression such as 100*1.13 with + − × ÷ and the cell commits the result.",
           "Escape goes back — on by default. Pressing Escape on any page does what the browser’s Back button does. If something is open — a dialog, a dropdown, a date picker, a search box with text in it — Escape closes that first and the page stays put. If you have unsaved changes in a form, you are asked “Leave this page?” before it goes anywhere, and with no page behind the current one Escape does nothing. Switch it off if you prefer Escape to leave the page alone."
         ]
@@ -10254,8 +10252,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/settings/legal.png",
-        "alt": "Settings → Legal listing the Terms of Service and Privacy Policy, each with the date you agreed, followed by the Data Processing Addendum, Security, and Sub-processors links",
-        "caption": "Settings → Legal. Each document opens in a new tab; the ones that need your agreement show the date you agreed."
+        "alt": "Settings → Legal listing the Terms of Service and Privacy Policy, each with the date you agreed",
+        "caption": "Settings → Legal. Each document shows the date you agreed to it."
       },
       {
         "type": "heading",
@@ -10539,7 +10537,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/site-administration/organizations.png",
-        "alt": "The Site Admin Companies page listing Demo Company Inc. and Demo Community Society with Slug, Owner, Members, Created, and Status columns and a Manage link on each row",
+        "alt": "The Site Admin Companies page listing active and deleted companies with Slug, Owner, Members, Created, and Status columns and a Manage link on each row",
         "caption": "Companies. Every organization on the server, deleted ones included. Manage opens the detail page with the payroll override and the danger zone."
       },
       {
@@ -10565,8 +10563,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/site-administration/company-detail.png",
-        "alt": "The Site Admin detail page for a deleted organization, showing the red Deleted banner, the Identity card, the Payroll access switch, and the Danger zone with Restore organization and Delete permanently buttons",
-        "caption": "An organization’s detail page after Mark as deleted. The banner shows the deletion date; the Danger zone now offers Restore organization and Delete permanently."
+        "alt": "The Site Admin page for a deleted company, showing the Deleted notice, the Identity card, Payroll access, and the Danger zone with Restore company and Delete permanently buttons",
+        "caption": "A company’s page after it has been deleted. The notice shows the deletion date; the Danger zone offers Restore company and Delete permanently."
       },
       {
         "type": "paragraph",
@@ -10802,8 +10800,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/vendors/list.png",
-        "alt": "The Vendors list showing two vendors, with the Name and Open balance columns as links and the Open balance header tooltip open",
-        "caption": "The Vendors list. The Name opens Vendor Activity, the Open balance opens the AP statement. Toggle “Show inactive” to include suppliers you no longer buy from."
+        "alt": "The Vendors list showing two vendors with their role, email, status, and open balance",
+        "caption": "The Vendors list. Change Status to include suppliers you no longer buy from."
       },
       {
         "type": "callout",
@@ -10925,7 +10923,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/vendors/bill-create.png",
-        "alt": "The New bill form showing the vendor, Bill #, Vendor reference, dates, and a line-item grid with Item, Description, Account, Qty, Unit cost, Disc %, Tax, and Amount columns",
+        "alt": "The New bill form showing the vendor, Bill number, Vendor reference, Terms, dates, and a line grid with Item, Description, Account, Qty, Unit cost, Disc %, Tax, Class, Location, and Total columns",
         "caption": "The New bill form. Each line picks an item or account, a quantity, a cost, and a tax code."
       },
       {
@@ -10974,8 +10972,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/vendors/bill-show.png",
-        "alt": "A posted bill showing its Posted status, GL entry link, line items, balance due, and the Actions menu open with Print, Edit, Duplicate, and Void",
-        "caption": "A posted bill with the Actions menu open. The “Pay bill” button records a payment against it; the GL entry link opens the journal entry it created."
+        "alt": "A posted bill showing its status, line items, balance due, and the Actions menu open with Print PDF, Edit, Duplicate, Close settled balance, and Void",
+        "caption": "A posted bill with the Actions menu open. Pay bill records a payment against it."
       },
       {
         "type": "callout",
@@ -11025,8 +11023,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/vendors/bill-payment-create.png",
-        "alt": "The Pay bills form with Pay to, Vendor, Payment #, Date, Pay from, a check Method with the required Check # field, the Open bills table with an Apply column, and the Save, post & print check button",
-        "caption": "The Pay bills form with a check Method chosen: Reference becomes a required Check #, and “Save, post & print check” appears beside “Save & post”."
+        "alt": "The Pay bills form with Pay to, Vendor, Payment #, Date, Paid from, Payment method set to Check, a Check # field, the Open bills table, and a Record and print check button",
+        "caption": "The Pay bills form with Check chosen. Reference becomes Check #, and Record and print check appears beside Record payment."
       },
       {
         "type": "callout",
@@ -11078,7 +11076,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/vendors/bill-payment-batch.png",
-        "alt": "The batch payment screen listing open bills from several suppliers with a Payment amount cell and a Full button on each row",
+        "alt": "The Pay bills screen listing open bills from several suppliers with a Payment cell and a Full button on each row",
         "caption": "The batch payment screen. Enter an amount per bill or select Full, then Record payments to settle them all at once."
       },
       {
@@ -11115,7 +11113,7 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/vendors/expense-create.png",
-        "alt": "The New expense form with Paid from, Payment method, Date, Reference no., the Paid to payee picker, Memo, and a line-item grid with Account, Description, Amount, Tax, and Total columns",
+        "alt": "The New expense form with Paid from, Payment method, Date, Reference no., the Paid to picker, Payee name, Memo, and a line grid with Account, Description, Amount, Tax, Class, Location, and Total columns",
         "caption": "The New expense form. “Paid from” is the account the money leaves; “Paid to” is who received it."
       },
       {
@@ -11125,8 +11123,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/vendors/expense-payee-combo.png",
-        "alt": "The Paid to picker open on the expense form, showing a matching vendor with a role badge, the Add as Other name option, and the Create as a new vendor option",
-        "caption": "The Paid to picker. Matches show a role badge; a name nobody matches can be added as an other name or created as a full vendor in a new tab."
+        "alt": "The Paid to picker open on the expense form, showing a matching vendor and an option to add the typed name",
+        "caption": "The Paid to picker. Choose a match, or add the name you typed as an Other name."
       },
       {
         "type": "callout",
@@ -11171,8 +11169,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/vendors/vendor-credit-create.png",
-        "alt": "The New vendor credit form with Vendor, Credit #, Date, Memo, Vendor message, and a line grid with Item, Account, Qty, Unit price, Tax, and Amount columns",
-        "caption": "The New vendor credit form mirrors the bill form; the money column is labelled Unit price."
+        "alt": "The New vendor credit form with Vendor, Credit #, Date, Memo, Message to vendor, and a line grid with Item, Description, Account, Qty, Unit cost, Disc %, Tax, Class, Location, and Total columns",
+        "caption": "The New vendor credit form mirrors the bill form."
       },
       {
         "type": "paragraph",
@@ -11207,8 +11205,8 @@ export const docPages: DocPage[] =
       {
         "type": "figure",
         "src": "/docs/screenshots/vendors/vendor-activity.png",
-        "alt": "The Vendor Activity report for Office Supply Co. listing a bill and a bill payment with Date, Type, No., Memo, Account, Split, and Amount columns, the Vendor picker, and the export menu",
-        "caption": "Vendor Activity for one vendor. With a vendor chosen, the AP statement button just below the report header opens the ledger-only view of the same vendor."
+        "alt": "The Vendor Activity report listing bills and bill payments with Vendor, Date, Type, Document, Memo, Account, Split, and Amount columns",
+        "caption": "Vendor Activity. Choose a vendor to see only their bills and payments."
       },
       {
         "type": "list",

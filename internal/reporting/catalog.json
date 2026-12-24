@@ -182,7 +182,7 @@
             {
                 "key": "reports.vendor-activity",
                 "label": "Vendor Activity",
-                "description": "Every transaction with a vendor — bills, payments, cheques, and expenses — including payments that never went through Accounts Payable.",
+                "description": "Every transaction with a vendor — bills, payments, checks, and expenses — including payments that never went through Accounts Payable.",
                 "icon": "list-bullet",
                 "route": "reports.vendor-activity",
                 "companyScoped": true,

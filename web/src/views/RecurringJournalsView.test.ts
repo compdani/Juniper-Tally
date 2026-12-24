@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { chooseCombo, comboValue } from '@/components/ui/comboTestUtils'
+import { formatDate } from '@/format'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -247,7 +248,7 @@ describe('RecurringJournalsView', () => {
     const row = wrapper.get('[data-testid="recurring-journal-row"]').text()
     expect(row).toContain('Monthly depreciation')
     expect(row).toContain('Monthly')
-    expect(row).toContain('2026-12-01')
+    expect(row).toContain(formatDate('2026-12-01'))
     expect(row).toContain('3')
     expect(row).toContain('Active')
   })

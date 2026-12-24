@@ -5,6 +5,7 @@ import { formatCents } from '../accounting/api'
 import UiPagination from '../components/ui/UiPagination.vue'
 import type { QuickBooksBackupTrialBalance } from './api'
 import { quickBooksNativeTypeLabel } from './nativeType'
+import { formatDate } from '@/format'
 
 const props = defineProps<{ trial: QuickBooksBackupTrialBalance }>()
 const { t } = useI18n()
@@ -62,7 +63,7 @@ function rowAmount(row: { debit_cents: string; credit_cents: string }, side: 'de
           }) }}</p>
         </template>
         <p v-if="trial.earliest_date && trial.latest_date">{{ t('quickbooksBackupTrialDates', {
-          earliest: trial.earliest_date, latest: trial.latest_date,
+          earliest: formatDate(trial.earliest_date), latest: formatDate(trial.latest_date),
         }) }}</p>
         <p v-if="!trial.totals_withheld && trial.balanced">{{ t('quickbooksBackupTrialComplete') }}</p>
         <p v-if="!trial.projection_complete">{{ t('quickbooksBackupTrialIncomplete') }}</p>

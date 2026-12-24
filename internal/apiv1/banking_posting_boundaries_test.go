@@ -90,7 +90,7 @@ func TestV1BankingForeignDepositRateAndChequeGuard(t *testing.T) {
 	for _, line := range journalLinesByPublicID(t, a, *foreignCheque.JournalEntryID) {
 		if line.GetString("currency_code") == "USD" && int64(line.GetFloat("credit_cents")) == 700 {
 			foundBankLeg = true
-			if line.GetString("memo") != "Cheque 1002: USD cheque" {
+			if line.GetString("memo") != "Check 1002: USD cheque" {
 				t.Fatalf("foreign cheque bank memo = %q", line.GetString("memo"))
 			}
 		}

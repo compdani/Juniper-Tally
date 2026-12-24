@@ -38,7 +38,7 @@ async function onSubmit(): Promise<void> {
     <div class="flex flex-col gap-4">
       <div>
         <h1 class="text-center text-xl font-semibold">{{ t('emailChangeTitle') }}</h1>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('emailChangeIntro') }}</p>
+        <p class="mt-2 max-w-prose text-sm text-muted-foreground">{{ t('emailChangeIntro') }}</p>
       </div>
       <Notice v-if="!hasToken" kind="error" :message="t('missingToken')" />
       <Notice v-if="done" kind="status" :message="t('emailChangeDone')" />

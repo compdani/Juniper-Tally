@@ -215,14 +215,14 @@ function press(key: typeof keypad[number]): void {
       <div class="grid grid-cols-4 gap-1.5">
         <button type="button" class="ui-button ui-button-outline col-span-2" @click="clear">{{ t('calculatorClear') }}</button>
         <button type="button" class="ui-button ui-button-outline" aria-label="Backspace" @click="backspace">⌫</button>
-        <button type="button" class="ui-button ui-button-outline bg-muted" :class="{ 'ring-2 ring-blue-500': pending === '÷' }" @click="operate('÷')">÷</button>
+        <button type="button" class="ui-button ui-button-outline bg-muted" :class="{ 'ring-2 ring-ring': pending === '÷' }" @click="operate('÷')">÷</button>
         <button v-for="key in keypad" :key="key" type="button" class="ui-button ui-button-outline"
-          :class="{ 'bg-muted': key === '×' || key === '−' || key === '+', 'ring-2 ring-blue-500': pending === key }"
+          :class="{ 'bg-muted': key === '×' || key === '−' || key === '+', 'ring-2 ring-ring': pending === key }"
           @click="press(key)">{{ key }}</button>
         <button type="button" class="ui-button ui-button-outline col-span-2" @click="digit('0')">0</button>
         <button type="button" class="ui-button ui-button-outline" @click="dot">.</button>
-        <button type="button" class="ui-button bg-blue-600 text-white hover:bg-blue-700" @click="equals">=</button>
-        <button v-if="mode === 'adding_machine'" type="button" class="ui-button col-span-4 bg-blue-600 text-white hover:bg-blue-700" data-testid="calculator-total" @click="equals">{{ t('calculatorTotal') }}</button>
+        <button type="button" class="ui-button ui-button-primary" @click="equals">=</button>
+        <button v-if="mode === 'adding_machine'" type="button" class="ui-button col-span-4 ui-button-primary" data-testid="calculator-total" @click="equals">{{ t('calculatorTotal') }}</button>
       </div>
       <p class="text-center text-xs text-muted-foreground">{{ mode === 'adding_machine' ? t('calculatorAddingHint') : t('calculatorStandardHint') }}</p>
     </div>

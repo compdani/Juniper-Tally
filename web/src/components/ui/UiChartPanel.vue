@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { BarController, BarElement, CategoryScale, Chart, Legend, LinearScale, Tooltip, type ChartConfiguration } from 'chart.js'
 import UiEmptyState from './UiEmptyState.vue'
 import UiIcon from './UiIcon.vue'
@@ -14,6 +14,7 @@ interface Series {
 }
 
 const props = defineProps<{ title: string; period: string; currency: string; labels: string[]; series: Series[] }>()
+const hasData = computed(() => props.series.some((item) => item.cents.some((cents) => cents !== 0)))
 const canvas = ref<HTMLCanvasElement | null>(null)
 const exportError = ref('')
 const exporting = ref(false)
@@ -152,15 +153,15 @@ async function exportChart(kind: 'png' | 'pdf' | 'print'): Promise<void> {
 </script>
 
 <template>
-  <section class="ui-card min-w-0" :aria-label="title">
+  <section class="ui-card flex min-w-0 flex-col" :aria-label="title">
     <header class="flex items-center gap-2 px-5 py-4">
       <UiIcon name="chart-bar" class="size-5 text-muted-foreground" />
       <div><h2 class="font-medium">{{ title }}</h2><p class="text-xs text-muted-foreground">{{ period }}</p></div>
     </header>
-    <div class="border-t border-border px-5 pt-4 pb-5">
-      <template v-if="series.length">
-        <div class="relative h-72 sm:h-80">
-          <canvas ref="canvas" role="img" :aria-label="title" />
+    <div class="flex flex-1 flex-col border-t border-border px-5 pt-4 pb-5">
+      <template v-if="hasData">
+        <div class="relative min-h-72 flex-1 sm:min-h-80">
+          <canvas ref="canvas" class="absolute inset-0" role="img" :aria-label="title" />
         </div>
         <details class="sr-only focus-within:not-sr-only">
           <summary class="text-sm">Chart data</summary>

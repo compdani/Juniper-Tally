@@ -6,6 +6,7 @@ import { formatCents } from '@/accounting/api'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import { createPortalApi, type PortalApi, type PortalInvoice, type PortalInvoiceListResponse } from './api'
 import PortalPDFButton from './PortalPDFButton.vue'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   slug: string
@@ -166,8 +167,8 @@ watch(() => props.slug, load)
                   {{ invoice.invoice_no }}
                 </RouterLink>
               </td>
-              <td class="whitespace-nowrap px-4 py-2">{{ invoice.invoice_date }}</td>
-              <td class="whitespace-nowrap px-4 py-2">{{ invoice.due_date }}</td>
+              <td class="whitespace-nowrap px-4 py-2">{{ formatDate(invoice.invoice_date) }}</td>
+              <td class="whitespace-nowrap px-4 py-2">{{ formatDate(invoice.due_date) }}</td>
               <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">
                 {{ formatCents(invoice.total_cents) }}
               </td>

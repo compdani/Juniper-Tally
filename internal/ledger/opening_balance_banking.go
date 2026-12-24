@@ -64,7 +64,7 @@ func validateOpeningBankInput(company *core.Record, kind openingDocumentKind, ba
 		return "", fmt.Errorf("%w: names and memos must be at most 255 characters", ErrInvalidDocument)
 	}
 	if kind == openingCheque && (strings.TrimSpace(cmd.Name) == "" || strings.TrimSpace(cmd.Number) == "" || utf8.RuneCountInString(cmd.Number) > 50) {
-		return "", fmt.Errorf("%w: enter a payee and cheque number of at most 50 characters", ErrInvalidDocument)
+		return "", fmt.Errorf("%w: enter a payee and check number of at most 50 characters", ErrInvalidDocument)
 	}
 	date, err := ParseDateOnly(cmd.Date)
 	if err != nil {
@@ -135,7 +135,7 @@ func saveOpeningBalanceItem(ctx context.Context, tx core.App, tenant *access.Aut
 	if cheque {
 		doc.Set("cheque_no", strings.TrimSpace(cmd.Number))
 		doc.Set("payee_name", description)
-		description = "Opening balance — outstanding cheque"
+		description = "Opening balance — outstanding check"
 		if creating && memo == "" {
 			memo = "Outstanding at conversion — carried over"
 		}

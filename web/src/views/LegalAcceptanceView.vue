@@ -66,7 +66,7 @@ async function leave(): Promise<void> {
     <form class="flex flex-col gap-4" @submit.prevent="accept">
       <div>
         <h1 class="text-center text-xl font-semibold">{{ t('legalTitle') }}</h1>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('legalIntro') }}</p>
+        <p class="mt-2 max-w-prose text-sm text-muted-foreground">{{ t('legalIntro') }}</p>
       </div>
       <Notice kind="error" :message="message" />
       <ul class="divide-y divide-border rounded-md border border-border">

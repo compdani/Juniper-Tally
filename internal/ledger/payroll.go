@@ -1282,7 +1282,7 @@ func (s *Service) VoidPayRun(ctx context.Context, actor *access.Principal, compa
 			return err
 		}
 		if postedCheques != 0 {
-			return fmt.Errorf("%w: void the payroll cheques before voiding the run", ErrDocumentConflict)
+			return fmt.Errorf("%w: void the payroll checks before voiding the run", ErrDocumentConflict)
 		}
 		nowUTC := time.Now().UTC()
 		jeID := runRec.GetString("journal_entry")

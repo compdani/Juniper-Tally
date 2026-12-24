@@ -50,15 +50,14 @@ function mark(event: Event): void {
 </script>
 
 <template>
-  <section v-if="visible && tip" class="mb-5 flex items-start gap-3 rounded-lg border border-sky-300 bg-sky-50 p-4 dark:border-sky-500/40 dark:bg-sky-500/10" data-testid="onboarding-tips">
-    <UiIcon name="light-bulb" class="mt-0.5 size-5 text-sky-600 dark:text-sky-400" />
+  <section v-if="visible && tip" class="mb-5 flex items-start gap-3 rounded-xl bg-info-bg p-4" data-testid="onboarding-tips">
+    <UiIcon :name="icons[tip.key] ?? 'light-bulb'" class="mt-0.5 size-5 text-info" />
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-2">
-        <UiIcon :name="icons[tip.key] ?? 'light-bulb'" class="text-sky-700 dark:text-sky-300" />
-        <h2 class="font-medium text-sky-900 dark:text-sky-100">{{ tip.title }}</h2>
+        <h2 class="font-medium">{{ tip.title }}</h2>
       </div>
-      <p class="mt-1 text-sm text-sky-800/80 dark:text-sky-200/80">{{ tip.body }}</p>
-      <RouterLink v-if="tip.link" :to="tip.link" class="ui-button ui-button-sm ui-button-primary mt-3" data-testid="onboarding-cta">
+      <p class="mt-1 text-sm text-muted-foreground">{{ tip.body }}</p>
+      <RouterLink v-if="tip.link" :to="tip.link" class="ui-button ui-button-sm ui-button-outline mt-3" data-testid="onboarding-cta">
         {{ tip.link_label }}
       </RouterLink>
       <UiNotice v-if="error" class="mt-3" kind="error" :message="error" />
@@ -67,7 +66,7 @@ function mark(event: Event): void {
           <input type="checkbox" :checked="onboarding.completed.includes(tip.key)" :disabled="busy" data-testid="onboarding-check" @change="mark" />
           Mark as done
         </label>
-        <UiPagination v-if="onboarding.tips.length > 1" :page="index + 1" :pages="onboarding.tips.length" :disabled="busy" label="Getting-started tips" class="ms-auto text-sky-800/80 dark:text-sky-200/80" @change="index = $event - 1" />
+        <UiPagination v-if="onboarding.tips.length > 1" :page="index + 1" :pages="onboarding.tips.length" :disabled="busy" label="Getting-started tips" class="ms-auto text-muted-foreground" @change="index = $event - 1" />
       </div>
     </div>
     <button type="button" aria-label="Close getting-started tips" :disabled="busy" class="ui-button ui-button-icon ui-button-ghost size-8 min-h-0" data-testid="onboarding-dismiss" @click="dismiss">

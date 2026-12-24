@@ -15,6 +15,7 @@ import {
   type TimeOffRequest,
   type TimeOffRequestFilters,
 } from '@/payroll/api'
+import { formatDate } from '@/format'
 
 const props = defineProps<{ api?: PayrollApi }>()
 const api = props.api ?? payrollApi
@@ -192,7 +193,7 @@ function dayTitle(date: string): string {
       <div>
 
         <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('staffCalendarHeading') }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ t('staffCalendarIntro') }}</p>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">{{ t('staffCalendarIntro') }}</p>
       </div>
       <RouterLink :to="{ name: 'time-off-requests', params: { company: slug } }" class="ui-button ui-button-outline">
         {{ t('timeOffRequestsHeading') }}
@@ -220,9 +221,9 @@ function dayTitle(date: string): string {
     <div class="mt-6 rounded-lg border border-border" data-testid="staff-calendar">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
         <div class="flex items-center gap-2">
-          <button type="button" class="rounded-md border border-border px-3 py-1" data-testid="staff-cal-prev" @click="shiftMonth(-1)" aria-label="Previous month"><UiIcon name="chevron-left" /></button>
+          <button type="button" class="ui-button ui-button-outline ui-button-sm ui-button-icon" data-testid="staff-cal-prev" @click="shiftMonth(-1)" aria-label="Previous month"><UiIcon name="chevron-left" /></button>
           <button type="button" class="rounded-md border border-border px-3 py-1" @click="goToday">{{ t('staffCalendarToday') }}</button>
-          <button type="button" class="rounded-md border border-border px-3 py-1" data-testid="staff-cal-next" @click="shiftMonth(1)" aria-label="Next month"><UiIcon name="chevron-right" /></button>
+          <button type="button" class="ui-button ui-button-outline ui-button-sm ui-button-icon" data-testid="staff-cal-next" @click="shiftMonth(1)" aria-label="Next month"><UiIcon name="chevron-right" /></button>
           <h2 class="ml-2 text-lg font-semibold" data-testid="staff-cal-month">{{ monthLabel }}</h2>
         </div>
         <span v-if="loading" class="text-xs text-muted-foreground">{{ t('payrollLoading') }}</span>
@@ -246,7 +247,7 @@ function dayTitle(date: string): string {
               v-for="request in (requestsByDay.get(day.date) ?? []).slice(0, 4)"
               :key="request.id"
               class="max-w-full truncate rounded px-1 text-xs"
-              :class="request.status === 'approved' ? 'bg-positive-bg text-positive' : 'border border-dashed border-amber-500 text-amber-700'"
+              :class="request.status === 'approved' ? 'bg-positive-bg text-positive' : 'border border-dashed border-warning text-warning-foreground'"
               data-testid="staff-cal-chip"
             >
               {{ employeeName(request) }}
@@ -267,7 +268,7 @@ function dayTitle(date: string): string {
           <li v-for="request in requestsByDay.get(dayDate) ?? []" :key="request.id" class="flex flex-wrap items-center justify-between gap-3 py-2">
             <div>
               <p class="font-medium">{{ employeeName(request) }}</p>
-              <p class="text-xs text-muted-foreground">{{ policyName(request) }} · {{ request.hours_per_day }}h/day · {{ request.start_date }} → {{ request.end_date }}</p>
+              <p class="text-xs text-muted-foreground">{{ policyName(request) }} · {{ request.hours_per_day }}h/day · {{ formatDate(request.start_date) }} → {{ formatDate(request.end_date) }}</p>
               <UiBadge :tone="request.status === 'approved' ? 'positive' : 'warning'">{{ request.status === 'manager_approved' ? 'Manager approved' : request.status === 'approved' ? 'Approved' : 'Pending' }}</UiBadge>
             </div>
             <div class="flex gap-2">

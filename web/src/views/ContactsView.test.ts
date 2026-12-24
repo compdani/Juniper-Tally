@@ -226,6 +226,7 @@ describe('ContactsView', () => {
 
   it('dismisses the customer portal panel', async () => {
     const { wrapper } = await mountView(makeFake([contact(1, 'Portal Customer')]).api)
+    await wrapper.get('[data-testid="contact-row-1"] [data-testid="contact-actions-button"]').trigger('click')
     await wrapper.get('[data-testid="contact-row-1"] [data-testid="portal-contact"]').trigger('click')
     await wrapper.get('dialog').trigger('cancel')
     expect(wrapper.find('dialog').exists()).toBe(false)
@@ -290,6 +291,17 @@ describe('ContactsView', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0].text()).toContain('Parts Supplier')
     expect(rows[0].text()).toContain('Inactive')
+  })
+
+  it('shows what customers owe and what is owed to vendors separately on the All tab', async () => {
+    const { api } = makeFake([
+      contact(1, 'Acme Customer', { ar_balance_cents: 741280, ap_balance_cents: 0 }),
+      contact(2, 'Power Vendor', { is_customer: false, is_vendor: true, ar_balance_cents: 0, ap_balance_cents: 50715 }),
+    ])
+    const { wrapper } = await mountView(api)
+
+    expect(wrapper.findAll('[data-testid="contact-owes-you"]').map((cell) => cell.text())).toEqual(['7,412.80', '—'])
+    expect(wrapper.findAll('[data-testid="contact-you-owe"]').map((cell) => cell.text())).toEqual(['—', '507.15'])
   })
 
   it('searches by text and pages the directory', async () => {
@@ -401,6 +413,7 @@ describe('ContactsView', () => {
     ])
     const { wrapper } = await mountView(fake.api)
 
+    await wrapper.get('[data-testid="contact-row-2"] [data-testid="contact-actions-button"]').trigger('click')
     await wrapper.get('[data-testid="contact-row-2"] [data-testid="edit-contact"]').trigger('click')
     await flushPromises()
     expect((wrapper.get('#contact-display-name').element as HTMLInputElement).value).toBe(
@@ -426,6 +439,7 @@ describe('ContactsView', () => {
     vi.mocked(fake.api.updateContact).mockRejectedValueOnce(
       new ContactsApiError(409, 'The contact changed. Reload it and try again.'),
     )
+    await wrapper.get('[data-testid="contact-row-1"] [data-testid="contact-actions-button"]').trigger('click')
     await wrapper.get('[data-testid="contact-row-1"] [data-testid="edit-contact"]').trigger('click')
     await flushPromises()
     await wrapper.get('#contact-display-name').setValue('Acme Customer Renamed')
@@ -446,11 +460,13 @@ describe('ContactsView', () => {
     ])
     const { wrapper } = await mountView(fake.api)
 
+    await wrapper.get('[data-testid="contact-row-1"] [data-testid="contact-actions-button"]').trigger('click')
     await wrapper.get('[data-testid="contact-row-1"] [data-testid="merge-contact"]').trigger('click')
     await flushPromises()
     await wrapper.get('dialog').trigger('cancel')
     expect(wrapper.find('[data-testid="merge-panel"]').exists()).toBe(false)
     expect(fake.api.mergeContact).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="contact-row-1"] [data-testid="contact-actions-button"]').trigger('click')
     await wrapper.get('[data-testid="contact-row-1"] [data-testid="merge-contact"]').trigger('click')
     await flushPromises()
 

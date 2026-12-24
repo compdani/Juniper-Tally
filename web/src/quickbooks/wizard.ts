@@ -4,6 +4,7 @@ import type {
   QuickBooksRun,
   QuickBooksStepResult,
 } from './api'
+import { formatCents } from '@/accounting/api'
 
 /** Step maps from app/Enums/DataMigrationMode.php. */
 export const OPENING_BALANCE_STEPS = [
@@ -189,6 +190,10 @@ export function summaryEntries(summary: Record<string, unknown>): Array<[string,
         continue
       }
       entries.push([humanizeKey(key), value.map(displayCell).join(', ')])
+      continue
+    }
+    if (key.endsWith('_cents') && typeof value === 'number') {
+      entries.push([humanizeKey(key.slice(0, -'_cents'.length)), formatCents(value)])
       continue
     }
     entries.push([humanizeKey(key), displayCell(value)])

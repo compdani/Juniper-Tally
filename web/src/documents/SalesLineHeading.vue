@@ -2,14 +2,14 @@
 const dimensions = {
   item: ['w-44', 120],
   'service-date': ['w-36', 128],
-  account: ['w-64', 120],
-  qty: ['w-20', 56],
-  'unit-price': ['w-28', 88],
-  discount: ['w-20', 56],
-  markup: ['w-20', 56],
+  account: ['w-64', 136],
+  qty: ['w-20', 68],
+  'unit-price': ['w-28', 100],
+  discount: ['w-20', 64],
+  markup: ['w-20', 84],
   tax: ['w-32', 128],
-  class: ['w-32', 80],
-  location: ['w-32', 80],
+  class: ['w-32', 104],
+  location: ['w-32', 104],
   amount: ['w-28', 88],
 } as const
 

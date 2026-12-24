@@ -18,6 +18,7 @@ import {
   type ScheduleEndType,
   type ScheduleFrequency,
 } from '@/reports/saved'
+import { formatDate, formatDateTime } from '@/format'
 
 const props = defineProps<{
   api?: SavedReportsApi
@@ -461,8 +462,8 @@ watch(company, load, { immediate: true })
   <AppShell>
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-semibold">Memorized Reports</h1>
-        <p class="mt-1 text-sm text-muted-foreground">
+        <h1 class="text-2xl font-semibold">Memorized reports</h1>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">
           Your saved report views. Run one to reopen it with its saved filters.
         </p>
       </div>
@@ -487,7 +488,7 @@ watch(company, load, { immediate: true })
         </div>
         <div v-else class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
           <table class="ui-table w-full text-left text-sm" data-testid="saved-reports-table">
-            <thead class="bg-muted text-xs uppercase text-muted-foreground">
+            <thead class="bg-muted text-muted-foreground">
               <tr>
                 <th class="px-4 py-2 font-medium">Name</th>
                 <th class="px-4 py-2 font-medium">Group</th>
@@ -608,7 +609,7 @@ watch(company, load, { immediate: true })
         </div>
         <div v-if="schedules.length" class="mt-3 overflow-x-auto rounded-lg border border-border bg-card">
           <table class="ui-table w-full text-left text-sm" data-testid="schedule-table">
-            <thead class="bg-muted text-xs uppercase text-muted-foreground">
+            <thead class="bg-muted text-muted-foreground">
               <tr>
                 <th class="px-4 py-2 font-medium">Report</th>
                 <th class="px-4 py-2 font-medium">Recipients</th>
@@ -629,7 +630,7 @@ watch(company, load, { immediate: true })
                       {{ schedule.is_active === false ? 'Schedule paused' : `Scheduled · ${frequencyLabel(schedule.frequency).toLowerCase()}` }}
                     </UiBadge>
                   </td>
-                  <td class="whitespace-nowrap px-4 py-2.5 tabular-nums">{{ schedule.next_run_date || '—' }}</td>
+                  <td class="whitespace-nowrap px-4 py-2.5 tabular-nums">{{ formatDate(schedule.next_run_date) || '—' }}</td>
                   <td class="whitespace-nowrap px-4 py-2.5 text-right">
                     <div class="flex items-center justify-end gap-1">
                       <button type="button" class="ui-button ui-button-ghost ui-button-sm" @click="openSchedule(schedule)">Edit</button>
@@ -657,10 +658,10 @@ watch(company, load, { immediate: true })
                       </thead>
                       <tbody>
                         <tr v-for="entry in historyRows" :key="entry.id">
-                          <td class="whitespace-nowrap py-1 tabular-nums">{{ entry.scheduled_on }}</td>
+                          <td class="whitespace-nowrap py-1 tabular-nums">{{ formatDate(entry.scheduled_on) }}</td>
                           <td class="py-1"><UiBadge :tone="historyTone(entry)">{{ entry.state }}</UiBadge></td>
                           <td class="py-1">{{ entry.sent ? 'Yes' : 'No' }}</td>
-                          <td class="whitespace-nowrap py-1 tabular-nums">{{ entry.finished_at || '—' }}</td>
+                          <td class="whitespace-nowrap py-1 tabular-nums">{{ formatDateTime(entry.finished_at) || '—' }}</td>
                           <td class="py-1">{{ entry.error || '—' }}</td>
                         </tr>
                       </tbody>

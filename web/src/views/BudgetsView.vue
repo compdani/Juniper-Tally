@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { formAccountOptions, type FormAccountOption, formReferenceOptions } from '@/reference/api'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -20,6 +21,7 @@ import {
 } from '@/budgets/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import {
@@ -371,11 +373,9 @@ watch(() => route.fullPath, load)
       <Notice v-else-if="loadError" kind="error" :message="loadError" />
 
       <template v-else-if="isForm">
-        <div class="flex items-center justify-between">
+        <div>
+          <RouterLink :to="{ name: 'budgets', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" /> {{ t('budgetsBack') }}</RouterLink>
           <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ isEdit ? t('budgetsEditTitle') : t('budgetsNewTitle') }}</h1>
-          <RouterLink :to="{ name: 'budgets', params: { company: slug } }" class="text-sm text-primary hover:underline">
-            {{ t('budgetsBack') }}
-          </RouterLink>
         </div>
 
         <Notice v-if="lock.state.value === 'blocked' || lock.state.value === 'lost'" kind="error" :message="lock.message.value" />
@@ -445,14 +445,14 @@ watch(() => route.fullPath, load)
               </thead>
               <tbody class="divide-y divide-border">
                 <tr v-for="(row, index) in rows" :key="row.key" data-testid="budget-row">
-                  <td class="min-w-56 px-2 py-1 wrap-anywhere">
+                  <td class="min-w-56 px-2 py-1 wrap-break-word">
                     <select v-model.number="row.account_id" data-testid="budget-row-account" class="ui-field rounded px-2 py-1">
                       <option :value="null">—</option>
                       <option v-for="account in accountOptions" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
                     </select>
                   </td>
-                  <td v-for="(_, month) in monthLabels" :key="month" class="px-1 py-1 wrap-anywhere">
-                    <input v-model="row.months[month]" inputmode="decimal" placeholder="0.00" class="w-24 rounded border border-border bg-background px-2 py-1 text-right" data-testid="budget-month" />
+                  <td v-for="(_, month) in monthLabels" :key="month" class="px-1 py-1 wrap-break-word">
+                    <input v-amount v-model="row.months[month]" inputmode="decimal" placeholder="0.00" class="w-24 rounded border border-border bg-background px-2 py-1 text-right" data-testid="budget-month" />
                   </td>
                   <td class="px-2 py-1 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(rowTotal(row)) }}</td>
                   <td class="px-2 py-1 text-right whitespace-nowrap tabular-nums">
@@ -476,12 +476,12 @@ watch(() => route.fullPath, load)
       </template>
 
       <template v-else>
-        <div class="flex items-center justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('budgetsTitle') }}</h1>
             <p class="text-sm text-muted-foreground">{{ t('budgetsSubtitle') }}</p>
           </div>
-          <RouterLink :to="{ name: 'budgets-create', params: { company: slug } }" class="ui-button ui-button-primary" data-testid="budget-new">
+          <RouterLink :to="{ name: 'budgets-create', params: { company: slug } }" class="ui-button ui-button-primary shrink-0" data-testid="budget-new">
             {{ t('budgetsNew') }}
           </RouterLink>
         </div>
@@ -502,11 +502,11 @@ watch(() => route.fullPath, load)
             </thead>
             <tbody class="divide-y divide-border">
               <tr v-for="budget in budgets" :key="budget.id" data-testid="budget-row-list">
-                <td class="px-4 py-3 wrap-anywhere">
+                <td class="px-4 py-3 wrap-break-word">
                   <RouterLink :to="{ name: 'budgets-edit', params: { company: slug, budget: budget.id } }" class="text-primary hover:underline">{{ budget.name }}</RouterLink>
                 </td>
-                <td class="px-4 py-3 wrap-anywhere">{{ budget.fiscal_year }}</td>
-                <td class="px-4 py-3 wrap-anywhere">{{ scopeLabel(budget) }}</td>
+                <td class="px-4 py-3 wrap-break-word">{{ budget.fiscal_year }}</td>
+                <td class="px-4 py-3 wrap-break-word">{{ scopeLabel(budget) }}</td>
                 <td class="px-4 py-3 text-right whitespace-nowrap tabular-nums">{{ budget.lines_count ?? budget.lines?.length ?? 0 }}</td>
                 <td class="px-4 py-3 text-right whitespace-nowrap tabular-nums">
                   <div class="flex justify-end gap-2">
@@ -518,7 +518,7 @@ watch(() => route.fullPath, load)
                 </td>
               </tr>
               <tr v-if="budgets.length === 0">
-                <td colspan="5" class="px-4 py-8 text-center text-muted-foreground wrap-anywhere">{{ t('budgetsEmpty') }}</td>
+                <td colspan="5" class="px-4 py-8 text-center text-muted-foreground wrap-break-word">{{ t('budgetsEmpty') }}</td>
               </tr>
             </tbody>
           </table>

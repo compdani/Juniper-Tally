@@ -16,7 +16,7 @@ import UiCombo from '@/components/ui/UiCombo.vue'
 import UiContactCombo from '@/components/ui/UiContactCombo'
 import UiItemCombo from '@/components/ui/UiItemCombo'
 import { comboOptions } from '@/components/ui/comboOptions'
-import { documentStatusLabel } from '@/format'
+import { documentStatusLabel, trimQuantity, formatDate } from '@/format'
 import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, ref, watch } from 'vue'
@@ -31,6 +31,7 @@ import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import {
   documentsApi,
   DocumentsApiError,
@@ -256,7 +257,7 @@ function removeLine(index: number): void {
 }
 
 function loadForm(value: CreditMemoResult | null, opts: SalesDocumentOptions): void {
-  customer.value = value?.contact_id ?? null
+  customer.value = value?.contact_id || null
   newCustomerName.value = ''
   number.value = value?.credit_memo_no ?? opts.next_credit_memo_number ?? ''
   date.value = value?.credit_memo_date ?? opts.today
@@ -269,7 +270,7 @@ function loadForm(value: CreditMemoResult | null, opts: SalesDocumentOptions): v
     account_id: line.account_id || null,
     description: line.description,
     service_date: line.service_date ?? '',
-    quantity: line.quantity,
+    quantity: trimQuantity(line.quantity),
     unit_price: centsToDecimalString(line.unit_price_cents),
     tax: line.tax_code_id || line.secondary_tax_code_id ? '' : centsToDecimalString(line.line_tax_cents),
     tax_code_id: line.tax_code_id || null,
@@ -344,7 +345,7 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
         account_id: line.account_id || null,
         description: line.description,
         service_date: line.service_date ?? '',
-        quantity: line.quantity,
+        quantity: trimQuantity(line.quantity),
         unit_price: centsToDecimalString(line.unit_price_cents),
         tax: line.tax_code_id || line.secondary_tax_code_id ? '' : centsToDecimalString(line.line_tax_cents),
         tax_code_id: line.tax_code_id || null,
@@ -551,7 +552,7 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
     <RouterLink v-if="!listing" :to="{ name: 'credit-memos', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
       <UiIcon name="chevron-left" /> Credit memos
     </RouterLink>
-    <UiPageHeader :title="listing ? 'Credit memos' : editing ? 'Edit credit memo' : form ? 'New credit memo' : (memoRecord ? `Credit memo ${memoRecord.credit_memo_no}` : 'Credit memo')" :description="listing ? 'Customer credit memos.' : !form && memoRecord ? [memoRecord.contact_name, memoRecord.credit_memo_date].filter(Boolean).join(' · ') : undefined">
+    <UiPageHeader :title="listing ? 'Credit memos' : editing ? 'Edit credit memo' : form ? 'New credit memo' : (memoRecord ? `Credit memo ${memoRecord.credit_memo_no}` : 'Credit memo')" :description="listing ? 'Customer credit memos.' : !form && memoRecord ? [memoRecord.contact_name, formatDate(memoRecord.credit_memo_date)].filter(Boolean).join(' · ') : undefined">
       <SalesFieldMenu v-if="form && options" prefix="credit-memo" :options="fieldOptions" :visible="showField"
         :disabled="busy || lock.blocked.value" :read-only="!fieldWrite.canWrite.value || fieldWrite.saving.value" @change="toggleField" />
       <div v-if="listing || (memoRecord && !form)" class="flex flex-wrap items-center gap-2">
@@ -594,7 +595,7 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
           </tr></thead>
           <tbody role="rowgroup">
             <tr role="row" v-for="row in visibleRows" :key="row.id" class="border-t border-border">
-              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap">{{ row.credit_memo_date }}</td>
+              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap">{{ formatDate(row.credit_memo_date) }}</td>
               <td role="cell" data-card="title" class="p-3 font-mono">
                 <RouterLink class="text-primary hover:underline whitespace-nowrap" :to="{ name: 'credit-memos-show', params: { ...params, id: row.id } }">
                   {{ row.credit_memo_no }}
@@ -701,7 +702,7 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
                 <td role="cell">
                   <label class="block min-w-0 text-sm">
                     <span class="sales-line-label">Unit price</span>
-                    <input v-model="line.unit_price" data-testid="credit-memo-line-unit-price" inputmode="decimal" :class="field" class="text-right tabular-nums">
+                    <input v-amount v-model="line.unit_price" data-testid="credit-memo-line-unit-price" inputmode="decimal" :class="field" class="text-right tabular-nums">
                   </label>
                 </td>
                 <td role="cell">
@@ -726,7 +727,7 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
                         />
                       </label>
                       <label class="block min-w-0 text-xs">Tax amount (uncoded)
-                        <input v-model="line.tax" data-testid="credit-memo-line-tax" inputmode="decimal" :class="field">
+                        <input v-amount v-model="line.tax" data-testid="credit-memo-line-tax" inputmode="decimal" :class="field">
                       </label>
                     </div>
                   </details>
@@ -779,7 +780,7 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
     <section v-else-if="memoRecord" class="mt-5 space-y-4">
       <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
         <div><dt class="text-muted-foreground">Customer</dt><dd>{{ memoRecord.contact_name || memoRecord.contact_id }}</dd></div>
-        <div><dt class="text-muted-foreground">Date</dt><dd>{{ memoRecord.credit_memo_date }}</dd></div>
+        <div><dt class="text-muted-foreground">Date</dt><dd>{{ formatDate(memoRecord.credit_memo_date) }}</dd></div>
         <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ documentStatusLabel(memoRecord.status) }}</dd></div>
         <div v-if="memoRecord.refunded_cents"><dt class="text-muted-foreground">Refunded</dt><dd class="tabular-nums">{{ formatCents(memoRecord.refunded_cents) }}</dd></div>
         <div v-if="memoRecord.sales_rep_id"><dt class="text-muted-foreground">Sales rep</dt><dd>{{ memoRecord.sales_rep_name || memoRecord.sales_rep_id }}</dd></div>
@@ -796,7 +797,7 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
             <tr v-for="line in memoRecord.lines" :key="line.id" class="border-t border-border">
               <td class="p-3">{{ line.description }}</td>
               <td class="p-3">{{ accountName(line.account_id) }}</td>
-              <td class="p-3 text-right">{{ line.quantity }}</td>
+              <td class="p-3 text-right">{{ trimQuantity(line.quantity) }}</td>
               <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(line.unit_price_cents) }}</td>
               <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(line.line_tax_cents + (line.secondary_tax_cents ?? 0)) }}</td>
               <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(line.line_total_cents) }}</td>
@@ -814,7 +815,7 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
         <h2 class="font-semibold">Refunds</h2>
         <ul class="mt-2 space-y-1">
           <li v-for="refund in memoRecord.refunds" :key="`${refund.kind}-${refund.id}`" class="flex justify-between">
-            <span>{{ refund.kind === 'cheque' ? 'Check' : 'Card' }} {{ refund.number }} · {{ refund.date }}</span>
+            <span>{{ refund.kind === 'cheque' ? 'Check' : 'Card' }} {{ refund.number }} · {{ formatDate(refund.date) }}</span>
             <span class="tabular-nums">{{ formatCents(refund.amount_cents) }}</span>
           </li>
         </ul>

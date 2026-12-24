@@ -2,7 +2,7 @@
 import { useSalesListSearch } from '@/documents/useSalesListSearch'
 import SalesLineTable from '@/documents/SalesLineTable.vue'
 import SalesLineHeading from '@/documents/SalesLineHeading.vue'
-import { documentStatusLabel } from '@/format'
+import { documentStatusLabel, trimQuantity, formatDate } from '@/format'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
@@ -57,6 +57,7 @@ import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 
 const props = defineProps<{
   api?: SalesOrdersApi
@@ -289,11 +290,6 @@ const formTotals = computed(() => {
   return { subtotal, tax, total: subtotal + tax, valid }
 })
 
-function trimQty(raw: string): string {
-  const text = raw.includes('.') ? raw.replace(/0+$/, '').replace(/\.$/, '') : raw
-  return text === '' ? '0' : text
-}
-
 async function loadContacts(): Promise<FormContactOption[]> {
   if (!props.contacts) return formContactOptions(slug.value, 'sales-orders', route.params.id)
   const items: ContactRecord[] = []
@@ -493,9 +489,9 @@ function lineToDraft(line: SalesOrderLine): LineDraft {
     account_id: line.account_id || null,
     description: line.description,
     service_date: line.service_date ?? '',
-    quantity: trimQty(line.quantity),
+    quantity: trimQuantity(line.quantity),
     unit_price: centsToDecimalString(line.unit_price_cents),
-    discount_pct: line.line_discount_pct ? trimQty(line.line_discount_pct) : '',
+    discount_pct: line.line_discount_pct ? trimQuantity(line.line_discount_pct) : '',
     tax_code_id: line.tax_code_id || null,
     secondary_tax_code_id: line.secondary_tax_code_id || null,
     class_id: line.class_id || null,
@@ -689,9 +685,9 @@ function startFulfill(): void {
   }
   const quantities: Record<number, string> = {}
   for (const line of current.value.lines) {
-    const back = Number(trimQty(line.qty_backordered))
+    const back = Number(trimQuantity(line.qty_backordered))
     if (Number.isFinite(back) && back > 0) {
-      quantities[line.id] = trimQty(line.qty_backordered)
+      quantities[line.id] = trimQuantity(line.qty_backordered)
     }
   }
   fulfillQty.value = quantities
@@ -769,9 +765,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
 
 <template>
   <AppShell>
-    <RouterLink v-if="isForm || isShow" :to="{ name: 'sales-orders', params: { company: slug } }" class="text-sm text-primary hover:underline">
-          {{ t('salesOrdersTitle') }}
-        </RouterLink>
+    <RouterLink v-if="isForm || isShow" :to="{ name: 'sales-orders', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" /> {{ t('salesOrdersTitle') }}</RouterLink>
     <UiPageHeader :title="isCreate ? t('salesOrdersCreateHeading') : isEdit ? t('salesOrdersEditHeading') : isShow ? (current ? `Sales Order ${current.order_no}` : t('salesOrdersTitle')) : t('salesOrdersTitle')" :description="!isForm && !isShow ? t('salesOrdersIntro') : undefined">
       <RouterLink
         v-if="!isForm && !isShow"
@@ -822,12 +816,12 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
           </tr></thead>
           <tbody role="rowgroup" class="divide-y divide-border">
             <tr role="row" v-for="order in visibleOrders" :key="order.id" :data-testid="`sales-order-row-${order.id}`">
-              <td role="cell" data-card="detail" class="px-4 py-2 whitespace-nowrap">{{ order.order_date }}</td>
+              <td role="cell" data-card="detail" class="px-4 py-2 whitespace-nowrap">{{ formatDate(order.order_date) }}</td>
               <td role="cell" data-card="title" class="px-4 py-2 font-mono">
-                <RouterLink :to="{ name: 'sales-orders-show', params: { company: slug, id: order.id } }" class="underline whitespace-nowrap">{{ order.order_no }}</RouterLink>
+                <RouterLink :to="{ name: 'sales-orders-show', params: { company: slug, id: order.id } }" class="text-primary hover:underline whitespace-nowrap">{{ order.order_no }}</RouterLink>
               </td>
               <td role="cell" data-card="detail" class="px-4 py-2">{{ order.contact_name }}</td>
-              <td role="cell" data-card="secondary" class="px-4 py-2 whitespace-nowrap">{{ order.expected_date || '—' }}</td>
+              <td role="cell" data-card="secondary" class="px-4 py-2 whitespace-nowrap">{{ formatDate(order.expected_date) || '—' }}</td>
               <td role="cell" data-card="amount" class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(order.total_cents) }}</td>
               <td role="cell" data-card="badge" class="px-4 py-2">
                 <UiBadge :data-testid="`sales-order-status-${order.id}`" :tone="order.status === 'partial' ? 'warning' : order.status === 'closed' ? 'positive' : order.status === 'open' ? 'info' : 'neutral'">{{ statusLabel(order.status) }}</UiBadge>
@@ -970,7 +964,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
                   <td role="cell">
                     <label class="block min-w-0 text-sm">
                       <span class="sales-line-label"><span>{{ t('salesOrdersLineUnitPrice') }}</span></span>
-                      <input v-model="line.unit_price" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-unit-price' : undefined">
+                      <input v-amount v-model="line.unit_price" inputmode="decimal" class="text-right tabular-nums ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-unit-price' : undefined">
                     </label>
                   </td>
                   <td role="cell">
@@ -1045,8 +1039,8 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
 
       <div class="mt-4 grid gap-4 sm:grid-cols-3">
         <p class="text-sm"><span class="text-muted-foreground">{{ t('salesOrdersCustomer') }}:</span> {{ current.contact_name }}</p>
-        <p class="text-sm"><span class="text-muted-foreground">{{ t('salesOrdersDate') }}:</span> {{ current.order_date }}</p>
-        <p class="text-sm"><span class="text-muted-foreground">{{ t('salesOrdersExpected') }}:</span> {{ current.expected_date || '—' }}</p>
+        <p class="text-sm"><span class="text-muted-foreground">{{ t('salesOrdersDate') }}:</span> {{ formatDate(current.order_date) }}</p>
+        <p class="text-sm"><span class="text-muted-foreground">{{ t('salesOrdersExpected') }}:</span> {{ formatDate(current.expected_date) || '—' }}</p>
         <p v-if="current.terms_name" class="text-sm"><span class="text-muted-foreground">{{ t('salesOrdersTerms') }}:</span> {{ current.terms_name }}</p>
         <p v-if="current.sales_rep_name" class="text-sm"><span class="text-muted-foreground">{{ t('salesOrdersSalesRep') }}:</span> {{ current.sales_rep_name }}</p>
       </div>
@@ -1068,12 +1062,12 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
             <tbody class="divide-y divide-border">
               <tr v-for="line in current.lines" :key="line.id">
                 <td class="px-3 py-2">{{ line.description || '—' }}</td>
-                <td class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ trimQty(line.quantity) }}</td>
-                <td class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ trimQty(line.qty_invoiced) }}</td>
-                <td class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ trimQty(line.qty_backordered) }}</td>
+                <td class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ trimQuantity(line.quantity) }}</td>
+                <td class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ trimQuantity(line.qty_invoiced) }}</td>
+                <td class="px-3 py-2 whitespace-nowrap text-right font-mono">{{ trimQuantity(line.qty_backordered) }}</td>
                 <td class="px-3 py-2 text-right">
                   <input
-                    v-if="Number(trimQty(line.qty_backordered)) > 0"
+                    v-if="Number(trimQuantity(line.qty_backordered)) > 0"
                     v-model="fulfillQty[line.id]"
                     inputmode="decimal"
                     class="w-24 rounded-md border border-border bg-card px-2 py-1 text-right"
@@ -1107,9 +1101,9 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
             <tr v-for="line in current.lines" :key="line.id" data-testid="sales-order-line">
               <td class="px-4 py-2">{{ line.description || '—' }}</td>
               <td class="px-4 py-2 text-muted-foreground">{{ accountLabel(line.account_id) }}</td>
-              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ trimQty(line.quantity) }}</td>
-              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ trimQty(line.qty_invoiced) }}</td>
-              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ trimQty(line.qty_backordered) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ trimQuantity(line.quantity) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ trimQuantity(line.qty_invoiced) }}</td>
+              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ trimQuantity(line.qty_backordered) }}</td>
               <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(line.unit_price_cents) }}</td>
               <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(line.line_tax_cents + line.secondary_tax_cents) }}</td>
               <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(line.line_total_cents) }}</td>
@@ -1137,9 +1131,9 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
             <tbody class="divide-y divide-border">
               <tr v-for="invoice in current.invoices" :key="invoice.id" data-testid="sales-order-invoice-row">
                 <td class="px-4 py-2 font-mono">
-                  <RouterLink :to="{ name: 'sales-invoices', params: { company: slug } }" class="underline">{{ invoice.invoice_no }}</RouterLink>
+                  <RouterLink :to="{ name: 'sales-invoices', params: { company: slug } }" class="text-primary hover:underline">{{ invoice.invoice_no }}</RouterLink>
                 </td>
-                <td class="px-4 py-2 whitespace-nowrap">{{ invoice.invoice_date }}</td>
+                <td class="px-4 py-2 whitespace-nowrap">{{ formatDate(invoice.invoice_date) }}</td>
                 <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(invoice.total_cents) }}</td>
                 <td class="px-4 py-2 capitalize">{{ documentStatusLabel(invoice.status) }}</td>
               </tr>

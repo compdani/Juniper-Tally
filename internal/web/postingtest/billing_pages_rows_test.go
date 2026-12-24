@@ -2205,7 +2205,7 @@ func TestFeatureFixedAssetsRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, data = p.do(t, http.MethodGet, p.base+"/assets/depreciation-drafts", "", p.ownerTok, http.StatusOK)
-	if !strings.Contains(string(data), "2026-02") {
+	if !strings.Contains(string(data), `"period":"2026-02"`) {
 		t.Fatalf("depreciation drafts = %s", data)
 	}
 	_, data = p.do(t, http.MethodPost, fmt.Sprintf("%s/assets/%d/actions/dispose", p.base, asset.ID), `{

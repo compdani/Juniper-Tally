@@ -55,6 +55,7 @@ import {
 } from '@/quickbooks/wizard'
 import { quickBooksNativeTypeLabel } from '@/quickbooks/nativeType'
 import { formatCents } from '@/accounting/api'
+import { formatDate } from '@/format'
 
 const props = defineProps<{ api?: QuickBooksApi }>()
 
@@ -1396,7 +1397,7 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="run.mode === 'opening_balance'" class="mt-5 space-y-3">
             <p class="text-sm">
-              {{ t('quickbooksOpeningFinalize', { date: run.conversion_date }) }}
+              {{ t('quickbooksOpeningFinalize', { date: formatDate(run.conversion_date) }) }}
             </p>
             <button
               type="button"

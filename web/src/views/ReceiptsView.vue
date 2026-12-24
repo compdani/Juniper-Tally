@@ -10,7 +10,7 @@ import "@/styles/sales.css"
 import UiAccountCombo from '@/components/ui/UiAccountCombo'
 import UiContactCombo from '@/components/ui/UiContactCombo'
 import { comboOptions } from '@/components/ui/comboOptions'
-import { documentStatusLabel } from '@/format'
+import { documentStatusLabel, formatDate } from '@/format'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -22,6 +22,7 @@ import {
 import AppShell from '@/components/AppShell.vue'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import {
   documentsApi,
   DocumentsApiError,
@@ -190,7 +191,7 @@ function chooseCustomer(): void {
 }
 
 function pickInvoice(invoice: InvoiceSummary): void {
-  customer.value = invoice.contact_id ?? null
+  customer.value = invoice.contact_id || null
   newCustomerName.value = ''
   applyPreferredPaymentMethod()
   const balance = balanceOf(invoice)
@@ -222,7 +223,7 @@ async function loadOpenInvoices(): Promise<void> {
 }
 
 function loadForm(value: CustomerReceiptResult | null, opts: SalesDocumentOptions): void {
-  customer.value = value?.contact_id ?? null
+  customer.value = value?.contact_id || null
   newCustomerName.value = ''
   number.value = value?.receipt_no ?? opts.next_receipt_number ?? ''
   date.value = value?.receipt_date ?? opts.today
@@ -230,7 +231,7 @@ function loadForm(value: CustomerReceiptResult | null, opts: SalesDocumentOption
   deposit.value = value?.deposit_to_account_id
     ?? opts.deposit_accounts.find((row) => row.active && row.subtype === 'undeposited_funds')?.id
     ?? opts.deposit_accounts.find((row) => row.active && row.subtype === 'bank')?.id ?? null
-  method.value = value?.payment_method_id ?? null
+  method.value = value?.payment_method_id || null
   reference.value = value?.reference ?? ''
   memo.value = value?.memo ?? ''
   applyRows.value = value ? buildApplyRows(value) : []
@@ -478,7 +479,7 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
     <RouterLink v-if="!listing" :to="{ name: 'receipts', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
       <UiIcon name="chevron-left" /> Receipts
     </RouterLink>
-    <UiPageHeader :title="listing ? 'Receipts' : form ? 'Receive payment' : (receipt ? `Receipt ${receipt.receipt_no}` : 'Receipt')" :description="listing ? 'Customer payments received.' : !form && receipt ? [receipt.contact_name, receipt.receipt_date].filter(Boolean).join(' · ') : undefined">
+    <UiPageHeader :title="listing ? 'Receipts' : form ? 'Receive payment' : (receipt ? `Receipt ${receipt.receipt_no}` : 'Receipt')" :description="listing ? 'Customer payments received.' : !form && receipt ? [receipt.contact_name, formatDate(receipt.receipt_date)].filter(Boolean).join(' · ') : undefined">
       <RouterLink v-if="listing" :to="{ name: 'receipts-create', params }" :class="primary"><UiIcon name="plus" /> New receipt</RouterLink>
       <DocumentPrintButton :company="slug" :path="`receipts/${receipt.id}/print`" v-if="receipt && !form" />
       <button v-if="receipt && !form && receipt.status !== 'voided' && !receipt.credit_memo_id && !receipt.refunded_receipt_id"
@@ -514,7 +515,7 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
           </tr></thead>
           <tbody role="rowgroup">
             <tr role="row" v-for="row in visibleRows" :key="row.id" class="border-t border-border">
-              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap">{{ row.receipt_date }}</td>
+              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap">{{ formatDate(row.receipt_date) }}</td>
               <td role="cell" data-card="title" class="p-3 font-mono">
                 <RouterLink class="text-primary hover:underline whitespace-nowrap" :to="{ name: 'receipts-show', params: { ...params, id: row.id } }">
                   {{ row.receipt_no }}
@@ -545,7 +546,7 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
           <select class="ui-field" data-testid="receipt-recent-invoices" @change="chooseRecentInvoice">
             <option value="">Recent invoices…</option>
             <option v-for="invoice in recentInvoices" :key="invoice.id" :value="invoice.id">
-              {{ invoice.invoice_no }} — {{ invoice.contact_name }} ({{ invoice.invoice_date }})
+              {{ invoice.invoice_no }} — {{ invoice.contact_name }} ({{ formatDate(invoice.invoice_date) }})
             </option>
           </select>
         </label>
@@ -562,7 +563,7 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
             <input v-model="date" data-testid="receipt-date" type="date" required :class="field">
           </label>
           <label class="space-y-1 text-sm">Amount
-            <input v-model="amount" data-testid="receipt-amount" inputmode="decimal" required :class="field" @input="onAmountInput">
+            <input v-amount v-model="amount" data-testid="receipt-amount" inputmode="decimal" required :class="field" @input="onAmountInput">
           </label>
           <label class="space-y-1 text-sm">Deposit to
             <UiAccountCombo v-model="deposit" data-testid="receipt-account" required :class="field" placeholder="Search accounts…"
@@ -598,17 +599,17 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
               <tbody>
                 <tr v-for="row in applyRows" :key="row.invoice_id" class="border-t border-border">
                   <td class="p-3 font-mono">{{ row.invoice_no }}</td>
-                  <td class="p-3 whitespace-nowrap">{{ row.due_date }}</td>
+                  <td class="p-3 whitespace-nowrap">{{ formatDate(row.due_date) }}</td>
                   <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(row.balance) }}</td>
                   <td class="p-3 text-right">
-                    <input v-model="row.apply" data-testid="apply-input" inputmode="decimal" :class="field" class="text-right">
+                    <input v-amount v-model="row.apply" data-testid="apply-input" inputmode="decimal" :class="field" class="text-right">
                   </td>
                 </tr>
               </tbody>
               <tfoot class="bg-muted">
                 <tr><td colspan="3" class="p-3 text-right font-medium">Total applied</td>
                   <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(appliedCents) }}</td></tr>
-                <tr v-if="unappliedCents > 0" class="text-amber-700">
+                <tr v-if="unappliedCents > 0" class="text-warning-foreground">
                   <td colspan="3" class="p-3 text-right font-medium">Unapplied — customer credit</td>
                   <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(unappliedCents) }}</td>
                 </tr>
@@ -630,7 +631,7 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
     <section v-else-if="receipt" class="mt-5 space-y-4">
       <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
         <div><dt class="text-muted-foreground">Customer</dt><dd>{{ receipt.contact_name }}</dd></div>
-        <div><dt class="text-muted-foreground">Date</dt><dd>{{ receipt.receipt_date }}</dd></div>
+        <div><dt class="text-muted-foreground">Date</dt><dd>{{ formatDate(receipt.receipt_date) }}</dd></div>
         <div><dt class="text-muted-foreground">Amount</dt><dd class="tabular-nums">{{ formatCents(receipt.amount_cents) }}</dd></div>
         <div><dt class="text-muted-foreground">Method</dt><dd>{{ receipt.payment_method_name || '—' }}</dd></div>
         <div><dt class="text-muted-foreground">Deposited to</dt><dd>{{ receipt.deposit_account_name || '—' }}</dd></div>
@@ -675,7 +676,7 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
         <p class="text-muted-foreground">Refunded {{ formatCents(receipt.refunded_cents ?? 0) }} of {{ formatCents((receipt.amount_cents ?? 0) - (receipt.applications?.reduce((sum, a) => sum + a.amount_cents, 0) ?? 0)) }} unapplied.</p>
         <ul class="mt-2 space-y-1">
           <li v-for="refund in receipt.refunds" :key="`${refund.kind}-${refund.id}`" class="flex justify-between">
-            <span>{{ refund.kind === 'cheque' ? 'Check' : 'Card' }} {{ refund.number }} · {{ refund.date }}</span>
+            <span>{{ refund.kind === 'cheque' ? 'Check' : 'Card' }} {{ refund.number }} · {{ formatDate(refund.date) }}</span>
             <span class="tabular-nums">{{ formatCents(refund.amount_cents) }}</span>
           </li>
         </ul>

@@ -51,7 +51,7 @@ func (s *Service) RefundCustomerCredit(ctx context.Context, actor *access.Princi
 	}
 	method := strings.TrimSpace(input.Method)
 	if method != "card" && method != "cheque" {
-		return CustomerRefundResult{}, fmt.Errorf("%w: Choose to refund by cheque or by credit card.", ErrInvalidDocument)
+		return CustomerRefundResult{}, fmt.Errorf("%w: Choose to refund by check or by credit card.", ErrInvalidDocument)
 	}
 	if input.AmountCents <= 0 {
 		return CustomerRefundResult{}, fmt.Errorf("%w: Refund amount must be greater than zero.", ErrInvalidDocument)

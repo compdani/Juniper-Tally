@@ -9,7 +9,7 @@ import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import ReportDownloadMenu from '@/reports/ReportDownloadMenu.vue'
-import { documentStatusLabel } from '@/format'
+import { documentStatusLabel, formatDate } from '@/format'
 import { filterLabel, reportFilter } from '@/reports/filters'
 import { savedReportMessage, savedReportsApi, type SavedReportRow, type SavedReportsApi } from '@/reports/saved'
 import {
@@ -367,10 +367,10 @@ const canAdvance = computed(() => {
 const activePeriod = computed(() => {
   const p = result.value?.parameters
   const parts: string[] = []
-  if (p?.as_of) parts.push(`As of ${p.as_of}`)
-  else if (p?.start && p.end) parts.push(`${p.start} to ${p.end}`)
-  if (p?.prior?.as_of) parts.push(`vs ${p.prior.as_of}`)
-  else if (p?.prior?.start && p.prior.end) parts.push(`vs ${p.prior.start} to ${p.prior.end}`)
+  if (p?.as_of) parts.push(`As of ${formatDate(p.as_of)}`)
+  else if (p?.start && p.end) parts.push(`${formatDate(p.start)} to ${formatDate(p.end)}`)
+  if (p?.prior?.as_of) parts.push(`vs ${formatDate(p.prior.as_of)}`)
+  else if (p?.prior?.start && p.prior.end) parts.push(`vs ${formatDate(p.prior.start)} to ${formatDate(p.prior.end)}`)
   if (p?.units === 'thousands') parts.push('in thousands')
   else if (p?.units === 'whole') parts.push('whole dollars')
   return parts.join(' · ')
@@ -455,6 +455,7 @@ const enumLabels: Record<string, string> = {
   investing: 'Investing',
   financing: 'Financing',
   cash: 'Cash',
+  credit: 'Credit',
   accrual: 'Accrual',
   revalued: 'Revaluation',
 }
@@ -518,14 +519,17 @@ function cellText(value: ReportCell | undefined, type?: string, column?: string)
   if (column?.endsWith('_pct') && typeof value === 'number') return `${value.toFixed(1)}%`
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (Array.isArray(value)) return value.join(', ')
-  if (typeof value === 'string' && ['type', 'subtype', 'source', 'source_kind', 'kind', 'costing_method'].includes(column ?? '')) {
+  if (typeof value === 'string' && ['type', 'subtype', 'source', 'source_kind', 'kind', 'costing_method', 'metric'].includes(column ?? '')) {
     return formatEnum(value)
   }
+  if (typeof value === 'string' && (type === 'date' || /^\d{4}-\d{2}-\d{2}$/.test(value))) return formatDate(value) || '—'
   return String(value)
 }
 
 function isWrappingColumn(column: string, type?: string): boolean {
   if (type === 'cents' || type === 'date' || type === 'integer' || type === 'decimal' || type === 'boolean') return false
+  // The forecast's labels are short week names.
+  if (key.value === 'reports.cash-flow-forecast' && column === 'label') return false
   return ['name', 'description', 'memo', 'notes', 'address', 'billing_address', 'label', 'account', 'customer', 'vendor', 'contact', 'item', 'payee'].includes(column)
 }
 
@@ -537,7 +541,7 @@ function extraTotals(table: ReportTable) {
 }
 
 function totalText(name: string, value: ReportCell) {
-  const money = name.endsWith('_cents') || ['opening', 'page_opening', 'closing', 'net', 'total_debit', 'total_credit'].includes(name)
+  const money = name.endsWith('_cents') || ['opening', 'page_opening', 'closing', 'net', 'total_debit', 'total_credit', 'gross_balance', 'credits'].includes(name)
   if (typeof value === 'string' && ['costing_method', 'basis'].includes(name)) return formatEnum(value)
   return cellText(value, money ? 'cents' : undefined)
 }
@@ -759,13 +763,13 @@ const cashFlowReconcileWarning = computed(() => {
 
 <template>
   <AppShell>
-    <RouterLink :to="`/${company}/reports`" class="inline-flex items-center gap-1 text-sm font-medium text-accent-content hover:underline">
+    <RouterLink :to="`/${company}/reports`" class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
       <UiIcon name="chevron-left" /> Reports
     </RouterLink>
     <div class="mt-2 flex flex-wrap items-start justify-between gap-4">
       <div class="min-w-0">
         <h1 class="text-2xl font-semibold" data-testid="report-title">{{ effectiveTitle }}</h1>
-        <p v-if="result" class="mt-1 text-sm text-muted-foreground">
+        <p v-if="result" class="mt-1 max-w-prose text-sm text-muted-foreground">
           {{ [activePeriod, result.currency].filter(Boolean).join(' · ') }}
         </p>
       </div>
@@ -914,7 +918,7 @@ const cashFlowReconcileWarning = computed(() => {
         </label>
         <label v-if="deferralWarning" class="flex items-start gap-2 text-sm">
           <input v-model="deferralForm.confirm_warnings" type="checkbox" required class="mt-1">
-          Confirm posting on or before {{ deferral.warn_date }}.
+          Confirm posting on or before {{ formatDate(deferral.warn_date) }}.
         </label>
         <Notice kind="error" :message="fileError" />
         <div class="flex justify-end gap-2 pt-2">
@@ -960,10 +964,10 @@ const cashFlowReconcileWarning = computed(() => {
           </thead>
           <tbody>
             <tr v-for="(line, index) in unifiedStatement.body" :key="index" :class="{
-              'bg-muted': line.kind === 'bucket' || line.kind === 'highlight',
+              'bg-muted': line.kind === 'highlight',
               'border-t border-border': line.kind === 'section-total' || line.kind === 'bucket-total',
             }">
-              <td v-if="line.kind === 'bucket'" :colspan="unifiedComparison ? 5 : 2" class="px-4 py-2 font-semibold">{{ line.label }}</td>
+              <td v-if="line.kind === 'bucket'" :colspan="unifiedComparison ? 5 : 2" class="px-4 pt-5 pb-2 font-semibold">{{ line.label }}</td>
               <td v-else-if="line.kind === 'section'" :colspan="unifiedComparison ? 5 : 2" class="px-4 py-1 pl-6 font-medium text-muted-foreground">{{ line.label }}</td>
               <template v-else>
                 <td class="px-4 py-1.5" :class="{
@@ -980,7 +984,7 @@ const cashFlowReconcileWarning = computed(() => {
                   'italic text-muted-foreground': line.kind === 'section-total',
                   'font-medium': line.kind === 'bucket-total',
                   'font-semibold': line.kind === 'highlight',
-                  'text-red-600': negativeCell(line.current, 'cents'),
+                  'text-destructive': negativeCell(line.current, 'cents'),
                 }">
                   <RouterLink v-if="line.drillCurrent" :to="line.drillCurrent" class="hover:underline">{{ cellText(line.current, 'cents') }}</RouterLink>
                   <template v-else>{{ cellText(line.current, 'cents') }}</template>
@@ -1015,15 +1019,15 @@ const cashFlowReconcileWarning = computed(() => {
           <tfoot v-if="unifiedStatement.footer.length" class="bg-muted">
             <tr v-for="(line, index) in unifiedStatement.footer" :key="index" class="border-t border-border" :class="{ 'text-base': line.kind === 'footer' }">
               <td class="px-4 py-2.5 font-semibold">{{ line.label }}</td>
-              <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold tabular-nums" :class="{ 'text-red-600': negativeCell(line.current, 'cents') }">
-                {{ cellText(line.current, 'cents') }}
+              <td class="whitespace-nowrap ui-grand-total px-4 py-2.5 text-right font-mono font-semibold tabular-nums" :class="{ 'text-destructive': negativeCell(line.current, 'cents') }">
+                <span>{{ cellText(line.current, 'cents') }}</span>
               </td>
               <template v-if="unifiedComparison">
-                <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-muted-foreground">
-                  {{ cellText(line.prior, 'cents') }}
+                <td class="whitespace-nowrap ui-grand-total px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-muted-foreground">
+                  <span>{{ cellText(line.prior, 'cents') }}</span>
                 </td>
-                <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold tabular-nums" :class="changeTone(line.current ?? 0, line.prior ?? 0)">
-                  {{ cellText(line.change, 'cents') }}
+                <td class="whitespace-nowrap ui-grand-total px-4 py-2.5 text-right font-mono font-semibold tabular-nums" :class="changeTone(line.current ?? 0, line.prior ?? 0)">
+                  <span>{{ cellText(line.change, 'cents') }}</span>
                 </td>
                 <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-muted-foreground">
                   {{ pctChange(line.current ?? 0, line.prior ?? 0) }}
@@ -1069,12 +1073,12 @@ const cashFlowReconcileWarning = computed(() => {
                     'whitespace-nowrap': !isWrappingColumn(column.key, column.type),
                     'text-right font-mono tabular-nums': column.type === 'cents',
                     'text-right tabular-nums': column.type === 'integer' || column.type === 'decimal',
-                    'text-red-600': negativeCell(row.values[column.key], column.type),
+                    'text-destructive': negativeCell(row.values[column.key], column.type),
                   }">
                   <RouterLink
                     v-if="reportDrill(company, row.drills?.[column.key])"
                     :to="reportDrill(company, row.drills?.[column.key])!"
-                    class="text-primary underline underline-offset-2"
+                    class="hover:underline text-primary"
                   >{{ cellText(row.values[column.key], column.type, column.key) }}</RouterLink>
                   <UiBadge v-else-if="column.key === 'status' && typeof row.values[column.key] === 'string'" :tone="statusTone(String(row.values[column.key]))">
                     {{ cellText(row.values[column.key], column.type, column.key) }}
@@ -1093,7 +1097,7 @@ const cashFlowReconcileWarning = computed(() => {
                   :class="{
                     'text-right font-mono tabular-nums': column.type === 'cents',
                     'text-right tabular-nums': column.type === 'integer' || column.type === 'decimal',
-                    'text-red-600': negativeCell(table.totals?.[column.key], column.type),
+                    'text-destructive': negativeCell(table.totals?.[column.key], column.type),
                   }">
                   {{ table.totals?.[column.key] !== undefined ? cellText(table.totals[column.key], column.type, column.key) : index === 0 ? 'Total' : '' }}
                 </td>

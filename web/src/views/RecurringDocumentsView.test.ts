@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { comboLabels, comboValue, selectCombo } from '@/components/ui/comboTestSupport'
+import { formatDate } from '@/format'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -312,7 +313,7 @@ describe('RecurringDocumentsView', () => {
     expect(rows[0].text()).toContain('Monthly retainer')
     expect(rows[0].text()).toContain('Invoice')
     expect(rows[0].text()).toContain('Ada Customer')
-    expect(rows[0].text()).toContain('2026-12-31')
+    expect(rows[0].text()).toContain(formatDate('2026-12-31'))
     expect(rows[1].text()).toContain('Rent bill')
     expect(rows[1].text()).toContain('Vendor Supply')
   })

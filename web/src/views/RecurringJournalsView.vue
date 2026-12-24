@@ -17,8 +17,10 @@ import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import { contactsApi, listAllContacts, type ContactsApi } from '@/contacts/api'
 import AppShell from '@/components/AppShell.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import type { EditLocksApi } from '@/editlock/api'
 import {
@@ -43,6 +45,7 @@ import {
   type RecurrenceEndType,
   type RecurrenceFrequency,
 } from '@/recurring/api'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   references?: Pick<ReferenceListsApi, 'get'>
@@ -185,13 +188,13 @@ function fillForm(record: RecurringJournal): void {
     ? record.lines.map((line) => ({
         key: lineKey++,
         accountId: line.account_id,
-        contactId: line.contact_id ?? null,
+        contactId: line.contact_id || null,
         debit: line.debit_cents > 0 ? decimal(line.debit_cents) : '',
         credit: line.credit_cents > 0 ? decimal(line.credit_cents) : '',
         memo: line.memo ?? '',
-        classId: line.class_id ?? null,
-        locationId: line.location_id ?? null,
-        fundId: line.fund_id ?? null,
+        classId: line.class_id || null,
+        locationId: line.location_id || null,
+        fundId: line.fund_id || null,
       }))
     : [emptyLine(), emptyLine()]
 }
@@ -289,7 +292,7 @@ function statusLabel(record: RecurringJournal): string {
 function statusClass(record: RecurringJournal): string {
   if (record.paused_reason) return 'bg-destructive/10 text-destructive'
   if (!record.is_active) return 'bg-muted text-muted-foreground'
-  return 'bg-emerald-500/10 text-emerald-700'
+  return 'bg-positive-bg text-positive'
 }
 
 function generatedStatusLabel(status: RecurringGeneratedJournal['status']): string {
@@ -406,13 +409,13 @@ async function prefillFromJournal(entryId: number): Promise<void> {
       ? entry.lines.map((line) => ({
           key: lineKey++,
           accountId: line.account_id,
-          contactId: line.contact_id ?? null,
+          contactId: line.contact_id || null,
           debit: line.debit_cents > 0 ? decimal(line.debit_cents) : '',
           credit: line.credit_cents > 0 ? decimal(line.credit_cents) : '',
           memo: line.memo ?? '',
-          classId: line.class_id ?? null,
-          locationId: line.location_id ?? null,
-          fundId: line.fund_id ?? null,
+          classId: line.class_id || null,
+          locationId: line.location_id || null,
+          fundId: line.fund_id || null,
         }))
       : [emptyLine(), emptyLine()]
   } catch (err) {
@@ -435,9 +438,9 @@ async function copyTemplate(): Promise<void> {
           debit: line.debit_cents > 0 ? decimal(line.debit_cents) : '',
           credit: line.credit_cents > 0 ? decimal(line.credit_cents) : '',
           memo: line.memo ?? '',
-          classId: line.class_id ?? null,
-          locationId: line.location_id ?? null,
-          fundId: line.fund_id ?? null,
+          classId: line.class_id || null,
+          locationId: line.location_id || null,
+          fundId: line.fund_id || null,
         }))
       : [emptyLine(), emptyLine()]
   } catch (err) {
@@ -761,12 +764,12 @@ watch(
             <span class="rounded-md px-2 py-0.5 text-xs" :class="statusClass(journal)">{{ statusLabel(journal) }}</span>
           </span>
           <span class="mt-1 block text-sm text-muted-foreground">{{ frequencyLabel(journal.frequency) }}</span>
-          <span class="mt-3 block text-xs text-muted-foreground">{{ t('recurringJournalsNextRun') }} · {{ journal.next_run_date || '—' }}</span>
+          <span class="mt-3 block text-xs text-muted-foreground">{{ t('recurringJournalsNextRun') }} · {{ formatDate(journal.next_run_date) || '—' }}</span>
         </button>
       </div>
       <div v-if="visibleJournals.length" class="ui-card mt-6 hidden min-w-0 overflow-x-auto bg-card lg:block">
         <table class="ui-table" data-testid="recurring-journals-table">
-          <thead class="border-b border-border bg-muted/40">
+          <thead class="border-b border-border bg-muted">
             <tr>
               <th class="px-3 py-2 font-medium">{{ t('recurringJournalsName') }}</th>
               <th class="px-3 py-2 font-medium">{{ t('recurringJournalsFrequency') }}</th>
@@ -782,15 +785,15 @@ watch(
               class="border-t border-border"
               data-testid="recurring-journal-row"
             >
-              <td class="px-3 py-2 font-medium wrap-anywhere">
-                <button type="button" class="underline" @click="openShow(journal)">
+              <td class="px-3 py-2 font-medium wrap-break-word">
+                <button type="button" class="text-primary hover:underline" @click="openShow(journal)">
                   {{ journal.name || t('recurringJournalsUntitled') }}
                 </button>
               </td>
-              <td class="px-3 py-2 wrap-anywhere">{{ frequencyLabel(journal.frequency) }}</td>
-              <td class="px-3 py-2 whitespace-nowrap">{{ journal.next_run_date || '—' }}</td>
+              <td class="px-3 py-2 wrap-break-word">{{ frequencyLabel(journal.frequency) }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(journal.next_run_date) || '—' }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ journal.occurrences_generated }}</td>
-              <td class="px-3 py-2 wrap-anywhere">
+              <td class="px-3 py-2 wrap-break-word">
                 <span class="rounded-full px-2 py-0.5 text-xs" :class="statusClass(journal)">
                   {{ statusLabel(journal) }}
                 </span>
@@ -853,7 +856,7 @@ watch(
           </label>
         </div>
 
-        <h3 class="mt-6 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        <h3 class="mt-6 text-sm font-semibold">
           {{ t('recurringJournalsSchedule') }}
         </h3>
         <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -940,12 +943,12 @@ watch(
           </label>
         </div>
 
-        <h3 class="mt-6 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        <h3 class="mt-6 text-sm font-semibold">
           {{ t('recurringJournalsTemplateLines') }}
         </h3>
         <div class="ui-card mt-3 overflow-x-auto min-w-0">
           <table class="ui-table table-fixed min-w-[32rem]" data-testid="recurring-journal-lines">
-            <thead class="bg-muted/40">
+            <thead class="bg-muted">
               <tr>
                 <th class="w-[27%] px-3 py-2 text-left font-medium">{{ t('recurringJournalsAccount') }}</th>
                 <th class="w-24 px-3 py-2 text-right font-medium">{{ t('recurringJournalsDebit') }}</th>
@@ -960,7 +963,7 @@ watch(
                   class="align-top border-t border-border"
                   data-testid="recurring-journal-line"
                 >
-                  <td class="px-3 py-2 wrap-anywhere">
+                  <td class="px-3 py-2 wrap-break-word">
                     <UiAccountCombo
                       v-model="line.accountId"
                       :options="accountChoices"
@@ -978,8 +981,9 @@ watch(
                       clearable
                     />
                   </td>
-                  <td class="px-3 py-2 wrap-anywhere">
+                  <td class="px-3 py-2 wrap-break-word">
                     <input
+                      v-amount
                       v-model="line.debit"
                       class="ui-field px-2 py-1 text-right font-mono"
                       type="text"
@@ -988,8 +992,9 @@ watch(
                       :data-testid="`recurring-journal-debit-${index}`"
                     />
                   </td>
-                  <td class="px-3 py-2 wrap-anywhere">
+                  <td class="px-3 py-2 wrap-break-word">
                     <input
+                      v-amount
                       v-model="line.credit"
                       class="ui-field px-2 py-1 text-right font-mono"
                       type="text"
@@ -998,7 +1003,7 @@ watch(
                       :data-testid="`recurring-journal-credit-${index}`"
                     />
                   </td>
-                  <td class="px-3 py-2 wrap-anywhere">
+                  <td class="px-3 py-2 wrap-break-word">
                     <input
                       v-model="line.memo"
                       class="ui-field px-2 py-1"
@@ -1009,12 +1014,13 @@ watch(
                   <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                     <button
                       type="button"
-                      class="ui-button ui-button-outline ui-button-sm text-xs"
+                      class="ui-button ui-button-ghost ui-button-sm ui-button-icon"
                       :disabled="form.lines.length <= 1"
+                      :aria-label="t('recurringJournalsRemoveLine')"
                       :data-testid="`recurring-journal-remove-${index}`"
                       @click="removeLine(index)"
                     >
-                      {{ t('recurringJournalsRemoveLine') }}
+                      <UiIcon name="x-mark" />
                     </button>
                   </td>
                 </tr>
@@ -1040,14 +1046,14 @@ watch(
             </tbody>
             <tfoot class="border-t border-border bg-muted/30">
               <tr>
-                <td class="px-3 py-2 font-medium wrap-anywhere">{{ t('recurringJournalsTotals') }}</td>
+                <td class="px-3 py-2 font-medium wrap-break-word">{{ t('recurringJournalsTotals') }}</td>
                 <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums" data-testid="recurring-journal-total-debits">
                   {{ formatCents(totalDebits) }}
                 </td>
                 <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums" data-testid="recurring-journal-total-credits">
                   {{ formatCents(totalCredits) }}
                 </td>
-                <td class="px-3 py-2 text-sm text-muted-foreground wrap-anywhere" data-testid="recurring-journal-balance">
+                <td class="px-3 py-2 text-sm text-muted-foreground wrap-break-word" data-testid="recurring-journal-balance">
                   {{
                     difference === 0 && totalDebits > 0
                       ? t('recurringJournalsBalanced')
@@ -1096,10 +1102,7 @@ watch(
     <section v-else-if="mode === 'show' && detail" class="mt-6">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 class="text-xl font-semibold">
-            {{ detail.name || t('recurringJournalsUntitled') }}
-          </h2>
-          <p class="mt-1 text-sm text-muted-foreground">
+          <p class="text-sm text-muted-foreground">
             {{ t('recurringJournalsShowTitle') }}{{ detail.memo ? ` — ${detail.memo}` : '' }}
           </p>
         </div>
@@ -1156,7 +1159,7 @@ watch(
 
       <p
         v-if="detail.paused_reason"
-        class="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
+        class="mt-4 rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm"
         data-testid="recurring-journal-paused-reason"
       >
         {{ t('recurringJournalsPausedReason') }}: {{ detail.paused_reason }}
@@ -1169,7 +1172,7 @@ watch(
         </div>
         <div>
           <dt class="text-sm text-muted-foreground">{{ t('recurringJournalsNextRun') }}</dt>
-          <dd class="text-lg font-semibold">{{ detail.next_run_date || '—' }}</dd>
+          <dd class="text-lg font-semibold">{{ formatDate(detail.next_run_date) || '—' }}</dd>
         </div>
         <div>
           <dt class="text-sm text-muted-foreground">{{ t('recurringJournalsGenerated') }}</dt>
@@ -1181,12 +1184,12 @@ watch(
         </div>
       </dl>
 
-      <h3 class="mt-8 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+      <h3 class="mt-8 text-sm font-semibold">
         {{ t('recurringJournalsTemplateLines') }}
       </h3>
       <div class="ui-card mt-3 overflow-x-auto bg-card min-w-0">
         <table class="ui-table" data-testid="recurring-journal-detail-lines">
-          <thead class="border-b border-border bg-muted/40">
+          <thead class="border-b border-border bg-muted">
             <tr>
               <th class="px-3 py-2 text-left font-medium">{{ t('recurringJournalsAccount') }}</th>
               <th class="px-3 py-2 text-left font-medium">{{ t('recurringJournalsMemo') }}</th>
@@ -1196,10 +1199,10 @@ watch(
           </thead>
           <tbody>
             <tr v-for="(line, index) in detail.lines" :key="index" class="border-t border-border">
-              <td class="px-3 py-2 wrap-anywhere">
+              <td class="px-3 py-2 wrap-break-word">
                 {{ accountLabel(line.account_id) }}
               </td>
-              <td class="px-3 py-2 text-muted-foreground wrap-anywhere">{{ line.memo }}</td>
+              <td class="px-3 py-2 text-muted-foreground wrap-break-word">{{ line.memo }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">
                 {{ line.debit_cents > 0 ? formatCents(line.debit_cents) : '' }}
               </td>
@@ -1224,12 +1227,12 @@ watch(
         </table>
       </div>
 
-      <h3 class="mt-8 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+      <h3 class="mt-8 text-sm font-semibold">
         {{ t('recurringJournalsGeneratedTitle') }}
       </h3>
       <div class="ui-card mt-3 overflow-x-auto bg-card min-w-0">
         <table class="ui-table" data-testid="recurring-journal-generated">
-          <thead class="border-b border-border bg-muted/40">
+          <thead class="border-b border-border bg-muted">
             <tr>
               <th class="px-3 py-2 text-left font-medium">{{ t('recurringGeneratedDate') }}</th>
               <th class="px-3 py-2 text-left font-medium">{{ t('recurringGeneratedNumber') }}</th>
@@ -1243,16 +1246,16 @@ watch(
               class="border-t border-border"
               data-testid="recurring-journal-generated-row"
             >
-              <td class="px-3 py-2 whitespace-nowrap">{{ entry.entry_date }}</td>
-              <td class="px-3 py-2 font-mono wrap-anywhere">{{ entry.entry_no }}</td>
-              <td class="px-3 py-2 wrap-anywhere">
+              <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(entry.entry_date) }}</td>
+              <td class="px-3 py-2 font-mono wrap-break-word">{{ entry.entry_no }}</td>
+              <td class="px-3 py-2 wrap-break-word">
                 <span class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                   {{ generatedStatusLabel(entry.status) }}
                 </span>
               </td>
             </tr>
             <tr v-if="!generated.length">
-              <td colspan="3" class="px-3 py-6 text-center text-muted-foreground wrap-anywhere">
+              <td colspan="3" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">
                 {{ t('recurringJournalsGeneratedEmpty') }}
               </td>
             </tr>

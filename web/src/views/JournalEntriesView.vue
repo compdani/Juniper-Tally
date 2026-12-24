@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { identifierLabel } from '@/format'
+import { identifierLabel, formatDate, formatDateTime } from '@/format'
 import { formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
 import UiAccountCombo from '@/components/ui/UiAccountCombo'
 import UiContactCombo from '@/components/ui/UiContactCombo'
@@ -32,6 +32,7 @@ import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import {
@@ -387,7 +388,7 @@ async function openEdit(): Promise<void> {
     return {
       key: nextLineKey,
       account_id: line.account_id,
-      contact_id: line.contact_id ?? null,
+      contact_id: line.contact_id || null,
       newContactName: '',
       tax_code_id: line.tax_code_id || null,
       debit: line.debit_cents ? centsToDecimalString(line.debit_cents) : '',
@@ -441,7 +442,7 @@ async function takeOverJournalLock(): Promise<void> {
     return {
       key: nextLineKey,
       account_id: line.account_id,
-      contact_id: line.contact_id ?? null,
+      contact_id: line.contact_id || null,
       newContactName: '',
       tax_code_id: line.tax_code_id || null,
       debit: line.debit_cents ? centsToDecimalString(line.debit_cents) : '',
@@ -476,7 +477,7 @@ function chooseLineAccount(line: LineDraft): void {
   // account's default as it is, like Laravel.
   if (line.account_id && !line.tax_code_id) {
     const account = accounts.value.find((row) => row.id === line.account_id)
-    line.tax_code_id = account?.default_tax_code_id ?? null
+    line.tax_code_id = account?.default_tax_code_id || null
   }
   line.contact_id = null
   line.newContactName = ''
@@ -497,9 +498,9 @@ function templateLine(detail: JournalTemplateDetail, index: number): LineDraft {
     debit: line.debit_cents ? centsToDecimalString(line.debit_cents) : '',
     credit: line.credit_cents ? centsToDecimalString(line.credit_cents) : '',
     memo: line.memo,
-    class_id: line.class_id ?? null,
-    location_id: line.location_id ?? null,
-    fund_id: line.fund_id ?? null,
+    class_id: line.class_id || null,
+    location_id: line.location_id || null,
+    fund_id: line.fund_id || null,
   }
 }
 
@@ -841,7 +842,7 @@ onMounted(loadInitial)
   <AppShell>
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <RouterLink v-if="route.params.entry" :to="journalEntryLocation()" class="text-sm text-muted-foreground hover:underline">← Journal entries</RouterLink>
+        <RouterLink v-if="route.params.entry" :to="journalEntryLocation()" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" /> Journal entries</RouterLink>
         <p v-else-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
         <h1 class="mt-1 scroll-mt-4 text-2xl leading-tight font-semibold tracking-tight">{{ editorOpen ? editorHeading : detail ? 'Entry ' + detail.entry_no : t('journalsTitle') }}</h1>
         <p v-if="!editorOpen && !detail" class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('journalsIntro') }}</p>
@@ -864,7 +865,7 @@ onMounted(loadInitial)
       <Notice v-if="statusText" kind="status" :message="statusText" />
       <div
         v-if="lock.blocked.value || lock.state.value === 'lost'"
-        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        class="rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm text-warning-foreground"
         data-testid="journal-lock-banner"
       >
         <p class="font-medium">{{ t('editLockHeldTitle') }}</p>
@@ -872,7 +873,7 @@ onMounted(loadInitial)
         <button
           v-if="lock.blocked.value"
           type="button"
-          class="mt-3 inline-flex h-9 items-center rounded-md border border-amber-400 px-3 text-sm font-medium"
+          class="mt-3 inline-flex h-9 items-center rounded-md border border-warning px-3 text-sm font-medium"
           data-testid="journal-take-over"
           @click="takeOverJournalLock"
         >
@@ -1019,6 +1020,7 @@ onMounted(loadInitial)
               <label class="min-w-0">
                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('journalLineDebit') }}</span>
                 <input
+                  v-amount
                   v-model="line.debit"
                   data-testid="journal-line-debit"
                   class="ui-field px-2 py-2 text-right font-mono text-sm"
@@ -1031,6 +1033,7 @@ onMounted(loadInitial)
               <label class="min-w-0">
                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('journalLineCredit') }}</span>
                 <input
+                  v-amount
                   v-model="line.credit"
                   data-testid="journal-line-credit"
                   class="ui-field px-2 py-2 text-right font-mono text-sm"
@@ -1071,10 +1074,10 @@ onMounted(loadInitial)
                 <input v-model="line.fx_rate" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5 text-sm" data-testid="journal-line-fx-rate">
               </label>
               <label class="text-xs">{{ t('journalForeignDebit') }}
-                <input v-model="line.foreign_debit" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5 text-right font-mono text-sm" data-testid="journal-line-foreign-debit">
+                <input v-amount v-model="line.foreign_debit" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5 text-right font-mono text-sm" data-testid="journal-line-foreign-debit">
               </label>
               <label class="text-xs">{{ t('journalForeignCredit') }}
-                <input v-model="line.foreign_credit" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5 text-right font-mono text-sm" data-testid="journal-line-foreign-credit">
+                <input v-amount v-model="line.foreign_credit" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5 text-right font-mono text-sm" data-testid="journal-line-foreign-credit">
               </label>
             </div>
             <div
@@ -1179,7 +1182,7 @@ onMounted(loadInitial)
             <div>
               <p class="text-base font-semibold">{{ detail.entry_no }}</p>
               <p class="mt-1 text-sm text-muted-foreground">
-                {{ detail.date }} · {{ t('journalDetailRevision', { revision: detail.revision }) }}
+                {{ formatDate(detail.date) }} · {{ t('journalDetailRevision', { revision: detail.revision }) }}
               </p>
             </div>
             <UiBadge :tone="statusTone(detail)">{{ statusOf(detail) }}</UiBadge>
@@ -1198,8 +1201,8 @@ onMounted(loadInitial)
               </thead>
               <tbody>
                 <tr v-for="line in detail.lines" :key="line.id" class="border-t border-border">
-                  <td class="px-3 py-2 wrap-anywhere">{{ accountLabel(line.account_id) }}</td>
-                  <td class="px-3 py-2 wrap-anywhere">{{ line.memo }} <RouterLink v-if="line.debit_cents > 0 && accounts.some((account) => account.id === line.account_id && account.subtype === 'fixed_asset')" :to="{ name: 'accounting-assets-create', params: { company: slug }, query: { source_type: 'journal_line', source_id: line.id } }" class="ml-2 text-primary underline">Create asset record</RouterLink></td>
+                  <td class="px-3 py-2 wrap-break-word">{{ accountLabel(line.account_id) }}</td>
+                  <td class="px-3 py-2 wrap-break-word">{{ line.memo }} <RouterLink v-if="line.debit_cents > 0 && accounts.some((account) => account.id === line.account_id && account.subtype === 'fixed_asset')" :to="{ name: 'accounting-assets-create', params: { company: slug }, query: { source_type: 'journal_line', source_id: line.id } }" class="hover:underline ml-2 text-primary">Create asset record</RouterLink></td>
                   <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                     {{ line.debit_cents ? formatCents(line.debit_cents) : '—' }}
                   </td>
@@ -1229,7 +1232,7 @@ onMounted(loadInitial)
             <p v-if="detail.audit_trail.length === 0" class="mt-2 text-sm text-muted-foreground">No audit events recorded yet.</p>
             <ol v-else class="mt-2 space-y-3">
               <li v-for="event in detail.audit_trail" :key="event.sequence" class="border-l-2 border-border pl-3">
-                <p class="text-sm font-medium">#{{ event.sequence }} {{ identifierLabel(event.action) }} <time class="text-muted-foreground">{{ event.occurred_at }}</time></p>
+                <p class="text-sm font-medium">#{{ event.sequence }} {{ identifierLabel(event.action) }} <time class="text-muted-foreground">{{ formatDateTime(event.occurred_at) }}</time></p>
                 <p class="text-sm text-muted-foreground">{{ event.actor || 'System' }}<template v-if="event.actor_ip"> · {{ event.actor_ip }}</template></p>
                 <details>
                   <summary class="cursor-pointer text-sm">Payload</summary>
@@ -1357,7 +1360,7 @@ onMounted(loadInitial)
             </span>
             <span v-if="entry.memo" class="mt-1 block text-sm wrap-anywhere">{{ entry.memo }}</span>
             <span class="mt-3 flex items-end justify-between gap-2">
-              <span class="text-xs whitespace-nowrap text-muted-foreground">{{ entry.date }}</span>
+              <span class="text-xs whitespace-nowrap text-muted-foreground">{{ formatDate(entry.date) }}</span>
               <span class="font-mono font-semibold whitespace-nowrap tabular-nums">{{ entry.total_debit_cents === undefined ? '—' : formatCents(entry.total_debit_cents) }}</span>
             </span>
           </button>
@@ -1380,13 +1383,13 @@ onMounted(loadInitial)
                 data-testid="journal-row"
                 :class="{ 'bg-muted': selectedId === entry.id }"
               >
-                <td class="whitespace-nowrap">{{ entry.date }}</td>
+                <td class="whitespace-nowrap">{{ formatDate(entry.date) }}</td>
                 <td>
-                  <button type="button" class="block max-w-72 truncate text-left font-mono underline underline-offset-2" :title="entry.entry_no" @click="showEntry(entry.id)">
+                  <button type="button" class="hover:underline block max-w-72 truncate text-left" :title="entry.entry_no" @click="showEntry(entry.id)">
                     {{ entry.entry_no }}
                   </button>
                 </td>
-                <td class="wrap-anywhere text-muted-foreground">{{ entry.memo }}</td>
+                <td class="wrap-break-word text-muted-foreground">{{ entry.memo }}</td>
                 <td class="text-right font-mono whitespace-nowrap tabular-nums">
                   {{ entry.total_debit_cents === undefined ? '—' : formatCents(entry.total_debit_cents) }}
                 </td>

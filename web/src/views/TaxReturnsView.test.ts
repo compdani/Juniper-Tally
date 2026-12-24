@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatDate } from '@/format'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -305,7 +306,7 @@ describe('TaxReturnsView', () => {
     })
     const table = wrapper.get('[data-testid="tax-return-table"]').text()
     expect(table).toContain('City Revenue')
-    expect(table).toContain('2026-01-01')
+    expect(table).toContain(formatDate('2026-01-01'))
     expect(table).toContain('1,500.00')
     expect(table).toContain('400.00')
     expect(table).toContain('1,100.00')

@@ -29,7 +29,7 @@ func PayrollChequeDocument(app core.App, company *core.Record, id int64) (Docume
 	if number == "" {
 		return doc, "", ledger.ErrDocumentNotFound
 	}
-	doc = NewDocumentPDF(company, "Cheque", number)
+	doc = NewDocumentPDF(company, "Check", number)
 	doc.Cheque = true
 	doc.ChequeDate = record.GetString("cheque_date")
 	doc.Date = DocumentDate(record.GetString("cheque_date"))
@@ -47,7 +47,7 @@ func PayrollChequeDocument(app core.App, company *core.Record, id int64) (Docume
 		doc.AddDetail("Bank Account", strings.TrimSpace(bank.GetString("code")+" — "+bank.GetString("name")))
 	}
 
-	memo := "Payroll cheque " + number
+	memo := "Payroll check " + number
 	if item, err := app.FindRecordById(ledger.CollectionPayRunItems, record.GetString("pay_run_item")); err == nil {
 		if run, err := app.FindRecordById(ledger.CollectionPayRuns, record.GetString("pay_run")); err == nil {
 			if runNo := strings.TrimSpace(run.GetString("pay_run_no")); runNo != "" {

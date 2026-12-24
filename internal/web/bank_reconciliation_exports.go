@@ -235,7 +235,7 @@ func reconciliationCSV(detail BankReconciliationDetail) ([]byte, error) {
 	}
 	write("Subtotal", "", "", "", "", reconciliationAmount(detail.DepositsTotalCents))
 	write()
-	write("Cheques and Payments")
+	write("Checks and Payments")
 	write("Date", "Entry #", "Memo", "", "", "Amount")
 	for _, line := range detail.Payments {
 		write(safe(line.EntryDate), safe(line.EntryNo), safe(line.Memo), "", "", reconciliationAmount(line.AmountCents))
@@ -278,7 +278,7 @@ func reconciliationXLSX(detail BankReconciliationDetail) ([]byte, error) {
 	}
 	write("Subtotal", "", "", reconciliationAmount(detail.DepositsTotalCents))
 	write()
-	write("Cheques and Payments")
+	write("Checks and Payments")
 	write("Date", "Entry #", "Memo", "Amount")
 	for _, line := range detail.Payments {
 		write(line.EntryDate, line.EntryNo, line.Memo, reconciliationAmount(line.AmountCents))

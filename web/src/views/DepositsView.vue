@@ -34,6 +34,8 @@ import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   api?: BankingApi
@@ -666,10 +668,8 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
   <AppShell>
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <RouterLink v-if="!isForm && !isShow" :to="{ name: 'banking', params: { company: slug } }" class="text-sm text-primary hover:underline">
-          {{ t('bankingLink') }}
-        </RouterLink>
-        <RouterLink v-else :to="{ name: 'deposits', params: { company: slug } }" class="text-sm text-muted-foreground hover:underline">← Deposits</RouterLink>
+        <RouterLink v-if="!isForm && !isShow" :to="{ name: 'banking', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" /> {{ t('bankingLink') }}</RouterLink>
+        <RouterLink v-else :to="{ name: 'deposits', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" /> Deposits</RouterLink>
         <h1 class="text-2xl leading-tight font-semibold tracking-tight">
           {{ isCreate ? t('depositsCreateHeading') : isEdit ? t('depositsEditHeading') : isShow ? (current ? 'Deposit ' + current.deposit_no : t('depositsTitle')) : t('depositsTitle') }}
         </h1>
@@ -712,7 +712,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           <p class="mt-1 text-sm wrap-anywhere">{{ deposit.memo }}</p>
           <p class="mt-1 text-sm text-muted-foreground wrap-anywhere">{{ deposit.bank_account_name }}</p>
           <div class="mt-3 flex flex-wrap items-end justify-between gap-2">
-            <span class="text-xs text-muted-foreground">{{ deposit.deposit_date }}</span>
+            <span class="text-xs text-muted-foreground">{{ formatDate(deposit.deposit_date) }}</span>
             <span class="font-mono font-semibold tabular-nums">{{ formatCents(deposit.amount_cents) }}</span>
           </div>
         </RouterLink>
@@ -729,14 +729,14 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           </tr></thead>
           <tbody class="divide-y divide-border">
             <tr v-for="deposit in deposits" :key="deposit.id" :data-testid="`deposit-row-${deposit.id}`">
-              <td class="px-4 py-2 whitespace-nowrap">{{ deposit.deposit_date }}</td>
-              <td class="px-4 py-2 font-mono wrap-anywhere">
-                <RouterLink :to="{ name: 'deposits-show', params: { company: slug, id: deposit.id } }" class="inline-block max-w-40 truncate align-bottom underline" :title="deposit.deposit_no">{{ deposit.deposit_no }}</RouterLink>
+              <td class="px-4 py-2 whitespace-nowrap">{{ formatDate(deposit.deposit_date) }}</td>
+              <td class="px-4 py-2 font-mono wrap-break-word">
+                <RouterLink :to="{ name: 'deposits-show', params: { company: slug, id: deposit.id } }" class="text-primary hover:underline inline-block max-w-40 truncate align-bottom" :title="deposit.deposit_no">{{ deposit.deposit_no }}</RouterLink>
               </td>
-              <td class="px-4 py-2 text-muted-foreground wrap-anywhere">{{ deposit.bank_account_name }}</td>
-              <td class="px-4 py-2 wrap-anywhere">{{ deposit.memo || '—' }}</td>
+              <td class="px-4 py-2 text-muted-foreground wrap-break-word">{{ deposit.bank_account_name }}</td>
+              <td class="px-4 py-2 wrap-break-word">{{ deposit.memo || '—' }}</td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(deposit.amount_cents) }}</td>
-              <td class="px-4 py-2 wrap-anywhere">
+              <td class="px-4 py-2 wrap-break-word">
                 <UiBadge :tone="statusTone(deposit.status)" :data-testid="`deposit-status-${deposit.id}`">{{ statusLabel(deposit.status) }}</UiBadge>
               </td>
             </tr>
@@ -809,12 +809,12 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                 </tr></thead>
                 <tbody class="divide-y divide-border">
                   <tr v-for="row in sortedReceipts" :key="`${row.source}:${row.id}`" :data-testid="`deposit-receipt-${row.id}`">
-                    <td class="px-3 py-2 wrap-anywhere"><input v-model="row.selected" type="checkbox" :disabled="foreignBank && !row.selected" :aria-label="row.number"></td>
-                    <td class="px-3 py-2 wrap-anywhere">{{ row.date || '—' }}</td>
-                    <td class="px-3 py-2 font-mono wrap-anywhere">{{ row.number }}</td>
-                    <td class="px-3 py-2 wrap-anywhere">{{ row.contact || '—' }}</td>
-                    <td class="px-3 py-2 wrap-anywhere">{{ row.payment || '—' }}</td>
-                    <td class="px-3 py-2 wrap-anywhere">{{ row.reference || '—' }}</td>
+                    <td class="px-3 py-2 wrap-break-word"><input v-model="row.selected" type="checkbox" :disabled="foreignBank && !row.selected" :aria-label="row.number"></td>
+                    <td class="px-3 py-2 wrap-break-word">{{ formatDate(row.date) || '—' }}</td>
+                    <td class="px-3 py-2 font-mono wrap-break-word">{{ row.number }}</td>
+                    <td class="px-3 py-2 wrap-break-word">{{ row.contact || '—' }}</td>
+                    <td class="px-3 py-2 wrap-break-word">{{ row.payment || '—' }}</td>
+                    <td class="px-3 py-2 wrap-break-word">{{ row.reference || '—' }}</td>
                     <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(row.amountCents) }}</td>
                   </tr>
                 </tbody>
@@ -849,7 +849,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
                 </label>
                 <label class="block text-xs">
                   <span>{{ t('depositsLineAmount') }}</span>
-                  <input v-model="line.amount" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-amount' : undefined">
+                  <input v-amount v-model="line.amount" inputmode="decimal" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'deposit-line-amount' : undefined">
                 </label>
                 <label class="block text-xs">
                   <span>{{ t('depositsLineContact') }}</span>
@@ -901,7 +901,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
     <section v-else-if="current" class="mt-5" data-testid="deposit-show">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
-          <p class="text-sm text-muted-foreground">{{ current.deposit_date }} · {{ current.bank_account_name }}</p>
+          <p class="text-sm text-muted-foreground">{{ formatDate(current.deposit_date) }} · {{ current.bank_account_name }}</p>
           <div class="mt-2 flex items-center gap-2">
             <UiBadge :tone="statusTone(current.status)" data-testid="deposit-show-status">{{ statusLabel(current.status) }}</UiBadge>
             <span v-if="current.journal_entry_id" class="text-sm text-muted-foreground">{{ t('depositsJournalEntry') }} #{{ current.journal_entry_id }}</span>
@@ -928,11 +928,11 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
           </tr></thead>
           <tbody class="divide-y divide-border">
             <tr v-for="line in current.lines" :key="line.id">
-              <td class="px-4 py-2 wrap-anywhere">{{ line.sales_receipt_id ? `${t('depositsReceiptsColNumber')} ${line.sales_receipt_no || ''}` : line.customer_receipt_id ? `${t('depositsReceiptsColNumber')} ${line.receipt_no || ''}` : accountLabel(line.account_id) }}</td>
-              <td class="px-4 py-2 wrap-anywhere">{{ line.description || '—' }}</td>
+              <td class="px-4 py-2 wrap-break-word">{{ line.sales_receipt_id ? `${t('depositsReceiptsColNumber')} ${line.sales_receipt_no || ''}` : line.customer_receipt_id ? `${t('depositsReceiptsColNumber')} ${line.receipt_no || ''}` : accountLabel(line.account_id) }}</td>
+              <td class="px-4 py-2 wrap-break-word">{{ line.description || '—' }}</td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(line.amount_cents) }}</td>
-              <td v-if="companyFeatures.enabled('features_classes')" class="px-4 py-2 wrap-anywhere">{{ classes.find((row) => row.id === line.class_id)?.name || '—' }}</td>
-              <td v-if="companyFeatures.enabled('features_locations')" class="px-4 py-2 wrap-anywhere">{{ locations.find((row) => row.id === line.location_id)?.name || '—' }}</td>
+              <td v-if="companyFeatures.enabled('features_classes')" class="px-4 py-2 wrap-break-word">{{ classes.find((row) => row.id === line.class_id)?.name || '—' }}</td>
+              <td v-if="companyFeatures.enabled('features_locations')" class="px-4 py-2 wrap-break-word">{{ locations.find((row) => row.id === line.location_id)?.name || '—' }}</td>
             </tr>
           </tbody>
         </table>

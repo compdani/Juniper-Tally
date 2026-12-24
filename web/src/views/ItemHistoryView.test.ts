@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatDate } from '@/format'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { ItemHistoryPage, ItemResult } from '@/inventory/api'
@@ -83,7 +84,7 @@ describe('ItemHistoryView', () => {
     expect(wrapper.text()).toContain('12')
     expect(wrapper.text()).toContain('7.25/unit')
     const table = wrapper.get('[data-testid="item-history-table"]')
-    expect(table.text()).toContain('2026-02-01')
+    expect(table.text()).toContain(formatDate('2026-02-01'))
     expect(table.text()).toContain('Stock adjustment #9')
     expect(table.text()).toContain('Reversal')
     expect(table.text()).toContain('Void of adjustment ADJ-9')

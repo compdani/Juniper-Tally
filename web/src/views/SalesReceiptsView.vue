@@ -14,7 +14,7 @@ import UiCombo from '@/components/ui/UiCombo.vue'
 import UiContactCombo from '@/components/ui/UiContactCombo'
 import UiItemCombo from '@/components/ui/UiItemCombo'
 import { comboOptions } from '@/components/ui/comboOptions'
-import { documentStatusLabel } from '@/format'
+import { documentStatusLabel, trimQuantity, formatDate } from '@/format'
 import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, ref, watch } from 'vue'
@@ -24,6 +24,7 @@ import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import {
   documentsApi, DocumentsApiError, lineSubtotalCents, parseQuantityToScaledUnits,
   type SalesReceipt, type SalesReceiptLineInput, type SalesReceiptOptions, type SalesReceiptsApi,
@@ -145,22 +146,22 @@ function describe(err: unknown): string {
 }
 
 function loadForm(value: SalesReceipt | null, options: SalesReceiptOptions): void {
-  customer.value = value?.contact_id ?? null
+  customer.value = value?.contact_id || null
   newCustomerName.value = ''
   number.value = value?.sales_receipt_no ?? options.next_number
   date.value = value?.receipt_date ?? options.today
   deposit.value = value?.deposit_to_account_id ??
     bankAccounts.value.find((a) => a.subtype === 'undeposited_funds')?.id ?? bankAccounts.value[0]?.id ?? null
-  method.value = value?.payment_method_id ?? null
+  method.value = value?.payment_method_id || null
   reference.value = value?.reference ?? ''
   memo.value = value?.memo ?? ''
   lines.value = value?.lines?.map((line) => ({
-    key: ++nextKey, item_id: line.item_id ?? null, account_id: line.account_id, description: line.description,
-    quantity: line.quantity, unit_price: centsToDecimalString(line.unit_price_cents),
+    key: ++nextKey, item_id: line.item_id || null, account_id: line.account_id, description: line.description,
+    quantity: trimQuantity(line.quantity), unit_price: centsToDecimalString(line.unit_price_cents),
     discount: line.line_discount_pct ?? '', fixedDiscount: line.line_discount_cents ?? 0,
-    serviceDate: line.service_date ?? '', tax_code_id: line.tax_code_id ?? null,
-    secondary_tax_code_id: line.secondary_tax_code_id ?? null,
-    class_id: line.class_id ?? null, location_id: line.location_id ?? null, fund_id: line.fund_id ?? null,
+    serviceDate: line.service_date ?? '', tax_code_id: line.tax_code_id || null,
+    secondary_tax_code_id: line.secondary_tax_code_id || null,
+    class_id: line.class_id || null, location_id: line.location_id || null, fund_id: line.fund_id || null,
   })) ?? [newLine()]
 }
 
@@ -349,7 +350,7 @@ const { scheduleSearch } = useSalesListSearch(applySalesReceiptSearch)
     <RouterLink v-if="!listing" :to="{ name: 'sales-receipts', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
       <UiIcon name="chevron-left" /> Sales receipts
     </RouterLink>
-    <UiPageHeader :title="listing ? 'Sales receipts' : editing ? 'Edit sales receipt' : form ? 'New sales receipt' : (receipt ? `Sales receipt ${receipt.sales_receipt_no}` : 'Sales receipt')" :description="listing ? 'Paid-in-full sales — revenue and cash booked in one step.' : !form && receipt ? [receipt.contact_name || 'Cash sale', receipt.receipt_date, receipt.deposit_account_name && `Deposited to ${receipt.deposit_account_name}`].filter(Boolean).join(' · ') : undefined">
+    <UiPageHeader :title="listing ? 'Sales receipts' : editing ? 'Edit sales receipt' : form ? 'New sales receipt' : (receipt ? `Sales receipt ${receipt.sales_receipt_no}` : 'Sales receipt')" :description="listing ? 'Paid-in-full sales — revenue and cash booked in one step.' : !form && receipt ? [receipt.contact_name || 'Cash sale', formatDate(receipt.receipt_date), receipt.deposit_account_name && `Deposited to ${receipt.deposit_account_name}`].filter(Boolean).join(' · ') : undefined">
       <RouterLink v-if="listing" :to="{ name: 'sales-receipts-create', params }" class="ui-button ui-button-primary"><UiIcon name="plus" /> New sales receipt</RouterLink>
       <DocumentPrintButton :company="slug" :path="`sales-receipts/${receipt.id}/print`" v-if="receipt && !form" />
       <div v-if="receipt && !form" class="flex flex-wrap items-center gap-2">
@@ -381,7 +382,7 @@ const { scheduleSearch } = useSalesListSearch(applySalesReceiptSearch)
           </tr></thead>
           <tbody role="rowgroup">
             <tr role="row" v-for="row in visibleReceipts" :key="row.id" class="border-t border-border">
-              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap">{{ row.receipt_date }}</td>
+              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap">{{ formatDate(row.receipt_date) }}</td>
               <td role="cell" data-card="title" class="p-3"><RouterLink class="text-primary hover:underline whitespace-nowrap" :to="{ name: 'sales-receipts-show', params: { ...params, id: row.id } }">{{ row.sales_receipt_no }}</RouterLink></td>
               <td role="cell" data-card="detail" class="p-3">{{ row.contact_name || 'Cash sale' }}</td>
               <td role="cell" data-card="secondary" class="p-3">{{ row.deposit_account_name }}</td>
@@ -477,7 +478,7 @@ const { scheduleSearch } = useSalesListSearch(applySalesReceiptSearch)
                 <td role="cell">
                   <label class="block min-w-0 text-sm">
                     <span class="sales-line-label">Unit price</span>
-                    <input v-model="line.unit_price" inputmode="decimal" :class="field" class="text-right tabular-nums">
+                    <input v-amount v-model="line.unit_price" inputmode="decimal" :class="field" class="text-right tabular-nums">
                   </label>
                 </td>
                 <td role="cell">
@@ -557,7 +558,7 @@ const { scheduleSearch } = useSalesListSearch(applySalesReceiptSearch)
           <tbody><tr v-for="line in receipt.lines" :key="line.id" class="border-t border-border" data-testid="sales-receipt-show-line">
             <td>{{ line.description || 'Sale' }}</td>
             <td class="text-muted-foreground">{{ line.account_label || '—' }}</td>
-            <td class="whitespace-nowrap text-right font-mono">{{ line.quantity }}</td>
+            <td class="whitespace-nowrap text-right font-mono">{{ trimQuantity(line.quantity) }}</td>
             <td class="whitespace-nowrap text-right font-mono">{{ formatCents(line.unit_price_cents) }}</td>
             <td class="text-muted-foreground">
               {{ line.tax_label || (line.line_tax_cents ? formatCents(line.line_tax_cents) : '—') }}

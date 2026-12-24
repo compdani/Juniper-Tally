@@ -238,7 +238,7 @@ function toggle(): void {
         :class="{ 'bg-muted text-foreground': index === active, 'text-muted-foreground': choice.option?.disabled }"
         @pointermove="active = index"
         @pointerdown.prevent
-        @click="choose(index)"
+        @click.prevent="choose(index)"
       >
         {{ choice.label }}
         <small v-if="choice.option?.sublabel" class="block text-muted-foreground">{{ choice.option.sublabel }}</small>

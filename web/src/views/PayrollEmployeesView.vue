@@ -579,6 +579,7 @@ async function sendPortalInvite(): Promise<void> {
       </div>
       <div class="flex flex-wrap gap-2">
         <RouterLink
+          v-if="!setupMode"
           :to="{ name: 'payroll', params: { company: slug } }"
           class="ui-button ui-button-outline"
         >
@@ -590,7 +591,7 @@ async function sendPortalInvite(): Promise<void> {
           data-testid="back-to-employees"
           class="ui-button ui-button-outline"
         >
-          <UiIcon name="arrow-left" /> {{ t('back') }}
+          <UiIcon name="chevron-left" /> {{ t('back') }}
         </RouterLink>
       </div>
     </div>
@@ -1248,7 +1249,7 @@ async function sendPortalInvite(): Promise<void> {
               </div>
 
               <div v-if="row.kind !== 'accrual'" class="mt-3 rounded-md border border-border/60 p-3">
-                <p class="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <p class="mb-2 text-xs font-medium text-muted-foreground">
                   {{ t('payrollRecurringTaxTreatment') }}
                 </p>
                 <div class="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">

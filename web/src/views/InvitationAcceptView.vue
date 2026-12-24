@@ -9,7 +9,7 @@ import AuthLayout from '@/components/AuthLayout.vue'
 import TurnstileWidget from '@/components/TurnstileWidget.vue'
 import Notice from '@/components/Notice.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
-import { formatShortUSDate } from '@/format'
+import { formatDate } from '@/format'
 import {
   invitationApi,
   InvitationApiError,
@@ -165,7 +165,7 @@ function invitationErrorText(err: unknown): string {
         <p v-if="preview.invited_by_name" class="text-xs text-muted-foreground">
           {{ t('invitationFrom', { name: preview.invited_by_name }) }}
         </p>
-        <p class="text-xs text-muted-foreground">{{ t('invitationsExpires') }}: {{ formatShortUSDate(preview.expires_at) }}</p>
+        <p class="text-xs text-muted-foreground">{{ t('invitationsExpires') }}: {{ formatDate(preview.expires_at) }}</p>
       </div>
 
       <template v-if="preview && preview.status === 'pending'">

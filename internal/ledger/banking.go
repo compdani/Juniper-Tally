@@ -409,7 +409,7 @@ func (s *Service) SaveCheque(ctx context.Context, actor *access.Principal, compa
 		return ChequeResult{}, fmt.Errorf("%w: invalid cheque_date", ErrInvalidDocument)
 	}
 	if len(input.Lines) == 0 {
-		return ChequeResult{}, fmt.Errorf("%w: at least one cheque line is required", ErrInvalidDocument)
+		return ChequeResult{}, fmt.Errorf("%w: at least one check line is required", ErrInvalidDocument)
 	}
 
 	var out ChequeResult
@@ -455,11 +455,11 @@ func (s *Service) SaveCheque(ctx context.Context, actor *access.Principal, compa
 		resolved := make([]resolvedLine, 0, len(input.Lines))
 		for i, ln := range input.Lines {
 			if ln.AmountCents <= 0 || ln.TaxCents < 0 {
-				return fmt.Errorf("%w: cheque line %d amount must be positive", ErrInvalidDocument, i+1)
+				return fmt.Errorf("%w: check line %d amount must be positive", ErrInvalidDocument, i+1)
 			}
 			acc, err := findCompanyAccount(txApp, tenant.Company.Id, ln.AccountID)
 			if err != nil || acc == nil {
-				return fmt.Errorf("%w: cheque line %d account %d not found", ErrInvalidDocument, i+1, ln.AccountID)
+				return fmt.Errorf("%w: check line %d account %d not found", ErrInvalidDocument, i+1, ln.AccountID)
 			}
 			role, err := newDocumentLineContactRole(txApp, tenant, ln.AccountID, ln.ContactID, ln.NewContactName)
 			if err != nil {
@@ -483,11 +483,11 @@ func (s *Service) SaveCheque(ctx context.Context, actor *access.Principal, compa
 			}
 			lineTot, err := ln.AmountCents.Add(ln.TaxCents)
 			if err != nil {
-				return fmt.Errorf("%w: cheque line overflow", ErrInvalidDocument)
+				return fmt.Errorf("%w: check line overflow", ErrInvalidDocument)
 			}
 			total, err = total.Add(lineTot)
 			if err != nil {
-				return fmt.Errorf("%w: cheque total overflow", ErrInvalidDocument)
+				return fmt.Errorf("%w: check total overflow", ErrInvalidDocument)
 			}
 			resolved = append(resolved, resolvedLine{acc: acc, contact: contactID, input: ln})
 		}
@@ -587,7 +587,7 @@ func (s *Service) PostCheque(ctx context.Context, actor *access.Principal, compa
 			return err
 		}
 		if rec.GetString("status") != "draft" {
-			return fmt.Errorf("%w: cheque %d is already %s", ErrDocumentConflict, chequePublicID, rec.GetString("status"))
+			return fmt.Errorf("%w: check %d is already %s", ErrDocumentConflict, chequePublicID, rec.GetString("status"))
 		}
 		jePubID, err := postDraftChequeInTx(ctx, txApp, tenant, rec)
 		if err != nil {
@@ -645,7 +645,7 @@ func (s *Service) VoidChequeOn(ctx context.Context, actor *access.Principal, com
 			return err
 		}
 		if rec.GetString("status") != "posted" {
-			return fmt.Errorf("%w: cheque %d cannot be voided in status %q", ErrDocumentConflict, chequePublicID, rec.GetString("status"))
+			return fmt.Errorf("%w: check %d cannot be voided in status %q", ErrDocumentConflict, chequePublicID, rec.GetString("status"))
 		}
 		if rec.GetBool("is_opening_balance") {
 			if err := guardOpeningSourceLines(txApp, tenant.Company.Id, rec); err != nil {
@@ -657,7 +657,7 @@ func (s *Service) VoidChequeOn(ctx context.Context, actor *access.Principal, com
 			voidDay = companyToday(tenant.Company, nowUTC)
 		}
 		if jeID := rec.GetString("journal_entry"); jeID != "" {
-			if _, err := voidSubledgerJournalAtInTx(txApp, tenant, jeID, "Void cheque "+rec.GetString("cheque_no"), nowUTC, voidDay); err != nil {
+			if _, err := voidSubledgerJournalAtInTx(txApp, tenant, jeID, "Void check "+rec.GetString("cheque_no"), nowUTC, voidDay); err != nil {
 				return err
 			}
 		}

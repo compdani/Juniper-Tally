@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { formatCents } from '../accounting/api'
 import UiPagination from '../components/ui/UiPagination.vue'
 import type { QuickBooksBackupOpenBalances, QuickBooksBackupOpenRow } from './api'
+import { formatDate } from '@/format'
 
 type Side = 'receivables' | 'payables'
 const props = defineProps<{
@@ -111,8 +112,8 @@ function accountLabel(row: QuickBooksBackupOpenRow): string {
                           <span v-if="row.reference" class="block text-xs text-muted-foreground">{{ row.reference }}</span>
                         </td>
                         <td>
-                          <span class="whitespace-nowrap">{{ row.date }}</span>
-                          <span v-if="row.due_date" class="block text-xs text-muted-foreground">{{ t('quickbooksBackupOpenDue') }} {{ row.due_date }}</span>
+                          <span class="whitespace-nowrap">{{ formatDate(row.date) }}</span>
+                          <span v-if="row.due_date" class="block text-xs text-muted-foreground">{{ t('quickbooksBackupOpenDue') }} {{ formatDate(row.due_date) }}</span>
                         </td>
                         <td class="text-right tabular-nums">
                           <span class="whitespace-nowrap">{{ amount(row.balance_cents) }}</span>

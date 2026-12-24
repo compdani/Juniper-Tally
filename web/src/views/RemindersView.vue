@@ -14,6 +14,7 @@ import {
   type ReminderList,
   type RemindersApi,
 } from '@/reminders/api'
+import { formatDate } from '@/format'
 
 const props = defineProps<{ api?: RemindersApi }>()
 const api = props.api ?? remindersApi
@@ -154,14 +155,14 @@ onMounted(load)
               </UiBadge>
             </td>
             <td class="whitespace-nowrap px-3 py-2">
-              {{ item.due_date }}
+              {{ formatDate(item.due_date) }}
               <span class="text-muted-foreground">({{ dueLabel(item) }})</span>
             </td>
             <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(item.balance_cents) }}</td>
             <td class="px-3 py-2">
               <span class="block">{{ item.subject }}</span>
               <span v-if="item.last_reminder_at" class="block text-xs text-muted-foreground">
-                {{ t('remindersLastSent', { date: item.last_reminder_at }) }}
+                {{ t('remindersLastSent', { date: formatDate(item.last_reminder_at) }) }}
               </span>
             </td>
             <td class="px-3 py-2">

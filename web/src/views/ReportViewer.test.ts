@@ -79,14 +79,14 @@ it('shows money, status and percentages as the report asks', async () => {
     const { wrapper, cells } = await showReport('reports.income-statement', { units, neg })
     expect(cells.map(row => row[0]), `${units} ${neg}`).toEqual([...want])
     expect(cells[0].slice(1)).toEqual(['Void', '12.3%'])
-    expect(wrapper.findAll('td.text-red-600')).toHaveLength(0)
+    expect(wrapper.findAll('td.text-destructive')).toHaveLength(0)
     wrapper.unmount()
   }
 })
 
 it('colors only negative amounts red and puts the currency on the payroll register', async () => {
   const red = await showReport('reports.income-statement', { neg: 'red' })
-  expect(red.wrapper.findAll('td.text-red-600').map(cell => cell.text())).toEqual(['-1,234,567.89', '-0.30'])
+  expect(red.wrapper.findAll('td.text-destructive').map(cell => cell.text())).toEqual(['-1,234,567.89', '-0.30'])
   red.wrapper.unmount()
   const payroll = await showReport('payroll.reports.register', {})
   expect(payroll.cells[2][0]).toBe('$1.50')

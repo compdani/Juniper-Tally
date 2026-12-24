@@ -421,7 +421,7 @@ onMounted(loadNavigation)
     <aside
       id="staff-sidebar"
       ref="sidebar"
-      class="fixed inset-y-0 left-0 z-40 min-h-0 w-64 max-w-full flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:z-auto lg:flex lg:h-svh"
+      class="fixed inset-y-0 left-0 z-40 min-h-0 w-64 max-w-full flex-col ui-evergreen lg:sticky lg:top-0 lg:z-auto lg:flex lg:h-svh"
       :class="mobileOpen ? 'flex' : 'hidden'"
       :role="mobileOpen ? 'dialog' : undefined"
       :aria-modal="mobileOpen || undefined"
@@ -438,7 +438,7 @@ onMounted(loadNavigation)
         >
           <template #trigger="{ expanded }">
             <button id="shell-menu-company" type="button" class="ui-button ui-button-ghost w-full justify-start ps-3 pe-1" :aria-expanded="expanded" data-testid="company-switcher-trigger" @click="openMenu = expanded ? null : 'company'">
-              <span class="grid size-6 shrink-0 place-items-center overflow-hidden rounded bg-zinc-900 text-[10px] font-semibold text-white"
+              <span class="grid size-6 shrink-0 place-items-center overflow-hidden rounded bg-primary text-[10px] font-semibold text-primary-foreground"
                 :style="{ color: navigation?.company_text_color, backgroundColor: navigation?.company_background_color }">
                 <img v-if="navigation?.company_logo_url" :src="navigation.company_logo_url" alt="" class="size-full object-cover" />
                 <template v-else>{{ navigation?.company_initials || initials(currentCompany?.name || t('appName')) }}</template>
@@ -470,7 +470,7 @@ onMounted(loadNavigation)
           <UiIcon name="magnifying-glass" /> <span class="flex-1 text-left">Search…</span>
           <kbd class="rounded border border-border bg-muted px-1 text-[10px] leading-tight">⌘K</kbd>
         </button>
-        <button type="button" class="ui-button ui-button-icon ui-button-outline size-[34px] min-h-0 text-zinc-500" :aria-label="t('calculator')" :title="t('calculator')" aria-haspopup="dialog" data-testid="calculator-trigger" @click="calculatorOpen = true">
+        <button type="button" class="ui-button ui-button-icon ui-button-outline size-[34px] min-h-0 text-muted-foreground" :aria-label="t('calculator')" :title="t('calculator')" aria-haspopup="dialog" data-testid="calculator-trigger" @click="calculatorOpen = true">
           <UiIcon name="calculator" />
         </button>
       </div>
@@ -490,7 +490,7 @@ onMounted(loadNavigation)
               <UiIcon :name="openGroups.has(group.key) ? 'chevron-down' : 'chevron-right'" class="size-3.5" />
               {{ group.label }}
             </button>
-            <div v-show="openGroups.has(group.key)" :id="`sidebar-group-${group.key}`" class="ms-5 grid gap-0.5 border-s border-zinc-200 ps-2 dark:border-sidebar-border">
+            <div v-show="openGroups.has(group.key)" :id="`sidebar-group-${group.key}`" class="ms-5 grid gap-0.5 border-s border-border ps-2">
               <template v-for="item in group.items" :key="item.key">
                 <RouterLink :to="item.path" custom v-slot="{ href, navigate }">
                   <a :href="href" :aria-current="activeItem === item.key ? 'page' : undefined" class="ui-sidebar-item" @click="navigate">
@@ -516,7 +516,7 @@ onMounted(loadNavigation)
     </aside>
 
     <div class="min-w-0" :inert="mobileOpen || undefined">
-      <header class="flex min-h-14 items-center gap-3 border-b border-sidebar-border bg-sidebar px-4 lg:hidden">
+      <header class="flex min-h-14 items-center gap-3 ui-evergreen px-4 lg:hidden">
         <button ref="mobileToggle" type="button" class="ui-button ui-button-icon ui-button-ghost" aria-label="Open navigation" aria-controls="staff-sidebar" :aria-expanded="mobileOpen" data-testid="sidebar-toggle" @click="showMobile">
           <UiIcon name="bars-2" class="size-5" />
         </button>

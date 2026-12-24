@@ -162,7 +162,7 @@ func controlAccountTaxIssues(ctx context.Context, tx core.App, company string) (
 		issues = append(issues, IntegrityIssue{
 			Code:    IssueControlAccountTax,
 			Records: []RecordRef{{Collection: CollectionCheques, ID: id, PublicID: publicID}},
-			Message: fmt.Sprintf("Cheque %s (id %d) carries sales tax on an Accounts Receivable / Payable line, which double-counts the tax already in that balance. Open it and save it to strip the tax and repost", number, publicID),
+			Message: fmt.Sprintf("Check %s (id %d) carries sales tax on an Accounts Receivable / Payable line, which double-counts the tax already in that balance. Open it and save it to strip the tax and repost", number, publicID),
 		})
 		return nil
 	})

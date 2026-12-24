@@ -227,7 +227,7 @@ func (s *Service) V1UpdateCheque(ctx context.Context, actor *access.Principal, c
 			return 0, err
 		}
 		if rec.GetString("status") == "voided" {
-			return 0, &V1BankingFailure{Conflict: true, Message: "A voided cheque cannot be edited."}
+			return 0, &V1BankingFailure{Conflict: true, Message: "A voided check cannot be edited."}
 		}
 		return s.v1SaveChequeInTx(ctx, txApp, tenant, actor, input, rec)
 	})
@@ -249,9 +249,9 @@ func (s *Service) V1PostCheque(ctx context.Context, actor *access.Principal, com
 		}
 		switch {
 		case rec.GetString("status") == "voided":
-			return 0, &V1BankingFailure{Conflict: true, Message: "A voided cheque cannot be posted."}
+			return 0, &V1BankingFailure{Conflict: true, Message: "A voided check cannot be posted."}
 		case strings.TrimSpace(rec.GetString("journal_entry")) != "":
-			return 0, &V1BankingFailure{Conflict: true, Message: "Cheque is already posted; edit it with PATCH to change it."}
+			return 0, &V1BankingFailure{Conflict: true, Message: "Check is already posted; edit it with PATCH to change it."}
 		}
 		if _, err := postDraftChequeInTx(ctx, txApp, tenant, rec); err != nil {
 			return 0, err
@@ -276,7 +276,7 @@ func (s *Service) V1DeleteCheque(ctx context.Context, actor *access.Principal, c
 			return err
 		}
 		if rec.GetString("status") == "voided" {
-			return &V1BankingFailure{Conflict: true, Message: "Cheque is already voided."}
+			return &V1BankingFailure{Conflict: true, Message: "Check is already voided."}
 		}
 		out.ID = chequeID
 		if strings.TrimSpace(rec.GetString("journal_entry")) != "" {
@@ -499,7 +499,7 @@ func (s *Service) v1SaveChequeInTx(ctx context.Context, txApp core.App, tenant *
 		return 0, err
 	}
 	if (input.Post || wasPosted) && total <= 0 {
-		return 0, &V1BankingFailure{Message: "Cheque has no lines or zero amount; cannot post."}
+		return 0, &V1BankingFailure{Message: "Check has no lines or zero amount; cannot post."}
 	}
 
 	col, err := txApp.FindCollectionByNameOrId(CollectionCheques)
@@ -742,7 +742,7 @@ type storedChequeLine struct {
 
 func resolveV1ChequeLines(txApp core.App, companyID string, inputs []V1ChequeLineInput, requireContacts bool) ([]storedChequeLine, Cents, error) {
 	if len(inputs) == 0 || len(inputs) > v1BankingMaxLines {
-		return nil, 0, fmt.Errorf("%w: a cheque needs between 1 and %d lines", ErrInvalidDocument, v1BankingMaxLines)
+		return nil, 0, fmt.Errorf("%w: a check needs between 1 and %d lines", ErrInvalidDocument, v1BankingMaxLines)
 	}
 	out := make([]storedChequeLine, 0, len(inputs))
 	var total Cents
@@ -750,7 +750,7 @@ func resolveV1ChequeLines(txApp core.App, companyID string, inputs []V1ChequeLin
 	for i, ln := range inputs {
 		prefix := fmt.Sprintf("lines.%d.", i)
 		if ln.AmountCents < 0 {
-			return nil, 0, fmt.Errorf("%w: cheque line %d amount must be positive", ErrInvalidDocument, i+1)
+			return nil, 0, fmt.Errorf("%w: check line %d amount must be positive", ErrInvalidDocument, i+1)
 		}
 		acc, err := findCompanyAccount(txApp, companyID, ln.AccountID)
 		if err != nil {
@@ -794,7 +794,7 @@ func resolveV1ChequeLines(txApp core.App, companyID string, inputs []V1ChequeLin
 			}
 			if taxCode != nil && ln.TaxOverrideCents != nil {
 				if *ln.TaxOverrideCents < 0 || int64(*ln.TaxOverrideCents) > MaxSafeCents {
-					return nil, 0, fmt.Errorf("%w: cheque tax override is out of range", ErrInvalidDocument)
+					return nil, 0, fmt.Errorf("%w: check tax override is out of range", ErrInvalidDocument)
 				}
 				taxCents = *ln.TaxOverrideCents
 			}
@@ -804,22 +804,22 @@ func resolveV1ChequeLines(txApp core.App, companyID string, inputs []V1ChequeLin
 			}
 			if secondary != nil && ln.SecondaryTaxOverrideCents != nil {
 				if *ln.SecondaryTaxOverrideCents < 0 || int64(*ln.SecondaryTaxOverrideCents) > MaxSafeCents {
-					return nil, 0, fmt.Errorf("%w: cheque secondary tax override is out of range", ErrInvalidDocument)
+					return nil, 0, fmt.Errorf("%w: check secondary tax override is out of range", ErrInvalidDocument)
 				}
 				secondaryCents = *ln.SecondaryTaxOverrideCents
 			}
 		}
 		lineTotal, err := ln.AmountCents.Add(taxCents)
 		if err != nil {
-			return nil, 0, fmt.Errorf("%w: cheque line overflow", ErrInvalidDocument)
+			return nil, 0, fmt.Errorf("%w: check line overflow", ErrInvalidDocument)
 		}
 		lineTotal, err = lineTotal.Add(secondaryCents)
 		if err != nil {
-			return nil, 0, fmt.Errorf("%w: cheque line overflow", ErrInvalidDocument)
+			return nil, 0, fmt.Errorf("%w: check line overflow", ErrInvalidDocument)
 		}
 		total, err = total.Add(lineTotal)
 		if err != nil {
-			return nil, 0, fmt.Errorf("%w: cheque total overflow", ErrInvalidDocument)
+			return nil, 0, fmt.Errorf("%w: check total overflow", ErrInvalidDocument)
 		}
 		class, location, fund, err := resolveBankingDimensions(txApp, companyID, ln.ClassID, ln.LocationID, ln.FundID, i+1)
 		if err != nil {
@@ -1270,7 +1270,7 @@ func postDraftChequeInTx(ctx context.Context, txApp core.App, tenant *access.Aut
 	}
 	total := int64(rec.GetFloat("amount_cents"))
 	if total <= 0 {
-		return 0, &V1BankingFailure{Message: "Cheque has no lines or zero amount; cannot post."}
+		return 0, &V1BankingFailure{Message: "Check has no lines or zero amount; cannot post."}
 	}
 	jLines, fx, err := buildChequeJournalLines(txApp, tenant.Company, book, bankAcc, chqDate, rec, lineRecs)
 	if err != nil {
@@ -1280,7 +1280,7 @@ func postDraftChequeInTx(ctx context.Context, txApp core.App, tenant *access.Aut
 		return 0, err
 	}
 	nowUTC := time.Now().UTC()
-	jeRec, jePubID, err := postSubledgerJournalInTx(txApp, tenant, chqDate, "Cheque "+rec.GetString("cheque_no"), "cheque", rec.Id, jLines, nowUTC)
+	jeRec, jePubID, err := postSubledgerJournalInTx(txApp, tenant, chqDate, "Check "+rec.GetString("cheque_no"), "cheque", rec.Id, jLines, nowUTC)
 	if err != nil {
 		return 0, err
 	}
@@ -1366,7 +1366,7 @@ func repostChequeInTx(ctx context.Context, txApp core.App, tenant *access.Author
 	if err != nil {
 		return err
 	}
-	if err := rebuildSubledgerJournalInTx(txApp, tenant, journalID, chqDate, "Cheque "+rec.GetString("cheque_no"), jLines); err != nil {
+	if err := rebuildSubledgerJournalInTx(txApp, tenant, journalID, chqDate, "Check "+rec.GetString("cheque_no"), jLines); err != nil {
 		return err
 	}
 	if err := stampBankingJournalFX(txApp, tenant.Company.Id, journalID, fx, "cheque"); err != nil {
@@ -1421,7 +1421,7 @@ func voidPostedChequeInTx(txApp core.App, tenant *access.AuthorizedTenant, rec *
 		if err != nil {
 			return err
 		}
-		reversal, err := voidSubledgerJournalInTx(txApp, tenant, jeID, "Void cheque "+rec.GetString("cheque_no"), nowUTC)
+		reversal, err := voidSubledgerJournalInTx(txApp, tenant, jeID, "Void check "+rec.GetString("cheque_no"), nowUTC)
 		if err != nil {
 			return err
 		}
@@ -1513,7 +1513,7 @@ func groupChequeTaxes(txApp core.App, book *accountBook, line *core.Record, tax,
 		} else {
 			code, err := txApp.FindRecordById(CollectionTaxCodes, part.codeID)
 			if err != nil || code.GetString("company") != line.GetString("company") {
-				return 0, fmt.Errorf("%w: cheque tax code missing", ErrInvalidDocument)
+				return 0, fmt.Errorf("%w: check tax code missing", ErrInvalidDocument)
 			}
 			if !code.GetBool("is_recoverable") {
 				expenseTax += part.cents
@@ -1525,7 +1525,7 @@ func groupChequeTaxes(txApp core.App, book *accountBook, line *core.Record, tax,
 			}
 		}
 		if payable == nil {
-			return 0, &V1BankingFailure{Message: "A recoverable cheque tax needs a payable account."}
+			return 0, &V1BankingFailure{Message: "A recoverable check tax needs a payable account."}
 		}
 		taxByAccount[payable.Id] += part.cents
 	}
@@ -1556,7 +1556,7 @@ func ensureChequeTaxOpen(txApp core.App, companyID, entryDate string, lines []*c
 			seen[id] = struct{}{}
 			code, err := txApp.FindRecordById(CollectionTaxCodes, id)
 			if err != nil {
-				return fmt.Errorf("%w: cheque tax code missing", ErrInvalidDocument)
+				return fmt.Errorf("%w: check tax code missing", ErrInvalidDocument)
 			}
 			covered, err := filedReturnCoversDate(txApp, companyID, code.GetString("tax_agency"), entryDate)
 			if err != nil {

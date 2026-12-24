@@ -15,6 +15,7 @@ import {
   type EmployeeTimePage,
   type PortalApi,
 } from './api'
+import { formatDate, formatDateTime } from '@/format'
 
 const props = defineProps<{
   slug: string
@@ -364,7 +365,7 @@ watch(() => props.slug, load)
                   v-for="entry in entriesByDay[day.date]"
                   :key="entry.id"
                   class="h-1.5 w-1.5 rounded-full"
-                  :class="entry.status === 'approved' ? 'bg-green-500' : entry.status === 'rejected' ? 'bg-red-500' : 'bg-amber-500'"
+                  :class="entry.status === 'approved' ? 'bg-positive' : entry.status === 'rejected' ? 'bg-destructive' : 'bg-warning'"
                   :title="`${entry.pay_code_label || entry.pay_code} · ${statusLabel(entry.status)}`"
                 />
               </span>
@@ -387,7 +388,7 @@ watch(() => props.slug, load)
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-for="entry in entries" :key="entry.id" data-testid="employee-time-row">
-              <td class="whitespace-nowrap px-4 py-2">{{ entry.date_worked }}</td>
+              <td class="whitespace-nowrap px-4 py-2">{{ formatDate(entry.date_worked) }}</td>
               <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ Number(entry.hours).toFixed(2) }}</td>
               <td class="whitespace-nowrap px-4 py-2">
                 <span v-if="entry.pay_code === 'regular'" class="text-muted-foreground">{{ entry.pay_code_label || 'Regular' }}</span>
@@ -501,7 +502,7 @@ watch(() => props.slug, load)
             <p v-if="!history.length" class="mt-1 text-xs text-muted-foreground">{{ t('employeeTimeNoHistory') }}</p>
             <ul v-else class="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">
               <li v-for="item in history" :key="item.sequence" data-testid="employee-time-history-row">
-                <span class="text-muted-foreground">{{ item.recorded_at }}</span>
+                <span class="text-muted-foreground">{{ formatDateTime(item.recorded_at) }}</span>
                 <span class="font-medium">{{ item.actor }}</span>
                 <span>{{ item.label }}</span>
                 <span v-if="item.payload.from || item.payload.to" class="text-muted-foreground"> {{ item.payload.from }} → {{ item.payload.to }}</span>

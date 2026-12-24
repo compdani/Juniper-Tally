@@ -259,7 +259,7 @@ watch([company, groupId, () => props.statement], async ([, id], _, onCleanup) =>
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 class="text-2xl font-semibold">{{ title }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ group?.name }} · Group combined lines into custom sections with their own subtotal.</p>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">{{ group?.name }} · Group combined lines into custom sections with their own subtotal.</p>
       </div>
       <div class="flex items-center gap-2">
         <RouterLink :to="`/${company}/report-groups/${groupId}/${statement}`" class="ui-button ui-button-ghost">

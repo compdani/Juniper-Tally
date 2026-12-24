@@ -52,7 +52,7 @@ async function onSubmit(): Promise<void> {
 <template>
   <AuthLayout>
     <div class="flex flex-col gap-4">
-      <h1 class="text-center text-xl font-semibold">{{ t('resetConfirmTitle') }}</h1>
+      <h1 class="text-xl font-semibold">{{ t('resetConfirmTitle') }}</h1>
       <Notice v-if="!hasToken" kind="error" :message="t('missingToken')" />
       <Notice v-if="done" kind="status" :message="t('resetDone')" />
       <form v-else-if="hasToken" class="flex flex-col gap-4" @submit.prevent="onSubmit">

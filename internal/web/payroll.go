@@ -96,7 +96,7 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 		}
 		id, err := positivePublicID(e.Request.PathValue("id"))
 		if err != nil {
-			return e.NotFoundError("The requested payroll cheque wasn't found.", nil)
+			return e.NotFoundError("The requested payroll check wasn't found.", nil)
 		}
 		var doc reporting.DocumentPDF
 		var filename string
@@ -106,13 +106,13 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 			return err
 		}); err != nil {
 			if errors.Is(err, ledger.ErrDocumentNotFound) {
-				return e.NotFoundError("The requested payroll cheque wasn't found.", nil)
+				return e.NotFoundError("The requested payroll check wasn't found.", nil)
 			}
 			return documentAPIError(e, err)
 		}
 		var pdf bytes.Buffer
 		if err := reporting.PrintDocumentPDF(&pdf, doc); err != nil {
-			return e.InternalServerError("The cheque could not be rendered.", err)
+			return e.InternalServerError("The check could not be rendered.", err)
 		}
 		e.Response.Header().Set("Cache-Control", "no-store")
 		e.Response.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": filename + ".pdf"}))
@@ -125,7 +125,7 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 		}
 		id, err := positivePublicID(e.Request.PathValue("id"))
 		if err != nil {
-			return e.NotFoundError("The requested payroll cheque wasn't found.", nil)
+			return e.NotFoundError("The requested payroll check wasn't found.", nil)
 		}
 		if err := service.VoidPayrollCheque(e.Request.Context(), tenant.Principal, tenant.Company.Id, id); err != nil {
 			return documentAPIError(e, err)

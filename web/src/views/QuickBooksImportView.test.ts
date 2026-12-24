@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatDate } from '@/format'
 import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
@@ -834,7 +835,7 @@ describe('QuickBooksImportView', () => {
       expect(preview.text()).toContain('2 open documents · 90,071,992,547,409.93')
       expect(preview.text()).toContain('1 unapplied credit or payment · -1.01')
       expect(preview.text()).toContain('Showing 1 of 2 rows in source group order.')
-      expect(preview.text()).toContain('2024-02-01')
+      expect(preview.text()).toContain(formatDate('2024-02-01'))
       expect(preview.text()).toContain('Example Customer')
       expect(preview.text()).toContain('1200 Receivables:Trade')
       expect(preview.text()).toContain('ID 12')
@@ -902,8 +903,8 @@ describe('QuickBooksImportView', () => {
     expect(preview.text()).toContain('Groups left out because they do not post · 11')
     expect(preview.text()).toContain(en.quickbooksNativeType_OCASSET)
     expect(preview.text()).toContain('Zero-only groups · 4')
-    expect(preview.text()).toContain('2023-12-01')
-    expect(preview.text()).toContain('2026-11-25')
+    expect(preview.text()).toContain(formatDate('2023-12-01'))
+    expect(preview.text()).toContain(formatDate('2026-11-25'))
     expect(preview.text()).toContain('Inventory Asset')
     expect(preview.text()).toContain('6,937.08')
     expect(preview.find('button').exists()).toBe(false)
@@ -1566,7 +1567,7 @@ describe('QuickBooksImportView', () => {
     const fake = makeFakeApi({ run: { current_step: 12 } })
     const { wrapper } = await mountView(fake.api)
 
-    expect(wrapper.text()).toContain('locks the books through 2025-12-31')
+    expect(wrapper.text()).toContain(`locks the books through ${formatDate('2025-12-31')}`)
     await wrapper.get('[data-testid="finalize"]').trigger('click')
     await flushPromises()
 

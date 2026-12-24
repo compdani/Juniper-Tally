@@ -54,7 +54,7 @@ const groups = [
 
       <article v-if="page" data-testid="docs-page" class="max-w-3xl">
         <h1 class="text-2xl font-semibold">{{ page.heading || page.title }}</h1>
-        <p v-if="page.subheading" class="mt-1 text-sm text-muted-foreground">{{ page.subheading }}</p>
+        <p v-if="page.subheading" class="mt-1 max-w-prose text-sm text-muted-foreground">{{ page.subheading }}</p>
         <p v-if="hasScreenshots" class="mt-2 text-xs text-muted-foreground">{{ t('docsScreenshotNote') }}</p>
         <div class="mt-6 space-y-4 border-t border-border pt-6 text-sm leading-6">
           <template v-for="(block, index) in page.blocks" :key="index">
@@ -77,7 +77,7 @@ const groups = [
               data-testid="docs-table"
             >
               <table class="w-full text-left text-sm">
-                <thead v-if="block.columns.length" class="border-b border-border bg-muted/40">
+                <thead v-if="block.columns.length" class="border-b border-border bg-muted">
                   <tr>
                     <th v-for="(column, columnIndex) in block.columns" :key="columnIndex" class="px-3 py-2 font-medium">
                       {{ column }}
@@ -121,7 +121,7 @@ const groups = [
 
       <div v-else class="max-w-3xl" data-testid="docs-missing">
         <h1 class="text-2xl font-semibold">{{ t('docsMissingTitle') }}</h1>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('docsMissingBody') }}</p>
+        <p class="mt-2 max-w-prose text-sm text-muted-foreground">{{ t('docsMissingBody') }}</p>
       </div>
     </div>
   </AppShell>

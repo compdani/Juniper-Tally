@@ -127,7 +127,7 @@ var refundFieldMessages = []struct{ prefix, field string }{
 	{"Select an account", "deposit_to_account_id"},
 	{"Select a bank account", "bank_account_id"},
 	{"Refund from a bank account in", "bank_account_id"},
-	{"Choose to refund by cheque or by credit card", "method"},
+	{"Choose to refund by check or by credit card", "method"},
 	{"The credit memo total must be greater than zero", "lines"},
 	{"The invoice total must be greater than zero", "lines"},
 	{"document total must be positive", "lines"},

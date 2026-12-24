@@ -668,7 +668,7 @@ onMounted(async () => {
       </ul>
     </section>
     <template v-else>
-    <RouterLink :to="`/${slug}/settings/lists`" class="inline-flex items-center gap-1 text-sm font-medium text-accent-content hover:underline">
+    <RouterLink :to="`/${slug}/settings/lists`" class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
       <UiIcon name="chevron-left" /> All lists
     </RouterLink>
     <div class="mt-2 flex flex-wrap items-start justify-between gap-4">
@@ -772,7 +772,7 @@ onMounted(async () => {
             autocomplete="off"
             data-testid="list-field-name"
           />
-          <p v-if="fieldMessage('name')" class="mt-1 text-sm text-red-700">{{ fieldMessage('name') }}</p>
+          <p v-if="fieldMessage('name')" class="mt-1 text-sm text-destructive">{{ fieldMessage('name') }}</p>
         </div>
 
         <div v-if="active === 'funds'">
@@ -787,7 +787,7 @@ onMounted(async () => {
             <option value="restricted">{{ t('listsFundTypeRestricted') }}</option>
             <option value="endowment">{{ t('listsFundTypeEndowment') }}</option>
           </select>
-          <p v-if="fieldMessage('fund_type')" class="mt-1 text-sm text-red-700">
+          <p v-if="fieldMessage('fund_type')" class="mt-1 text-sm text-destructive">
             {{ fieldMessage('fund_type') }}
           </p>
         </div>
@@ -802,7 +802,7 @@ onMounted(async () => {
             min="0"
             max="365"
           />
-          <p v-if="fieldMessage('days')" class="mt-1 text-sm text-red-700">{{ fieldMessage('days') }}</p>
+          <p v-if="fieldMessage('days')" class="mt-1 text-sm text-destructive">{{ fieldMessage('days') }}</p>
         </div>
 
         <div v-if="active === 'tax-codes'">
@@ -813,7 +813,7 @@ onMounted(async () => {
             class="ui-field mt-1 font-mono uppercase"
             type="text"
           />
-          <p v-if="fieldMessage('code')" class="mt-1 text-sm text-red-700">{{ fieldMessage('code') }}</p>
+          <p v-if="fieldMessage('code')" class="mt-1 text-sm text-destructive">{{ fieldMessage('code') }}</p>
         </div>
         <div v-if="active === 'tax-codes'">
           <label class="text-sm font-medium" for="list-code-name">{{ t('listsFieldName') }}</label>
@@ -823,7 +823,7 @@ onMounted(async () => {
             class="ui-field mt-1"
             type="text"
           />
-          <p v-if="fieldMessage('name')" class="mt-1 text-sm text-red-700">{{ fieldMessage('name') }}</p>
+          <p v-if="fieldMessage('name')" class="mt-1 text-sm text-destructive">{{ fieldMessage('name') }}</p>
         </div>
         <div v-if="active === 'tax-codes'">
           <label class="text-sm font-medium" for="list-rate">{{ t('listsFieldRatePercent') }}</label>
@@ -835,7 +835,7 @@ onMounted(async () => {
             inputmode="decimal"
             placeholder="5"
           />
-          <p v-if="fieldMessage('rate_basis_points')" class="mt-1 text-sm text-red-700">
+          <p v-if="fieldMessage('rate_basis_points')" class="mt-1 text-sm text-destructive">
             {{ fieldMessage('rate_basis_points') }}
           </p>
         </div>
@@ -851,7 +851,7 @@ onMounted(async () => {
               {{ agency.name }}
             </option>
           </select>
-          <p v-if="fieldMessage('agency_id')" class="mt-1 text-sm text-red-700">{{ fieldMessage('agency_id') }}</p>
+          <p v-if="fieldMessage('agency_id')" class="mt-1 text-sm text-destructive">{{ fieldMessage('agency_id') }}</p>
         </div>
         <div v-if="active === 'tax-codes'">
           <label class="text-sm font-medium" for="list-applies">{{ t('listsAppliesTo') }}</label>
@@ -874,7 +874,7 @@ onMounted(async () => {
             class="ui-field mt-1 font-mono"
             type="text"
           />
-          <p v-if="fieldMessage('registration_number')" class="mt-1 text-sm text-red-700">
+          <p v-if="fieldMessage('registration_number')" class="mt-1 text-sm text-destructive">
             {{ fieldMessage('registration_number') }}
           </p>
         </div>
@@ -890,7 +890,7 @@ onMounted(async () => {
               {{ account.code }} — {{ account.name }}
             </option>
           </select>
-          <p v-if="fieldMessage('payable_account_id')" class="mt-1 text-sm text-red-700">
+          <p v-if="fieldMessage('payable_account_id')" class="mt-1 text-sm text-destructive">
             {{ fieldMessage('payable_account_id') }}
           </p>
         </div>
@@ -908,7 +908,7 @@ onMounted(async () => {
               {{ category.name }}
             </option>
           </select>
-          <p v-if="fieldMessage('parent_id')" class="mt-1 text-sm text-red-700">
+          <p v-if="fieldMessage('parent_id')" class="mt-1 text-sm text-destructive">
             {{ fieldMessage('parent_id') }}
           </p>
         </div>

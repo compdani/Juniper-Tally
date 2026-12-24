@@ -256,7 +256,7 @@ func Noun(resource string) string {
 	case ResourceDeposits:
 		return "deposit"
 	case ResourceCheques:
-		return "cheque"
+		return "check"
 	case ResourceItems:
 		return "item"
 	case ResourceItemCategories:

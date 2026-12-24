@@ -224,7 +224,7 @@ onMounted(load)
         {{ t('otherNamesName') }}
         <input v-model="form.displayName" data-testid="other-name-name" class="ui-field px-3 py-2" required />
       </label>
-      <p v-if="formDuplicate" class="mt-1 text-xs text-amber-700" data-testid="other-name-duplicate">
+      <p v-if="formDuplicate" class="mt-1 text-xs text-warning-foreground" data-testid="other-name-duplicate">
         {{ t('otherNamesDuplicateWarning') }}
       </p>
       <label class="mt-4 block text-sm">

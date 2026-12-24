@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatDate } from '@/format'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -109,7 +110,7 @@ describe('payroll time views', () => {
     )
     const row = wrapper.get('[data-testid="schedule-row"]').text()
     expect(row).toContain('Monthly close')
-    expect(row).toContain('2025-01-31')
+    expect(row).toContain(formatDate('2025-01-31'))
     expect(row).toContain('10')
   })
 

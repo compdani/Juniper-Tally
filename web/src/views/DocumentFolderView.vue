@@ -191,7 +191,7 @@ async function createSubfolder(): Promise<void> {
 async function removeFolder(): Promise<void> {
   if (!window.confirm(t('documentsDeleteFolderConfirm'))) return
   try {
-    const parent = view.value?.folder.parent_id ?? null
+    const parent = view.value?.folder.parent_id || null
     await api.remove(slug.value, folderID.value)
     if (parent !== null) {
       await router.push({ name: 'documents-folder', params: { company: slug.value, id: parent } })
@@ -260,7 +260,7 @@ onMounted(load)
             class="rounded-lg border border-border p-4 hover:bg-muted"
             data-testid="subfolder-card"
           >
-            <span class="flex items-center gap-2 font-medium"><UiIcon name="folder" class="size-5 shrink-0 text-amber-500" />{{ child.name }}</span>
+            <span class="flex items-center gap-2 font-medium"><UiIcon name="folder" class="size-5 shrink-0 text-warning" />{{ child.name }}</span>
             <span class="mt-1 block text-xs text-muted-foreground">{{ t('documentsFileCount', { count: child.file_count }) }}</span>
           </RouterLink>
         </div>

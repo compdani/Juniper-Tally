@@ -62,7 +62,7 @@ function onEscape(event: KeyboardEvent): void {
       ref="panel"
       popover="manual"
       data-ui-dropdown-panel
-      class="fixed inset-auto z-40 m-0 overflow-auto overscroll-contain rounded-lg border border-border bg-card p-1.5 text-foreground shadow-lg wrap-anywhere"
+      class="ui-surface fixed inset-auto z-40 m-0 overflow-auto overscroll-contain rounded-lg border border-border bg-card p-1.5 text-foreground shadow-lg wrap-anywhere"
     >
       <slot />
     </div>

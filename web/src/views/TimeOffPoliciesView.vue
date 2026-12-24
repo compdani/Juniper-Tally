@@ -195,7 +195,7 @@ void load()
       <div>
 
         <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('timeOffPoliciesHeading') }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ t('timeOffPoliciesIntro') }}</p>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">{{ t('timeOffPoliciesIntro') }}</p>
       </div>
       <button type="button" class="ui-button ui-button-primary" data-testid="new-policy" @click="openCreate">
         <UiIcon name="plus" />
@@ -282,7 +282,7 @@ void load()
             <td class="px-4 py-2">{{ categories.find(([value]) => value === policy.category)?.[1] ?? 'Other' }}</td>
             <td class="px-4 py-2">{{ accrualMethods.find(([value]) => value === policy.accrual_method)?.[1] ?? 'Manual' }}</td>
             <td class="px-4 py-2">{{ policy.paid ? t('yes') : t('no') }}</td>
-            <td class="px-4 py-2 text-right"><button type="button" class="text-sm underline" data-testid="policy-edit" @click="openEdit(policy)">{{ t('edit') }}</button></td>
+            <td class="px-4 py-2 text-right"><button type="button" class="text-primary hover:underline text-sm" data-testid="policy-edit" @click="openEdit(policy)">{{ t('edit') }}</button></td>
           </tr>
         </tbody>
       </table>

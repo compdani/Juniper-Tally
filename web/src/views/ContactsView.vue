@@ -4,6 +4,7 @@ import UiCombo from '@/components/ui/UiCombo.vue'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import '@/styles/sales.css'
 import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
@@ -110,7 +111,9 @@ const pageTitle = computed(() => {
   }
 })
 const activeFilter = ref<ActiveFilter>('active')
-const sortField = ref<'name' | 'open_balance'>(route.query.sort === 'open_balance' ? 'open_balance' : 'name')
+type ContactSort = 'name' | 'open_balance' | 'receivable' | 'payable'
+const sortFields: ContactSort[] = ['name', 'open_balance', 'receivable', 'payable']
+const sortField = ref<ContactSort>(sortFields.find((field) => field === route.query.sort) ?? 'name')
 const sortDir = ref<'asc' | 'desc'>(route.query.dir === 'desc' ? 'desc' : 'asc')
 const listPage = ref(
   typeof route.query.page === 'string' && Number.isInteger(Number(route.query.page)) && Number(route.query.page) > 0
@@ -345,7 +348,7 @@ function contactQuery(): Record<string, string> {
   return query
 }
 
-function sortContacts(field: 'name' | 'open_balance'): void {
+function sortContacts(field: ContactSort): void {
   if (sortField.value === field) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
@@ -362,6 +365,9 @@ function changeContactPage(page: number): void {
   void router.replace({ query: contactQuery() })
   void load()
 }
+
+// The All list mixes customers and vendors, so one balance column would mean two different things.
+const mixedBalances = computed(() => !customerLayout.value && !roleFilter.value && !props.initialRole)
 
 function openBalance(contact: ContactRecord): number {
   const role = roleFilter.value || props.initialRole
@@ -428,6 +434,9 @@ async function openCreate(): Promise<void> {
   editing.value = null
   pendingContact.value = null
   Object.assign(form, blankForm())
+  form.isCustomer = pickerRole.value === 'customer'
+  form.isVendor = pickerRole.value === 'vendor'
+  form.isEmployee = pickerRole.value === 'employee'
   form.currencyCode = currencyOptions.value[0]?.code ?? ''
   form.openingBalanceDate = new Date().toISOString().slice(0, 10)
   formError.value = ''
@@ -795,7 +804,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySearch)
       <Notice v-if="statusText" kind="status" :message="statusText" />
       <div
         v-if="lock.blocked.value || lock.state.value === 'lost'"
-        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        class="rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm text-warning-foreground"
         data-testid="contact-lock-banner"
       >
         <p class="font-medium">{{ t('editLockHeldTitle') }}</p>
@@ -803,7 +812,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySearch)
         <button
           v-if="lock.blocked.value"
           type="button"
-          class="mt-3 inline-flex h-9 items-center rounded-md border border-amber-400 px-3 text-sm font-medium"
+          class="mt-3 inline-flex h-9 items-center rounded-md border border-warning px-3 text-sm font-medium"
           data-testid="contact-take-over"
           @click="takeOverContactLock"
         >
@@ -1461,7 +1470,15 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySearch)
               <th class="px-3 py-2 font-medium">{{ t('contactsColEmail') }}</th>
               <th class="px-3 py-2 font-medium">{{ t('contactsColPhone') }}</th>
               <th v-if="!customerLayout" class="px-3 py-2 font-medium">{{ t('contactsColStatus') }}</th>
-              <th class="px-3 py-2 text-right font-medium">
+              <template v-if="mixedBalances">
+                <th class="px-3 py-2 text-right font-medium">
+                  <button type="button" data-testid="contacts-sort-receivable" class="underline-offset-2 hover:underline" @click="sortContacts('receivable')">{{ t('contactsColOwesYou') }}</button>
+                </th>
+                <th class="px-3 py-2 text-right font-medium">
+                  <button type="button" data-testid="contacts-sort-payable" class="underline-offset-2 hover:underline" @click="sortContacts('payable')">{{ t('contactsColYouOwe') }}</button>
+                </th>
+              </template>
+              <th v-else class="px-3 py-2 text-right font-medium">
                 <button type="button" data-testid="contacts-sort-open-balance" class="underline-offset-2 hover:underline" @click="sortContacts('open_balance')">{{ t('contactsColOpenBalance') }}</button>
               </th>
               <th class="px-3 py-2 text-right font-medium">{{ t('contactsColActions') }}</th>
@@ -1485,66 +1502,46 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySearch)
               </td>
               <td v-if="!customerLayout" class="px-3 py-2">
                 <div class="flex flex-wrap gap-1">
-                  <span
-                    v-if="contact.is_customer"
-                    class="rounded-full border border-border px-2 py-0.5 text-xs"
-                  >
-                    {{ t('contactsRoleCustomer') }}
-                  </span>
-                  <span
-                    v-if="contact.is_vendor"
-                    class="rounded-full border border-border px-2 py-0.5 text-xs"
-                  >
-                    {{ t('contactsRoleVendor') }}
-                  </span>
-                  <span
-                    v-if="contact.is_employee"
-                    class="rounded-full border border-border px-2 py-0.5 text-xs"
-                  >
-                    {{ t('contactsRoleEmployee') }}
-                  </span>
+                  <UiBadge v-if="contact.is_customer">{{ t('contactsRoleCustomer') }}</UiBadge>
+                  <UiBadge v-if="contact.is_vendor">{{ t('contactsRoleVendor') }}</UiBadge>
+                  <UiBadge v-if="contact.is_employee">{{ t('contactsRoleEmployee') }}</UiBadge>
                 </div>
               </td>
-              <td data-card="detail" :title="contact.email" class="px-3 py-2 break-all text-muted-foreground lg:truncate">{{ contact.email || '—' }}</td>
+              <td data-card="detail" :title="contact.email" class="px-3 py-2 text-muted-foreground lg:truncate" :class="customerLayout ? 'break-all' : 'whitespace-nowrap'">{{ contact.email || '—' }}</td>
               <td data-card="detail" class="px-3 py-2 whitespace-nowrap text-muted-foreground">{{ contact.phone || '—' }}</td>
               <td v-if="!customerLayout" class="px-3 py-2">
-                <span
-                  v-if="contact.active"
-                  class="rounded-full bg-positive-bg px-2 py-0.5 text-xs text-positive"
-                >
-                  {{ t('contactsActiveBadge') }}
-                </span>
-                <span v-else class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                  {{ t('contactsInactiveBadge') }}
-                </span>
+                <UiBadge v-if="contact.active" tone="positive">{{ t('contactsActiveBadge') }}</UiBadge>
+                <UiBadge v-else>{{ t('contactsInactiveBadge') }}</UiBadge>
               </td>
-              <td data-card="amount" class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">
+              <template v-if="mixedBalances">
+                <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums" data-testid="contact-owes-you">{{ contact.is_customer || contact.ar_balance_cents ? formatCents(contact.ar_balance_cents ?? 0) : '—' }}</td>
+                <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums" data-testid="contact-you-owe">{{ contact.is_vendor || contact.is_employee || contact.ap_balance_cents ? formatCents(contact.ap_balance_cents ?? 0) : '—' }}</td>
+              </template>
+              <td v-else data-card="amount" class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">
                 <RouterLink v-if="customerLayout" :to="`/${slug}/customers/${contact.id}/statement`" class="hover:underline" data-testid="contact-open-balance" title="Generate a statement">{{ formatCents(openBalance(contact)) }}</RouterLink>
                 <span v-else>{{ formatCents(openBalance(contact)) }}</span>
               </td>
               <td data-card="badge" class="px-3 py-2 text-right">
-                <component :is="customerLayout ? UiRowActions : 'div'"
-                  v-bind="customerLayout ? { label: `Actions for ${contact.display_name}`, testid: 'customer-actions-button' } : { class: 'flex flex-wrap justify-end gap-3' }">
-
+                <UiRowActions :label="`Actions for ${contact.display_name}`" :testid="customerLayout ? 'customer-actions-button' : 'contact-actions-button'">
                   <RouterLink
                     v-if="contact.is_customer"
                     :to="`/${slug}/customers/${contact.id}/statement`"
                     data-testid="contact-statement-link"
-                    :class="customerLayout ? 'ui-menu-item' : 'text-sm font-medium text-primary hover:underline'"
+                    class="ui-menu-item"
                   >{{ customerLayout ? 'Statement…' : t('contactsStatement') }}</RouterLink>
                   <RouterLink
                     v-if="contact.is_vendor"
                     :to="`/${slug}/reports/vendor-activity?contact=${contact.id}`"
                     data-testid="contact-vendor-activity-link"
-                    :class="customerLayout ? 'ui-menu-item' : 'text-sm font-medium text-primary hover:underline'"
+                    class="ui-menu-item"
                   >{{ t('contactsVendorActivity') }}</RouterLink>
-                  <DocumentPrintButton :company="slug" :path="`customers/${contact.id}/statement/print`" v-if="contact.is_customer" label="Print statement" />
-                  <DocumentPrintButton :company="slug" :path="`customers/${contact.id}/statement/download`" v-if="contact.is_customer" download label="Download statement" />
+                  <DocumentPrintButton :company="slug" :path="`customers/${contact.id}/statement/print`" v-if="contact.is_customer" menu-item label="Print statement" />
+                  <DocumentPrintButton :company="slug" :path="`customers/${contact.id}/statement/download`" v-if="contact.is_customer" menu-item download label="Download statement" />
                   <button
                     v-if="contact.is_customer"
                     type="button"
                     data-testid="portal-contact"
-                    :class="customerLayout ? 'ui-menu-item' : 'text-sm font-medium text-primary hover:underline'"
+                    class="ui-menu-item"
                     @click="portalContact = contact"
                   >
                     {{ t('portalStaffTitle') }}
@@ -1552,7 +1549,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySearch)
                   <button
                     type="button"
                     data-testid="edit-contact"
-                    :class="customerLayout ? 'ui-menu-item' : 'text-sm font-medium text-primary hover:underline'"
+                    class="ui-menu-item"
                     @click="openEdit(contact)"
                   >
                     {{ t('contactsEdit') }}
@@ -1560,12 +1557,12 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySearch)
                   <button
                     type="button"
                     data-testid="merge-contact"
-                    :class="customerLayout ? 'ui-menu-item' : 'text-sm font-medium text-primary hover:underline'"
+                    class="ui-menu-item"
                     @click="openMerge(contact)"
                   >
                     {{ customerLayout ? 'Merge…' : t('contactsMerge') }}
                   </button>
-                </component>
+                </UiRowActions>
               </td>
             </tr>
           </tbody>

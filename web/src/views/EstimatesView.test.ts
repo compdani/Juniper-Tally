@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { comboValue, selectCombo } from '@/components/ui/comboTestSupport'
+import { formatDate } from '@/format'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -205,7 +206,7 @@ describe('EstimatesView', () => {
     const table = wrapper.get('[data-testid="estimate-table"]').text()
     expect(table).toContain('EST-000001')
     expect(table).toContain('Acme Corp')
-    expect(table).toContain('2026-05-31')
+    expect(table).toContain(formatDate('2026-05-31'))
     expect(table).toContain('105.00')
     expect(wrapper.get('[data-testid="estimate-status-1"]').text()).toBe('Expired')
     expect(wrapper.get('[data-testid="estimate-status-2"]').text()).toBe('Accepted')

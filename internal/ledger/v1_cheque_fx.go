@@ -23,13 +23,13 @@ func buildChequeJournalLines(txApp core.App, company *core.Record, book *account
 	if bank == nil || book == nil {
 		return nil, depositFXStamp{}, fmt.Errorf("%w: bank_account missing", ErrInvalidDocument)
 	}
-	bankMemo := composeBankLineMemo("Cheque "+cheque.GetString("cheque_no"), cheque.GetString("memo"))
+	bankMemo := composeBankLineMemo("Check "+cheque.GetString("cheque_no"), cheque.GetString("memo"))
 	legs, total, err := collectChequePostingLegs(txApp, book, lineRecs)
 	if err != nil {
 		return nil, depositFXStamp{}, err
 	}
 	if total <= 0 {
-		return nil, depositFXStamp{}, &V1BankingFailure{Message: "Cheque has no lines or zero amount; cannot post."}
+		return nil, depositFXStamp{}, &V1BankingFailure{Message: "Check has no lines or zero amount; cannot post."}
 	}
 	currency := effectiveAccountCurrency(company, bank)
 	carryingRate, err := refundSourceRate(txApp, company, cheque, currency)
@@ -67,11 +67,11 @@ func collectChequePostingLegs(txApp core.App, book *accountBook, lineRecs []*cor
 		tax := int64(lr.GetFloat("tax_cents"))
 		secondary := int64(lr.GetFloat("secondary_tax_cents"))
 		if amt < 0 || tax < 0 || secondary < 0 {
-			return nil, 0, fmt.Errorf("%w: cheque line amount must be positive", ErrInvalidDocument)
+			return nil, 0, fmt.Errorf("%w: check line amount must be positive", ErrInvalidDocument)
 		}
 		acc := book.byID[lr.GetString("account")]
 		if acc == nil {
-			return nil, 0, fmt.Errorf("%w: cheque line account missing", ErrInvalidDocument)
+			return nil, 0, fmt.Errorf("%w: check line account missing", ErrInvalidDocument)
 		}
 		nonRecoverable, err := groupChequeTaxes(txApp, book, lr, tax, secondary, taxByAccount)
 		if err != nil {
@@ -120,7 +120,7 @@ func buildForeignChequeJournalLines(txApp core.App, company *core.Record, bank *
 		return nil, depositFXStamp{}, err
 	}
 	if bankHome <= 0 {
-		return nil, depositFXStamp{}, &V1BankingFailure{Message: "The converted cheque total is zero."}
+		return nil, depositFXStamp{}, &V1BankingFailure{Message: "The converted check total is zero."}
 	}
 	homes := make([]int64, len(legs))
 	for i, leg := range legs {
@@ -133,7 +133,7 @@ func buildForeignChequeJournalLines(txApp core.App, company *core.Record, bank *
 	applyDepositRoundingPlug(homes, bankHome)
 	for _, home := range homes {
 		if home <= 0 {
-			return nil, depositFXStamp{}, &V1BankingFailure{Message: "A foreign cheque line rounds to zero home cents, so it can't be posted."}
+			return nil, depositFXStamp{}, &V1BankingFailure{Message: "A foreign check line rounds to zero home cents, so it can't be posted."}
 		}
 	}
 	amounts := make([]depositFXSide, 0, len(legs)+1)
@@ -166,19 +166,19 @@ func buildForeignRefundChequeLines(tx core.App, company *core.Record, book *acco
 		return nil, depositFXStamp{}, err
 	}
 	if len(legs) != 1 || legs[0].account.Id != ar.Id || legs[0].contact == "" || amount != legs[0].foreign {
-		return nil, depositFXStamp{}, fmt.Errorf("%w: a foreign refund cheque needs one receivable line in the refund currency", ErrInvalidDocument)
+		return nil, depositFXStamp{}, fmt.Errorf("%w: a foreign refund check needs one receivable line in the refund currency", ErrInvalidDocument)
 	}
 	bankRate, err := depositFXRate(tx, company.Id, currency, normalizedCompanyHomeCurrency(company), date)
 	if err != nil {
 		return nil, depositFXStamp{}, err
 	}
-	bankHome, err := bankingHomeCents(amount, bankRate, "refund cheque")
+	bankHome, err := bankingHomeCents(amount, bankRate, "refund check")
 	if err != nil || bankHome <= 0 {
-		return nil, depositFXStamp{}, fmt.Errorf("%w: invalid refund cheque value in home currency", ErrInvalidDocument)
+		return nil, depositFXStamp{}, fmt.Errorf("%w: invalid refund check value in home currency", ErrInvalidDocument)
 	}
-	arHome, err := bankingHomeCents(amount, carryingRate, "refund cheque receivable")
+	arHome, err := bankingHomeCents(amount, carryingRate, "refund check receivable")
 	if err != nil || arHome <= 0 {
-		return nil, depositFXStamp{}, fmt.Errorf("%w: invalid refund cheque carrying value", ErrInvalidDocument)
+		return nil, depositFXStamp{}, fmt.Errorf("%w: invalid refund check carrying value", ErrInvalidDocument)
 	}
 	lines := emitChequeJournalLines(bank, bankMemo, legs, []int64{arHome}, bankHome)
 	lines[0].setFX(arHome, amount, currency, carryingRate)

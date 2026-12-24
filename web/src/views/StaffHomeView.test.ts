@@ -130,7 +130,6 @@ describe('StaffHomeView dashboard', () => {
     expect(wrapper.get('[data-testid="dashboard-profit"]').text()).toContain('1.5%')
     expect(wrapper.get('[data-testid="dashboard-cash-flow"] tbody').text()).toContain('Nov$1,000.00$350.00')
     expect(wrapper.get('[data-testid="dashboard-profit-summary"] tbody').text()).toContain('Income$60,000.00')
-    expect(wrapper.get('[data-testid="dashboard-position"] tbody').text()).toContain('Payable$8,000.00')
     expect(wrapper.get('[data-testid="dashboard-recent"]').text()).toContain('Invoice INV-1')
   })
 
@@ -169,7 +168,6 @@ describe('StaffHomeView dashboard', () => {
     expect(wrapper.find('[data-testid="dashboard-profit"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="dashboard-cash-flow"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="dashboard-profit-summary"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="dashboard-position"] tbody').text()).not.toContain('Payable')
     expect(wrapper.find('[data-testid="dashboard-receivable"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="dashboard-import-banner"]').exists()).toBe(false)
   })
@@ -263,9 +261,9 @@ describe('StaffHomeView figures and links', () => {
     const { wrapper } = await mountView(makeFake())
     expect(tile(wrapper, 'cash').text()).toContain('4.2%')
     expect(tile(wrapper, 'profit').text()).not.toContain('-1.5')
-    expect(tile(wrapper, 'payable').find('.text-red-600').text()).toContain('2')
+    expect(tile(wrapper, 'payable').find('.text-destructive').text()).toContain('2')
     const calm = await mountView(makeFake({ ...FULL, accounts_payable: { cents: 800000, overdue_cents: 0, due_this_week: 0 } }))
-    expect(tile(calm.wrapper, 'payable').find('.text-red-600').exists()).toBe(false)
+    expect(tile(calm.wrapper, 'payable').find('.text-destructive').exists()).toBe(false)
   })
 
   it('uses the company currency', async () => {
@@ -275,9 +273,7 @@ describe('StaffHomeView figures and links', () => {
 
   it('leaves out charts that have nothing to show', async () => {
     const zero = { ...FULL.profit!, ytd_income_cents: 0, ytd_expense_cents: 0 }
-    const empty = await mountView(makeFake({ ...FULL, cash: { ...FULL.cash!, cents: 0 },
-      accounts_receivable: { ...FULL.accounts_receivable!, cents: 0 }, accounts_payable: { ...FULL.accounts_payable!, cents: 0 }, profit: zero }))
-    expect(empty.wrapper.find('[data-testid="dashboard-position"]').exists()).toBe(false)
+    const empty = await mountView(makeFake({ ...FULL, profit: zero }))
     expect(empty.wrapper.find('[data-testid="dashboard-profit-summary"]').exists()).toBe(false)
     const income = await mountView(makeFake({ ...FULL, profit: { ...zero, ytd_income_cents: 100 } }))
     expect(income.wrapper.find('[data-testid="dashboard-profit-summary"]').exists()).toBe(true)

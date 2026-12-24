@@ -98,9 +98,9 @@ async function openEdit(level: MembershipLevel): Promise<void> {
     name: level.name,
     dues: centsToDecimalString(level.default_dues_cents),
     billing_frequency: level.billing_frequency || 'annual',
-    revenue_account_id: level.revenue_account_id ?? null,
-    default_terms_id: level.default_terms_id ?? null,
-    default_tax_code_id: level.default_tax_code_id ?? null,
+    revenue_account_id: level.revenue_account_id || null,
+    default_terms_id: level.default_terms_id || null,
+    default_tax_code_id: level.default_tax_code_id || null,
     is_active: level.is_active,
   }
   editorOpen.value = true

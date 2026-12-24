@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useSalesListSearch } from '@/documents/useSalesListSearch'
 import UiPagination from '@/components/ui/UiPagination.vue'
-import { documentStatusLabel, formatShortUSDate } from '@/format'
+import { documentStatusLabel, formatDate } from '@/format'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiPageHeader from '@/components/ui/UiPageHeader.vue'
@@ -110,8 +110,8 @@ function hydrate(member: Member): void {
   current.value = member
   contactMode.value = 'existing'
   form.value = {
-    contact_id: member.contact_id ?? null,
-    membership_level_id: member.membership_level_id ?? null,
+    contact_id: member.contact_id || null,
+    membership_level_id: member.membership_level_id || null,
     joined_on: member.joined_on ?? '',
     started_on: member.started_on ?? '',
     expires_on: member.expires_on ?? '',
@@ -253,7 +253,7 @@ async function renew(): Promise<void> {
   error.value = ''
   try {
     current.value = await api.members.renew(slug.value, current.value.id, lock.credentials.value)
-    status.value = t('membersRenewed', { date: current.value.expires_on || '' })
+    status.value = t('membersRenewed', { date: formatDate(current.value.expires_on) })
   } catch (err) {
     error.value = describe(err)
   } finally {
@@ -328,7 +328,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyMembersFilters)
               <td class="px-4 py-2">{{ row.contact_name }}</td>
               <td class="px-4 py-2">{{ row.level_name || '—' }}</td>
               <td class="px-4 py-2"><UiBadge :tone="row.effective_status === 'active' ? 'positive' : row.effective_status === 'lapsed' ? 'warning' : row.effective_status === 'expired' ? 'danger' : 'neutral'">{{ documentStatusLabel(row.effective_status) }}</UiBadge></td>
-              <td class="px-4 py-2">{{ formatShortUSDate(row.expires_on) }}</td>
+              <td class="px-4 py-2">{{ formatDate(row.expires_on) }}</td>
               <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(row.open_dues_cents) }}</td>
             </tr>
             <tr v-if="!loading && items.length === 0">
@@ -401,13 +401,13 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyMembersFilters)
       </div>
       <p class="text-sm text-muted-foreground">{{ current.member_no }} · {{ current.level_name || t('membersNoLevel') }}</p>
       <dl class="grid grid-cols-2 gap-4 rounded-lg border border-border p-5 text-sm sm:grid-cols-4">
-        <div><dt class="text-muted-foreground">{{ t('membersJoined') }}</dt><dd>{{ current.joined_on || '—' }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('membersStarted') }}</dt><dd>{{ current.started_on || '—' }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('membersExpires') }}</dt><dd>{{ current.expires_on || '—' }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('membersJoined') }}</dt><dd>{{ formatDate(current.joined_on) || '—' }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('membersStarted') }}</dt><dd>{{ formatDate(current.started_on) || '—' }}</dd></div>
+        <div><dt class="text-muted-foreground">{{ t('membersExpires') }}</dt><dd>{{ formatDate(current.expires_on) || '—' }}</dd></div>
         <div><dt class="text-muted-foreground">{{ t('membersDues') }}</dt><dd class="font-mono">{{ formatCents(current.effective_dues_cents) }}</dd></div>
       </dl>
       <p v-if="current.auto_renew" class="text-sm text-muted-foreground" data-testid="member-auto-renew-note">
-        {{ current.next_renewal_date ? t('membersNextRenewal', { date: current.next_renewal_date }) : t('membersAutoRenewPending') }}
+        {{ current.next_renewal_date ? t('membersNextRenewal', { date: formatDate(current.next_renewal_date) }) : t('membersAutoRenewPending') }}
       </p>
 
       <h2 class="mt-8 text-lg font-semibold">{{ t('membersDuesInvoices') }}</h2>
@@ -427,7 +427,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyMembersFilters)
               <td class="px-4 py-2">
                 <RouterLink :to="{ name: 'sales-invoices-edit', params: { company: slug, id: invoice.id } }" class="text-primary hover:underline">{{ invoice.invoice_no }}</RouterLink>
               </td>
-              <td class="px-4 py-2 whitespace-nowrap">{{ invoice.invoice_date }}</td>
+              <td class="px-4 py-2 whitespace-nowrap">{{ formatDate(invoice.invoice_date) }}</td>
               <td class="px-4 py-2">{{ documentStatusLabel(invoice.status) }}</td>
               <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(invoice.total_cents) }}</td>
               <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(invoice.balance_cents) }}</td>

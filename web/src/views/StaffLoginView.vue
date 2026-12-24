@@ -273,7 +273,7 @@ onBeforeUnmount(stopTimer)
     <form v-if="step === 'password'" class="flex flex-col gap-6" @submit.prevent="onPassword">
       <div class="text-center">
         <h1 class="text-xl font-semibold">Log in to your account</h1>
-        <p class="mt-2 text-sm text-muted-foreground">Enter your email and password below to log in</p>
+        <p class="mt-2 max-w-prose text-sm text-muted-foreground">Enter your email and password below to log in</p>
       </div>
       <Notice kind="error" :message="notice" />
       <Notice kind="error" :message="errorText" />
@@ -336,7 +336,7 @@ onBeforeUnmount(stopTimer)
     <div v-else-if="step === 'passkey-offer'" class="flex flex-col gap-6" data-test="passkey-offer">
       <div class="text-center">
         <h1 class="text-xl font-semibold">{{ t('passkeyOfferTitle') }}</h1>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('passkeyOfferIntro') }}</p>
+        <p class="mt-2 max-w-prose text-sm text-muted-foreground">{{ t('passkeyOfferIntro') }}</p>
       </div>
       <Notice kind="error" :message="offerError" />
       <button class="ui-button ui-button-primary w-full" type="button" :disabled="pending" data-test="passkey-offer-add" @click="onOfferAdd">
@@ -350,7 +350,7 @@ onBeforeUnmount(stopTimer)
     <form v-else class="flex flex-col gap-6" @submit.prevent="onCode">
       <div class="text-center">
         <h1 class="text-xl font-semibold">{{ t('otpTitle') }}</h1>
-        <p class="mt-2 text-sm text-muted-foreground">{{ t('otpIntro', { email }) }}</p>
+        <p class="mt-2 max-w-prose text-sm text-muted-foreground">{{ t('otpIntro', { email }) }}</p>
         <p class="mt-2 text-sm">{{ t('expiresIn', { time: remaining }) }}</p>
       </div>
       <Notice kind="error" :message="errorText" />

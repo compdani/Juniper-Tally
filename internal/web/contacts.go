@@ -315,11 +315,11 @@ func listContacts(e *core.RequestEvent, policy *access.Access) error {
 			sortDirection = "asc"
 		}
 		order := "display_name COLLATE NOCASE " + strings.ToUpper(sortDirection) + ", public_id ASC"
-		if sortField == "open_balance" {
+		payable := sortField == "payable" || sortField == "open_balance" && (role == "vendor" || role == "employee")
+		if payable {
+			order = "ap_balance_cents " + sortDirection + ", display_name COLLATE NOCASE ASC, public_id ASC"
+		} else if sortField == "receivable" || sortField == "open_balance" {
 			order = "ar_balance_cents " + sortDirection + ", display_name COLLATE NOCASE ASC, public_id ASC"
-			if role == "vendor" || role == "employee" {
-				order = "ap_balance_cents " + sortDirection + ", display_name COLLATE NOCASE ASC, public_id ASC"
-			}
 		}
 		sqlText += " ORDER BY " + order + " LIMIT {:limit} OFFSET {:offset}"
 		params["limit"] = page.Limit

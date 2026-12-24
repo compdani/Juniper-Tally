@@ -112,7 +112,7 @@ onMounted(load)
           class="flex items-start gap-3 rounded-lg border border-border p-4 hover:bg-muted"
           data-testid="folder-card"
         >
-          <UiIcon name="folder" class="mt-0.5 size-6 shrink-0 text-amber-500" />
+          <UiIcon name="folder" class="mt-0.5 size-6 shrink-0 text-warning" />
           <span class="min-w-0">
             <span class="block truncate font-medium">{{ folder.name }}</span>
             <span class="mt-1 block text-xs text-muted-foreground">
@@ -137,7 +137,7 @@ onMounted(load)
             data-testid="folder-name-input"
             @keyup.enter="createFolder"
           />
-          <p v-if="createError" class="mt-2 text-sm text-red-600">{{ createError }}</p>
+          <p v-if="createError" class="mt-2 text-sm text-destructive">{{ createError }}</p>
           <div class="mt-4 flex gap-2">
             <button type="button" class="ui-button ui-button-outline ui-button-sm" @click="showCreate = false">
               {{ t('cancel') }}

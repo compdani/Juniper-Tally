@@ -184,7 +184,7 @@ func registerBankingDocumentRoutes(r *router.Router[*core.RequestEvent], policy 
 		}
 		id, err := positivePublicID(e.Request.PathValue("id"))
 		if err != nil {
-			return e.NotFoundError("The requested cheque wasn't found.", nil)
+			return e.NotFoundError("The requested check wasn't found.", nil)
 		}
 		result, err := loadStaffCheque(e.App, tenant.Company.Id, id)
 		if err != nil {
@@ -227,7 +227,7 @@ func registerBankingDocumentRoutes(r *router.Router[*core.RequestEvent], policy 
 		}
 		id, err := positivePublicID(e.Request.PathValue("id"))
 		if err != nil {
-			return e.NotFoundError("The requested cheque wasn't found.", nil)
+			return e.NotFoundError("The requested check wasn't found.", nil)
 		}
 		input, _, _, err := decodeStaffCheque(e)
 		if err != nil {
@@ -250,7 +250,7 @@ func registerBankingDocumentRoutes(r *router.Router[*core.RequestEvent], policy 
 		}
 		id, err := positivePublicID(e.Request.PathValue("id"))
 		if err != nil {
-			return e.NotFoundError("The requested cheque wasn't found.", nil)
+			return e.NotFoundError("The requested check wasn't found.", nil)
 		}
 		return deleteStaffBankingDocument(e, policy, tenant, ledger.CollectionCheques, id,
 			func(s *ledger.Service) error {
@@ -265,7 +265,7 @@ func registerBankingDocumentRoutes(r *router.Router[*core.RequestEvent], policy 
 		}
 		id, err := positivePublicID(e.Request.PathValue("id"))
 		if err != nil {
-			return e.NotFoundError("The requested cheque wasn't found.", nil)
+			return e.NotFoundError("The requested check wasn't found.", nil)
 		}
 		action := e.Request.PathValue("action")
 		return runStaffBankingDetail(e, policy, tenant, ledger.CollectionCheques, id,
@@ -1168,7 +1168,7 @@ func chequeNumberOptions(e *core.RequestEvent, policy *access.Access) error {
 			"company = {:company} && public_id = {:id} && deleted_at = ''",
 			dbx.Params{"company": company, "id": id})
 		if err != nil {
-			return e.NotFoundError("The requested cheque wasn't found.", nil)
+			return e.NotFoundError("The requested check wasn't found.", nil)
 		}
 		except = cheque.Id
 	}
@@ -1176,12 +1176,12 @@ func chequeNumberOptions(e *core.RequestEvent, policy *access.Access) error {
 	if query.Get("suggest") == "1" {
 		next, err = ledger.NextChequeNumber(e.App, company, bank.Id)
 		if err != nil {
-			return e.InternalServerError("Couldn't suggest a cheque number.", err)
+			return e.InternalServerError("Couldn't suggest a check number.", err)
 		}
 	}
 	taken, err := ledger.ChequeNumberTaken(e.App, company, bank.Id, strings.TrimSpace(query.Get("number")), except)
 	if err != nil {
-		return e.InternalServerError("Couldn't check the cheque number.", err)
+		return e.InternalServerError("Couldn't verify the check number.", err)
 	}
 	return e.JSON(http.StatusOK, map[string]any{"next_cheque_no": next, "duplicate": taken})
 }

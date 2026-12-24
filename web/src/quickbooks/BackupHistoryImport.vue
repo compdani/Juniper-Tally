@@ -8,6 +8,7 @@ import type {
   QuickBooksApi, QuickBooksBackupHistoryPlan, QuickBooksBackupUnresolvedTransaction, QuickBooksJob, QuickBooksReplayResult,
 } from './api'
 import { QuickBooksApiError } from './api'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   api: Pick<QuickBooksApi, 'previewBackupHistory' | 'commitBackupHistory'>
@@ -206,7 +207,7 @@ async function commit() {
           <tbody>
             <tr v-for="row in plan.result.preview_rows" :key="row.trans" class="border-t border-border">
               <td class="px-3 py-2">{{ row.trans }}</td>
-              <td class="whitespace-nowrap px-3 py-2">{{ row.date }}</td>
+              <td class="whitespace-nowrap px-3 py-2">{{ formatDate(row.date) }}</td>
               <td class="whitespace-nowrap px-3 py-2">{{ row.type }}</td>
               <td class="px-3 py-2">{{ row.num }}</td>
               <td class="break-words px-3 py-2">{{ row.name }}</td>
@@ -239,7 +240,7 @@ async function commit() {
           <tbody>
             <tr v-for="(row, index) in visibleUnresolved" :key="`${row.trans}-${index}`" class="border-t border-border">
               <td class="px-3 py-2">{{ row.trans }}</td>
-              <td class="whitespace-nowrap px-3 py-2">{{ row.date }}</td>
+              <td class="whitespace-nowrap px-3 py-2">{{ formatDate(row.date) }}</td>
               <td class="whitespace-nowrap px-3 py-2">{{ row.type }}</td>
               <td class="px-3 py-2">{{ row.num }}</td>
               <td class="break-words px-3 py-2">{{ row.name }}</td>

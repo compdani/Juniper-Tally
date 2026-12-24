@@ -71,7 +71,7 @@ async function downloadTemplate() {
       <Notice v-if="error" kind="error" :message="error" />
       <div v-if="result" class="space-y-2 text-sm">
         <p>{{ result.summary.rows }} rows · {{ creatable }} to create · {{ result.summary.skipped_existing }} skipped</p>
-        <ul v-if="result.errors.length" class="max-h-40 overflow-auto text-red-700" aria-label="Import errors">
+        <ul v-if="result.errors.length" class="max-h-40 overflow-auto text-destructive" aria-label="Import errors">
           <li v-for="(issue, index) in result.errors" :key="index">{{ issue.row ? `Row ${issue.row}: ` : '' }}{{ issue.message }}</li>
         </ul>
         <table v-if="result.preview_rows.length" class="w-full text-left">

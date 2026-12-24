@@ -31,7 +31,7 @@ type PayrollChequeResult struct {
 
 func (s *Service) IssuePayrollCheques(ctx context.Context, actor *access.Principal, companyID string, runID int64, input IssuePayrollChequesInput) ([]PayrollChequeResult, error) {
 	if input.StartingChequeNumber <= 0 {
-		return nil, fmt.Errorf("%w: specify a positive starting cheque number", ErrInvalidDocument)
+		return nil, fmt.Errorf("%w: specify a positive starting check number", ErrInvalidDocument)
 	}
 	results := []PayrollChequeResult{}
 	err := s.runV1Tx(ctx, func(app core.App) error {
@@ -47,7 +47,7 @@ func (s *Service) IssuePayrollCheques(ctx context.Context, actor *access.Princip
 		}
 		status := run.GetString("status")
 		if status != "posted" && status != "paid" {
-			return fmt.Errorf("%w: post the pay run before issuing cheques", ErrDocumentConflict)
+			return fmt.Errorf("%w: post the pay run before issuing checks", ErrDocumentConflict)
 		}
 		existing, err := app.FindRecordsByFilter(CollectionPayrollCheques, "company = {:company} && pay_run = {:run}", "", 0, 0,
 			dbx.Params{"company": companyID, "run": run.Id})
@@ -82,7 +82,7 @@ func (s *Service) IssuePayrollCheques(ctx context.Context, actor *access.Princip
 			return nil
 		}
 		if input.StartingChequeNumber > math.MaxInt64-int64(len(pending)-1) {
-			return fmt.Errorf("%w: cheque numbering exceeds its supported range", ErrInvalidDocument)
+			return fmt.Errorf("%w: check numbering exceeds its supported range", ErrInvalidDocument)
 		}
 		bankID := input.BankAccountID
 		if bankID == 0 {
@@ -134,11 +134,11 @@ func (s *Service) IssuePayrollCheques(ctx context.Context, actor *access.Princip
 			}
 			if err := app.Save(cheque); err != nil {
 				if isUniqueConstraintError(err) {
-					return fmt.Errorf("%w: a payroll cheque number or employee payment is already in use", ErrDocumentConflict)
+					return fmt.Errorf("%w: a payroll check number or employee payment is already in use", ErrDocumentConflict)
 				}
 				return err
 			}
-			bankMemo := "Payroll cheque " + number
+			bankMemo := "Payroll check " + number
 			memo := bankMemo + " — " + contact.GetString("display_name")
 			journal, publicID, err := postSubledgerJournalInTx(app, tenant, payDate, memo, "payroll_cheque", cheque.Id,
 				[]subledgerJournalLine{
@@ -186,7 +186,7 @@ func (s *Service) VoidPayrollCheque(ctx context.Context, actor *access.Principal
 			return err
 		}
 		if cheque.GetString("status") != "posted" || cheque.GetString("journal_entry") == "" {
-			return fmt.Errorf("%w: payroll cheque must be posted before voiding", ErrDocumentConflict)
+			return fmt.Errorf("%w: payroll check must be posted before voiding", ErrDocumentConflict)
 		}
 		run, err := app.FindFirstRecordByFilter(CollectionPayRuns, "company = {:company} && id = {:run}",
 			dbx.Params{"company": companyID, "run": cheque.GetString("pay_run")})
@@ -194,7 +194,7 @@ func (s *Service) VoidPayrollCheque(ctx context.Context, actor *access.Principal
 			return err
 		}
 		now := time.Now().UTC()
-		reversal, err := voidSubledgerJournalInTx(app, tenant, cheque.GetString("journal_entry"), "Void of payroll cheque "+cheque.GetString("cheque_no"), now)
+		reversal, err := voidSubledgerJournalInTx(app, tenant, cheque.GetString("journal_entry"), "Void of payroll check "+cheque.GetString("cheque_no"), now)
 		if err != nil {
 			return err
 		}

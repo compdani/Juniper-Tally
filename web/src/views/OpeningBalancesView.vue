@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { identifierLabel } from '@/format'
+import { identifierLabel, formatDate } from '@/format'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import UiModal from '@/components/ui/UiModal.vue'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import { clientFor } from '@/auth/clients'
 import { centsToDecimalString, formatCents, parseDecimalToCents } from '@/accounting/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
@@ -299,7 +300,7 @@ function removeItem(item: Item) {
     <Notice v-if="error" kind="error" :message="error" />
     <p v-if="loading && !workspace" role="status">Loading opening balances…</p>
     <template v-if="workspace">
-      <p class="mb-3 text-sm text-muted-foreground">As of {{ workspace.as_of_date }} · {{ workspace.finalized ? 'Finalized' : 'Active' }}</p>
+      <p class="mb-3 text-sm text-muted-foreground">As of {{ formatDate(workspace.as_of_date) }} · {{ workspace.finalized ? 'Finalized' : 'Active' }}</p>
       <div v-if="workspace.apply_error || workspace.dirty" role="status" class="mb-4 rounded-md border p-3">
         {{ workspace.apply_error || 'The books have pending opening balance changes.' }}
         <button v-if="!workspace.finalized" class="ml-2 text-primary underline" :disabled="busy" @click="save({ action: 'retry' })">Retry apply</button>
@@ -382,7 +383,7 @@ function removeItem(item: Item) {
               </td>
               <td>{{ formatCents(account.debit_cents) }}</td><td>{{ formatCents(account.credit_cents) }}</td>
               <td>{{ formatCents(account.actual_cents) }}</td><td>{{ formatCents(account.debit_cents - account.credit_cents - account.actual_cents) }}</td>
-              <td v-if="!workspace.finalized" class="space-x-2 wrap-anywhere">
+              <td v-if="!workspace.finalized" class="space-x-2 wrap-break-word">
                 <button :disabled="busy" @click="editTarget(account)">Edit</button>
                 <button :disabled="busy" @click="save({ action: 'remove', id: account.id })">Remove</button>
               </td>
@@ -398,8 +399,8 @@ function removeItem(item: Item) {
               <option v-for="account in workspace.accounts" :key="account.id" :value="account.id">{{ account.code }} · {{ account.name }}</option>
             </select>
           </label>
-          <label class="grid gap-1">Debit <input v-model="targetEdit.debit" inputmode="decimal" @input="targetEdit.credit = ''" /></label>
-          <label class="grid gap-1">Credit <input v-model="targetEdit.credit" inputmode="decimal" @input="targetEdit.debit = ''" /></label>
+          <label class="grid gap-1">Debit <input v-amount v-model="targetEdit.debit" inputmode="decimal" @input="targetEdit.credit = ''" /></label>
+          <label class="grid gap-1">Credit <input v-amount v-model="targetEdit.credit" inputmode="decimal" @input="targetEdit.debit = ''" /></label>
           <button :disabled="busy || !targetEdit.id">Save target</button>
         </form>
       </template>
@@ -412,7 +413,7 @@ function removeItem(item: Item) {
             <thead class="bg-muted"><tr><th>Contact</th><th>Currency</th><th>Opening balance</th><th>Document number</th><th v-if="!workspace.finalized">Actions</th></tr></thead>
             <tbody><tr v-for="contact in contacts" :key="contact.id">
               <td>{{ contact.name }}</td><td>{{ contact.currency }}</td>
-              <td><input v-model="contactDrafts[contact.id].amount" :aria-label="`Opening balance for ${contact.name}`" inputmode="decimal" :disabled="workspace.finalized" /></td>
+              <td><input v-amount v-model="contactDrafts[contact.id].amount" :aria-label="`Opening balance for ${contact.name}`" inputmode="decimal" :disabled="workspace.finalized" /></td>
               <td><input v-model="contactDrafts[contact.id].number" :aria-label="`Document number for ${contact.name}`" maxlength="40" :disabled="workspace.finalized" /></td>
               <td v-if="!workspace.finalized"><button :disabled="busy" @click="saveContact(contact.id)">Save</button></td>
             </tr></tbody>
@@ -425,9 +426,9 @@ function removeItem(item: Item) {
           <table class="ui-table">
             <thead class="bg-muted"><tr><th>Date</th><th>Number</th><th>Bank</th><th>{{ cheque ? 'Payee' : 'Description' }}</th><th>Amount</th><th v-if="!workspace.finalized">Actions</th></tr></thead>
             <tbody><tr v-for="item in items" :key="item.id">
-              <td>{{ item.date }}</td><td>{{ item.number }}</td><td>{{ accountsByID.get(item.bank_id)?.name }}</td>
+              <td>{{ formatDate(item.date) }}</td><td>{{ item.number }}</td><td>{{ accountsByID.get(item.bank_id)?.name }}</td>
               <td>{{ item.name }}</td><td>{{ formatCents(item.amount_cents) }}</td>
-              <td v-if="!workspace.finalized" class="space-x-2 wrap-anywhere">
+              <td v-if="!workspace.finalized" class="space-x-2 wrap-break-word">
                 <button :disabled="busy" @click="editItem(item)">Edit</button><button :disabled="busy" @click="removeItem(item)">Void</button>
               </td>
             </tr></tbody>
@@ -455,7 +456,7 @@ function removeItem(item: Item) {
             <label class="grid gap-1">Date <input class="ui-field" v-model="itemEdit.date" type="date" required /></label>
             <label v-if="cheque" class="grid gap-1">Check number <input class="ui-field" v-model="itemEdit.number" maxlength="50" required /></label>
             <label class="grid gap-1">{{ cheque ? 'Payee' : 'Description' }} <input class="ui-field" v-model="itemEdit.name" maxlength="255" :required="cheque" /></label>
-            <label class="grid gap-1">Amount <input class="ui-field" v-model="itemEdit.amount" inputmode="decimal" required /></label>
+            <label class="grid gap-1">Amount <input v-amount class="ui-field" v-model="itemEdit.amount" inputmode="decimal" required /></label>
             <label class="grid gap-1">Memo <input class="ui-field" v-model="itemEdit.memo" maxlength="255" /></label>
             <div class="flex gap-2"><button class="ui-button ui-button-primary" :disabled="busy || lock.blocked.value || !itemEdit.bank_id">Save</button>
               <button type="button" class="ui-button ui-button-ghost" @click="closeItem">Cancel</button></div>

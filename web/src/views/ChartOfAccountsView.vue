@@ -675,7 +675,7 @@ async function loadTaxCodes(): Promise<void> {
       <Notice v-if="statusText" kind="status" :message="statusText" />
       <div
         v-if="lock.blocked.value || lock.state.value === 'lost'"
-        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        class="rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm text-warning-foreground"
         data-testid="account-lock-banner"
       >
         <p class="font-medium">{{ t('editLockHeldTitle') }}</p>
@@ -683,7 +683,7 @@ async function loadTaxCodes(): Promise<void> {
         <button
           v-if="lock.blocked.value"
           type="button"
-          class="mt-3 inline-flex h-9 items-center rounded-md border border-amber-400 px-3 text-sm font-medium"
+          class="mt-3 inline-flex h-9 items-center rounded-md border border-warning px-3 text-sm font-medium"
           data-testid="account-take-over"
           @click="takeOverAccountLock"
         >
@@ -930,7 +930,7 @@ async function loadTaxCodes(): Promise<void> {
                     data-testid="account-ledger-link"
                   >{{ row.account.code }}</RouterLink>
                 </td>
-                <td class="px-3 py-2 wrap-anywhere">
+                <td class="px-3 py-2 wrap-break-word">
                   <RouterLink
                     :to="`/${String(route.params.company)}/reports/general-ledger?account=${row.account.id}`"
                     class="hover:underline"
@@ -954,8 +954,8 @@ async function loadTaxCodes(): Promise<void> {
                     </span>
                   </div>
                 </td>
-                <td v-if="enabledColumns.includes('subtype')" class="hidden wrap-anywhere lg:table-cell">{{ subtypeLabel(row.account.subtype) }}</td>
-                <td v-if="enabledColumns.includes('description')" class="hidden wrap-anywhere lg:table-cell">{{ row.account.description }}</td>
+                <td v-if="enabledColumns.includes('subtype')" class="hidden wrap-break-word lg:table-cell">{{ subtypeLabel(row.account.subtype) }}</td>
+                <td v-if="enabledColumns.includes('description')" class="hidden wrap-break-word lg:table-cell">{{ row.account.description }}</td>
                 <td v-if="enabledColumns.includes('currency')" class="hidden whitespace-nowrap lg:table-cell">{{ row.account.currency_code || homeCurrency }}</td>
                 <td v-if="enabledColumns.includes('balance')" class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ formatCents(row.account.balance_cents) }}
@@ -1099,11 +1099,11 @@ async function loadTaxCodes(): Promise<void> {
                     :key="row.row"
                     class="border-t border-border"
                   >
-                    <td class="px-3 py-2 wrap-anywhere">{{ row.row }}</td>
-                    <td class="px-3 py-2 font-mono wrap-anywhere">{{ row.code }}</td>
-                    <td class="px-3 py-2 wrap-anywhere">{{ row.name }}</td>
-                    <td class="px-3 py-2 wrap-anywhere">{{ row.parent ?? '—' }}</td>
-                    <td class="px-3 py-2 wrap-anywhere">{{ identifierLabel(row.action) }}</td>
+                    <td class="px-3 py-2 wrap-break-word">{{ row.row }}</td>
+                    <td class="px-3 py-2 font-mono wrap-break-word">{{ row.code }}</td>
+                    <td class="px-3 py-2 wrap-break-word">{{ row.name }}</td>
+                    <td class="px-3 py-2 wrap-break-word">{{ row.parent ?? '—' }}</td>
+                    <td class="px-3 py-2 wrap-break-word">{{ identifierLabel(row.action) }}</td>
                   </tr>
                 </tbody>
               </table>

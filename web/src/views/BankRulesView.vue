@@ -22,6 +22,7 @@ import {
 } from '@/banking/bankRulesApi'
 import { bankRuleMessages } from '@/banking/bankRulesMessages'
 import AppShell from '@/components/AppShell.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import Notice from '@/components/Notice.vue'
 
 const props = defineProps<{
@@ -365,10 +366,10 @@ onMounted(() => {
       <div>
         <RouterLink
           :to="{ name: 'banking', params: { company: slug } }"
-          class="text-sm text-muted-foreground underline-offset-2 hover:underline"
+          class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"
           data-testid="bank-rules-back"
         >
-          ← {{ t('bankRulesBack') }}
+          <UiIcon name="chevron-left" /> {{ t('bankRulesBack') }}
         </RouterLink>
         <p v-if="company" class="mt-2 text-sm text-muted-foreground">{{ company.name }}</p>
         <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('bankRulesTitle') }}</h1>
@@ -522,7 +523,7 @@ onMounted(() => {
 
       <div class="ui-card mt-6 overflow-x-auto min-w-0">
         <table class="ui-table min-w-[44rem]" :aria-label="t('bankRulesTitle')">
-          <thead class="bg-muted text-left text-xs uppercase text-muted-foreground">
+          <thead class="bg-muted text-left text-muted-foreground">
             <tr>
               <th scope="col" class="px-3 py-2">{{ t('bankRulesColPriority') }}</th>
               <th scope="col" class="px-3 py-2">{{ t('bankRulesColName') }}</th>
@@ -535,7 +536,7 @@ onMounted(() => {
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-if="!rules.length">
-              <td colspan="7" class="px-3 py-8 text-center text-muted-foreground wrap-anywhere">{{ t('bankRulesEmpty') }}</td>
+              <td colspan="7" class="px-3 py-8 text-center text-muted-foreground wrap-break-word">{{ t('bankRulesEmpty') }}</td>
             </tr>
             <tr
               v-for="rule in rules"
@@ -543,14 +544,14 @@ onMounted(() => {
               data-testid="bank-rule-row"
               :class="rule.is_active ? '' : 'opacity-50'"
             >
-              <td class="px-3 py-2 font-mono wrap-anywhere" :data-testid="`bank-rule-priority-${rule.id}`">{{ rule.priority }}</td>
-              <td class="px-3 py-2 wrap-anywhere">{{ rule.name }}</td>
-              <td class="px-3 py-2 text-muted-foreground wrap-anywhere">{{ whenText(rule) }}</td>
-              <td class="px-3 py-2 text-muted-foreground wrap-anywhere">{{ categoryText(rule) }}</td>
-              <td class="px-3 py-2 text-muted-foreground wrap-anywhere" data-testid="bank-rule-vendor">
+              <td class="px-3 py-2 font-mono wrap-break-word" :data-testid="`bank-rule-priority-${rule.id}`">{{ rule.priority }}</td>
+              <td class="px-3 py-2 wrap-break-word">{{ rule.name }}</td>
+              <td class="px-3 py-2 text-muted-foreground wrap-break-word">{{ whenText(rule) }}</td>
+              <td class="px-3 py-2 text-muted-foreground wrap-break-word">{{ categoryText(rule) }}</td>
+              <td class="px-3 py-2 text-muted-foreground wrap-break-word" data-testid="bank-rule-vendor">
                 {{ contactById(rule.action_contact_id)?.display_name || '—' }}
               </td>
-              <td class="px-3 py-2 wrap-anywhere" :data-testid="`bank-rule-enabled-${rule.id}`">
+              <td class="px-3 py-2 wrap-break-word" :data-testid="`bank-rule-enabled-${rule.id}`">
                 {{ rule.is_active ? t('bankRulesActive') : t('bankRulesInactive') }}
               </td>
               <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">

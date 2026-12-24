@@ -172,19 +172,19 @@ onMounted(load)
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-if="loading">
-              <td colspan="5" class="px-4 py-6 text-center text-muted-foreground wrap-anywhere">{{ t('loading') }}</td>
+              <td colspan="5" class="px-4 py-6 text-center text-muted-foreground wrap-break-word">{{ t('loading') }}</td>
             </tr>
             <tr v-else-if="items.length === 0">
-              <td colspan="5" class="px-4 py-12 text-center text-muted-foreground wrap-anywhere" data-testid="inbox-empty">{{ t('inboxEmpty') }}</td>
+              <td colspan="5" class="px-4 py-12 text-center text-muted-foreground wrap-break-word" data-testid="inbox-empty">{{ t('inboxEmpty') }}</td>
             </tr>
             <tr v-for="item in items" v-else :key="item.id" data-testid="inbox-row">
-              <td class="px-4 py-3 wrap-anywhere">
+              <td class="px-4 py-3 wrap-break-word">
                 <div class="font-medium">{{ item.original_filename || t('inboxDocument') }}</div>
                 <div class="text-xs text-muted-foreground">{{ identifierLabel(item.source) }}</div>
               </td>
-              <td class="px-4 py-3 wrap-anywhere">{{ item.extracted?.vendor || item.suggested_contact_name || '—' }}</td>
-              <td class="px-4 py-3 font-mono wrap-anywhere">{{ money(item) }}</td>
-              <td class="px-4 py-3 wrap-anywhere">
+              <td class="px-4 py-3 wrap-break-word">{{ item.extracted?.vendor || item.suggested_contact_name || '—' }}</td>
+              <td class="px-4 py-3 font-mono wrap-break-word">{{ money(item) }}</td>
+              <td class="px-4 py-3 wrap-break-word">
                 <span class="rounded bg-muted px-2 py-0.5 text-xs">{{ statusLabel(item.status) }}</span>
               </td>
               <td class="px-4 py-3 text-right whitespace-nowrap tabular-nums">

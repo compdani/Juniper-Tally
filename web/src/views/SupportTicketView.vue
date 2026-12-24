@@ -68,7 +68,7 @@ async function send(): Promise<void> {
       <div class="mt-4 flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 class="text-2xl font-semibold">{{ thread.ticket.subject }}</h1>
-          <p class="mt-1 text-sm text-muted-foreground">Ticket #{{ thread.ticket.id }}</p>
+          <p class="mt-1 max-w-prose text-sm text-muted-foreground">Ticket #{{ thread.ticket.id }}</p>
         </div>
         <div class="flex gap-2">
           <UiBadge :tone="thread.ticket.type === 'bug' ? 'danger' : thread.ticket.type === 'feature' ? 'info' : 'neutral'">{{ thread.ticket.type_label }}</UiBadge>

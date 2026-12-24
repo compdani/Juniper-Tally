@@ -4,7 +4,7 @@ import PurchaseTotals from '@/documents/PurchaseTotals.vue'
 import { useLiveSearch } from '@/documents/liveSearch'
 import UiModal from '@/components/ui/UiModal.vue'
 import UiRowActions from '@/components/ui/UiActionMenu.vue'
-import { billStatusTone } from '@/format'
+import { billStatusTone, trimQuantity, formatDate } from '@/format'
 import UiDocumentListCard from '@/components/ui/UiDocumentListCard.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
@@ -34,6 +34,7 @@ import { attachmentsApi } from '@/attachments/api'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import {
   DocumentsApiError,
@@ -419,7 +420,7 @@ function populateForm(bill: BillResult): void {
   formDate.value = bill.bill_date
   formDueDate.value = bill.due_date
   formMemo.value = bill.memo ?? ''
-  formTerms.value = bill.terms_id ?? null
+  formTerms.value = bill.terms_id || null
   formLines.value = bill.lines.map((line) => {
     nextLineKey += 1
     return purchaseLineFromResult(line, nextLineKey)
@@ -528,7 +529,7 @@ function duplicateBill(): void {
   }
   openCreate()
   formVendor.value = source.contact_id
-  formTerms.value = source.terms_id ?? null
+  formTerms.value = source.terms_id || null
   formMemo.value = source.memo ?? ''
   formLines.value = source.lines.map((line) => {
     nextLineKey += 1
@@ -769,7 +770,7 @@ function openPayment(bill: BillSummary | null): void {
   statusText.value = ''
   paymentError.value = ''
   paymentFor.value = bill
-  paymentVendor.value = bill.contact_id ?? null
+  paymentVendor.value = bill.contact_id || null
   paymentDate.value = todayDateString()
   paymentAmount.value = centsToDecimalString(balanceOf(bill))
   paymentAccount.value = preferredAccountId()
@@ -857,14 +858,14 @@ onMounted(loadInitial)
 
 <template>
   <AppShell>
-    <RouterLink v-if="formMode || detail" :to="`/${slug}/purchases/bills`" class="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-      <UiIcon name="arrow-left" /> {{ t('billsTitle') }}
+    <RouterLink v-if="formMode || detail" :to="`/${slug}/purchases/bills`" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+      <UiIcon name="chevron-left" /> {{ t('billsTitle') }}
     </RouterLink>
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
 
         <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ formMode ? (mode === 'purchases-bills-edit' ? 'Edit bill' : t('billsNew')) : detail ? 'Bill ' : t('billsTitle') }}<span v-if="detail && !formMode" class="whitespace-nowrap">{{ billRecord?.bill_no }}</span></h1>
-        <p v-if="!formMode && !detail" class="mt-1 text-sm text-muted-foreground">{{ t('billsIntro') }}</p>
+        <p v-if="!formMode && !detail" class="mt-1 max-w-prose text-sm text-muted-foreground">{{ t('billsIntro') }}</p>
       </div>
       <button
         v-if="!formMode && !detail"
@@ -886,7 +887,7 @@ onMounted(loadInitial)
           @click="openPayment(billRecord)"
         >{{ t('billsPay') }}</button>
         <UiRowActions label="Bill actions" caption="Actions" data-testid="bill-detail-actions" v-slot="{ close }">
-          <DocumentPrintButton :company="slug" :path="`bills/${billRecord.id}/print`" />
+          <DocumentPrintButton menu-item :company="slug" :path="`bills/${billRecord.id}/print`" />
           <RouterLink
             v-if="billRecord.status !== 'voided'"
             class="ui-menu-item"
@@ -1062,19 +1063,19 @@ onMounted(loadInitial)
       </div>
 
       <div class="ui-card ui-table-scroll mt-6">
-        <table class="ui-table ui-line-table text-sm lg:min-w-[56rem] lg:table-fixed [&_:is(th,td)]:px-2" @keydown.tab="tabToAddLine($event, addLine)">
+        <table class="ui-table ui-line-table text-sm lg:table-fixed [&_:is(th,td)]:px-2" :class="companyFeatures.enabled('features_classes') && companyFeatures.enabled('features_locations') ? 'lg:min-w-[58rem]' : 'lg:min-w-[56rem]'" @keydown.tab="tabToAddLine($event, addLine)">
           <caption class="sr-only">{{ t('documentLinesHeading') }}</caption>
           <thead class="hidden bg-muted lg:table-header-group">
             <tr>
-              <th class="w-[11%]" scope="col">Item</th>
+              <th class="w-22" scope="col">Item</th>
               <th scope="col">{{ t('documentLineDescription') }}</th>
-              <th class="w-[12%]" scope="col">{{ t('documentLineAccount') }}</th>
-              <th class="w-14 whitespace-nowrap text-right" scope="col">Qty</th>
+              <th class="w-26" scope="col">{{ t('documentLineAccount') }}</th>
+              <th class="w-18 whitespace-nowrap text-right" scope="col">Qty</th>
               <th class="w-24 whitespace-nowrap text-right" scope="col">Unit cost</th>
-              <th class="w-14 whitespace-nowrap text-right" scope="col">Disc %</th>
-              <th class="w-[12%]" scope="col">{{ t('documentLineTax') }}</th>
-              <th v-if="companyFeatures.enabled('features_classes')" class="w-[7.5%]" scope="col">{{ t('documentLineClass') }}</th>
-              <th v-if="companyFeatures.enabled('features_locations')" class="w-[7.5%]" scope="col">{{ t('documentLineLocation') }}</th>
+              <th class="w-16 whitespace-nowrap text-right" scope="col">Disc %</th>
+              <th class="w-26" scope="col">{{ t('documentLineTax') }}</th>
+              <th v-if="companyFeatures.enabled('features_classes')" class="w-24" scope="col">{{ t('documentLineClass') }}</th>
+              <th v-if="companyFeatures.enabled('features_locations')" class="w-24" scope="col">{{ t('documentLineLocation') }}</th>
               <th class="w-22 whitespace-nowrap text-right" scope="col">{{ t('documentTotal') }}</th>
               <th class="w-10" scope="col"><span class="sr-only">Actions</span></th>
             </tr>
@@ -1132,6 +1133,7 @@ onMounted(loadInitial)
                 <td class="block lg:table-cell">
                   <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineUnitPrice') }}</span>
                   <input
+                      v-amount
                       v-model="line.unit_price"
                       data-testid="bill-line-unit-price"
                       class="ui-field px-2 py-2 text-right font-mono text-sm"
@@ -1167,6 +1169,7 @@ onMounted(loadInitial)
                       />
                     <div v-if="line.tax_code_id" class="mt-1">
                       <input
+                        v-amount
                         :aria-label="t('billsTaxOverride')"
                           v-model="line.tax_overrides[String(line.tax_code_id)]"
                           data-testid="bill-line-tax-override"
@@ -1187,6 +1190,7 @@ onMounted(loadInitial)
                       />
                     <div v-if="line.secondary_tax_code_id" class="mt-1">
                       <input
+                        v-amount
                         :aria-label="t('billsTaxOverride')"
                           v-model="line.tax_overrides[String(line.secondary_tax_code_id)]"
                           data-testid="bill-line-secondary-tax-override"
@@ -1396,6 +1400,7 @@ onMounted(loadInitial)
           <div>
             <label class="text-sm font-medium" for="payment-amount">{{ t('paymentAmount') }}</label>
             <input
+              v-amount
               id="payment-amount"
               v-model="paymentAmount"
               data-testid="payment-amount"
@@ -1480,8 +1485,8 @@ onMounted(loadInitial)
     <section v-else-if="detail && billRecord && !formMode" class="mt-6 space-y-4">
       <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm wrap-anywhere sm:grid-cols-4">
         <div><dt class="text-muted-foreground">Vendor</dt><dd>{{ vendors.find((v) => v.id === billRecord?.contact_id)?.display_name || billRecord.contact_id }}</dd></div>
-        <div><dt class="text-muted-foreground">Date</dt><dd>{{ billRecord.bill_date }}</dd></div>
-        <div><dt class="text-muted-foreground">Due</dt><dd>{{ billRecord.due_date }}</dd></div>
+        <div><dt class="text-muted-foreground">Date</dt><dd>{{ formatDate(billRecord.bill_date) }}</dd></div>
+        <div><dt class="text-muted-foreground">Due</dt><dd>{{ formatDate(billRecord.due_date) }}</dd></div>
         <div><dt class="text-muted-foreground">Status</dt><dd><UiBadge :tone="billStatusTone(billRecord.status)">{{ statusLabel(billRecord.status) }}</UiBadge></dd></div>
       </dl>
       <div class="ui-card overflow-x-auto">
@@ -1493,9 +1498,9 @@ onMounted(loadInitial)
           </tr></thead>
           <tbody>
             <tr v-for="line in billRecord.lines" :key="line.id" class="border-t border-border">
-              <td class="p-3">{{ line.description }} <RouterLink v-if="accounts.some((account) => account.id === line.account_id && account.subtype === 'fixed_asset')" :to="{ name: 'accounting-assets-create', params: { company: slug }, query: { source_type: 'bill_line', source_id: line.id } }" class="ml-2 text-primary underline">Create asset record</RouterLink></td>
+              <td class="p-3">{{ line.description }} <RouterLink v-if="accounts.some((account) => account.id === line.account_id && account.subtype === 'fixed_asset')" :to="{ name: 'accounting-assets-create', params: { company: slug }, query: { source_type: 'bill_line', source_id: line.id } }" class="hover:underline ml-2 text-primary">Create asset record</RouterLink></td>
               <td class="p-3">{{ accounts.find((a) => a.id === line.account_id)?.name || line.account_id }}</td>
-              <td class="p-3 text-right">{{ line.quantity }}</td>
+              <td class="p-3 text-right">{{ trimQuantity(line.quantity) }}</td>
               <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.unit_price_cents) }}</td>
               <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.line_tax_cents + (line.secondary_tax_cents ?? 0)) }}</td>
               <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.line_total_cents) }} {{ billRecord.currency_code }}</td>
@@ -1519,8 +1524,8 @@ onMounted(loadInitial)
             </thead>
             <tbody>
               <tr v-for="(payment, index) in billRecord.applied_payments" :key="index" data-testid="bill-payment-application-row">
-                <td class="whitespace-nowrap font-mono"><RouterLink :to="`/${slug}/purchases/bill-payments/${payment.payment_id}`" class="underline">{{ payment.payment_no }}</RouterLink></td>
-                <td class="whitespace-nowrap">{{ payment.payment_date }}</td>
+                <td class="whitespace-nowrap font-mono"><RouterLink :to="`/${slug}/purchases/bill-payments/${payment.payment_id}`" class="text-primary hover:underline">{{ payment.payment_no }}</RouterLink></td>
+                <td class="whitespace-nowrap">{{ formatDate(payment.payment_date) }}</td>
                 <td class="whitespace-nowrap text-right font-mono tabular-nums">{{ formatCents(payment.amount_cents) }}</td>
               </tr>
             </tbody>
@@ -1560,7 +1565,7 @@ onMounted(loadInitial)
           :number="bill.bill_no"
           :name="bill.contact_name"
           :date="bill.bill_date"
-          :date-note="`Due ${bill.due_date}`"
+          :date-note="`Due ${formatDate(bill.due_date)}`"
           :total="`${formatCents(bill.total_cents)} ${bill.currency_code}`"
           :total-note="`Bal ${formatCents(balanceOf(bill))}`"
         >
@@ -1586,10 +1591,10 @@ onMounted(loadInitial)
             <tr
               v-for="bill in bills"
               :key="bill.id"
-              class="border-t border-border align-top"
+              class="border-t border-border"
               :data-testid="`bill-row-${bill.id}`"
             >
-              <td class="px-3 py-2 whitespace-nowrap">{{ bill.bill_date }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(bill.bill_date) }}</td>
               <td class="px-3 py-2 font-medium">
                 <RouterLink class="whitespace-nowrap text-primary hover:underline" :to="{ name: 'purchases-bills-show', params: { company: slug, id: bill.id } }">
                   {{ bill.bill_no }}
@@ -1597,7 +1602,7 @@ onMounted(loadInitial)
               </td>
               <td class="px-3 py-2">{{ bill.contact_name }}</td>
               <td class="px-3 py-2">{{ bill.vendor_reference }}</td>
-              <td class="px-3 py-2 whitespace-nowrap">{{ bill.due_date }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(bill.due_date) }}</td>
               <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                 {{ formatCents(bill.total_cents) }} {{ bill.currency_code }}
               </td>

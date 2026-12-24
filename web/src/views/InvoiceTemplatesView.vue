@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { trimQuantity } from '@/format'
 import SalesLineTable from '@/documents/SalesLineTable.vue'
 import SalesLineHeading from '@/documents/SalesLineHeading.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
@@ -15,6 +16,7 @@ import { centsToDecimalString, formatCents, parseDecimalToCents } from '@/accoun
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
 import { lineAdjustmentCents, taxCentsFromPercent } from '@/documents/salesTax'
 import { useServerEditLock } from '@/editlock/useEditLock'
@@ -79,13 +81,6 @@ let nextKey = 0
 const field = 'mt-1 ui-field px-3 py-2 text-sm'
 const button = 'ui-button ui-button-outline'
 const primary = 'ui-button ui-button-primary'
-
-function trimQuantity(raw: string): string {
-  const value = raw.trim()
-  if (!value.includes('.')) return value
-  const trimmed = value.replace(/0+$/, '').replace(/\.$/, '')
-  return trimmed || '0'
-}
 
 function emptyLine(): LineState {
   return {
@@ -223,8 +218,8 @@ function chooseItem(line: LineState): void {
   line.accountId = item.income_account_id || null
   line.description = item.description || item.name
   line.unitPrice = centsToDecimalString(item.default_price_cents)
-  line.taxCodeId = item.default_tax_code_id ?? null
-  line.secondaryTaxCodeId = item.default_secondary_tax_code_id ?? null
+  line.taxCodeId = item.default_tax_code_id || null
+  line.secondaryTaxCodeId = item.default_secondary_tax_code_id || null
 }
 
 function payload(): InvoiceTemplatePayload | null {
@@ -306,9 +301,7 @@ onMounted(loadOptions)
 
 <template>
   <AppShell>
-    <RouterLink v-if="mode !== 'list'" :to="{ name: 'invoice-templates', params: { company: slug } }" class="text-sm text-primary hover:underline">
-          Invoice templates
-        </RouterLink>
+    <RouterLink v-if="mode !== 'list'" :to="{ name: 'invoice-templates', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" /> Invoice templates</RouterLink>
     <UiPageHeader :title="mode === 'list' ? 'Invoice templates' : template ? 'Edit invoice template' : 'New invoice template'" :description="mode === 'list' ? 'Reusable sets of line items to auto-fill new invoices.' : undefined">
       <RouterLink v-if="mode === 'list'" :to="{ name: 'invoice-templates-create', params: { company: slug } }" :class="primary" data-testid="new-invoice-template">
         <UiIcon name="plus" /> New template
@@ -318,7 +311,7 @@ onMounted(loadOptions)
     <div class="mt-4 space-y-3">
       <Notice v-if="error" kind="error" :message="error" />
       <Notice v-if="notice" kind="status" :message="notice" />
-      <div v-if="lock.blocked.value || lock.state.value === 'lost'" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+      <div v-if="lock.blocked.value || lock.state.value === 'lost'" class="rounded-lg border border-warning bg-warning-bg p-4 text-sm text-warning-foreground">
         <p class="font-medium">This template is being edited elsewhere.</p>
         <p class="mt-1">{{ lock.message.value }}</p>
       </div>
@@ -413,7 +406,7 @@ onMounted(loadOptions)
               <td role="cell">
                 <label class="block min-w-0 text-sm">
                   <span class="sales-line-label">Unit price</span>
-                  <input v-model="line.unitPrice" :class="field" class="text-right tabular-nums" inputmode="decimal" data-testid="invoice-template-price">
+                  <input v-amount v-model="line.unitPrice" :class="field" class="text-right tabular-nums" inputmode="decimal" data-testid="invoice-template-price">
                 </label>
               </td>
               <td role="cell">

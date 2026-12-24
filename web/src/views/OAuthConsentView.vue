@@ -54,7 +54,7 @@ function callbackHost(value: string): string {
 <template>
   <AuthLayout>
     <h1 class="text-2xl font-semibold">Authorize an app</h1>
-    <p v-if="pending && !preview" class="mt-4 text-sm text-muted-foreground" role="status">Loading authorization request…</p>
+    <p v-if="pending && !preview" class="mt-4 max-w-prose text-sm text-muted-foreground" role="status">Loading authorization request…</p>
     <Notice v-if="error" class="mt-4" kind="error" :message="error" />
     <div v-if="preview" class="mt-4 space-y-5">
       <p class="text-sm"><strong>{{ preview.client }}</strong> is requesting access to <strong>{{ preview.company }}</strong>.</p>

@@ -16,6 +16,7 @@ import {
   type TimeEntryOptions,
 } from '@/payroll/api'
 import { timeEntryFormPayload } from '@/payroll/forms'
+import { formatDate, formatDateTime } from '@/format'
 
 const props = defineProps<{ api?: PayrollApi }>()
 const api = props.api ?? payrollApi
@@ -229,7 +230,7 @@ async function save(): Promise<void> {
       item_id: form.billable && form.item_id ? Number(form.item_id) : null,
       billable_rate_cents: rateCents,
       class_id: form.class_id ? Number(form.class_id) : null,
-      location_id: editingId.value ? (entries.value.find((entry) => entry.id === editingId.value)?.location_id ?? null) : null,
+      location_id: editingId.value ? (entries.value.find((entry) => entry.id === editingId.value)?.location_id || null) : null,
     }))
     showForm.value = false
     statusText.value = t('payrollTimeEntrySaved', { date: saved.date_worked })
@@ -264,7 +265,7 @@ void load()
       <div>
 
         <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('timeEntriesHeading') }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ t('timeEntriesIntro') }}</p>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">{{ t('timeEntriesIntro') }}</p>
       </div>
       <button type="button" class="ui-button ui-button-primary" data-testid="new-time-entry" @click="openCreate">
         <UiIcon name="plus" />
@@ -376,7 +377,7 @@ void load()
           <p v-else-if="history.length === 0" class="mt-2 text-xs text-muted-foreground">{{ t('timeEntryHistoryEmpty') }}</p>
           <ul v-else class="mt-2 max-h-48 space-y-2 overflow-y-auto text-xs">
             <li v-for="row in history" :key="row.sequence" data-testid="time-entry-history-row">
-              <span class="text-muted-foreground">{{ row.recorded_at }}</span>
+              <span class="text-muted-foreground">{{ formatDateTime(row.recorded_at) }}</span>
               <span class="ml-1 font-medium">{{ row.actor }}</span>
               <span class="ml-1">{{ row.label }}</span>
               <span v-if="row.payload.from !== undefined && row.payload.to !== undefined" class="ml-1 text-muted-foreground">
@@ -421,7 +422,7 @@ void load()
               <input v-if="entry.status === 'pending' && !entry.pay_run_id && !entry.invoice_id" type="checkbox" :checked="selected.includes(entry.id)" data-testid="select-entry" @change="toggle(entry)" />
             </td>
             <td class="px-3 py-2 whitespace-nowrap">
-              {{ entry.date_worked }}
+              {{ formatDate(entry.date_worked) }}
               <span v-if="entry.description" :title="entry.description" data-testid="time-entry-note" class="ml-1 text-muted-foreground">✎</span>
             </td>
             <td class="px-3 py-2">{{ employeeName(entry.contact_id) }}</td>
@@ -437,10 +438,10 @@ void load()
             </td>
             <td class="px-3 py-2 text-right whitespace-nowrap">
               <template v-if="entry.status === 'pending' && !entry.pay_run_id && !entry.invoice_id">
-                <button type="button" class="mr-2 text-sm underline" data-testid="approve-entry" @click="setStatus(entry, 'approved')">{{ t('timeEntryApprove') }}</button>
-                <button type="button" class="mr-2 text-sm underline" data-testid="reject-entry" @click="setStatus(entry, 'rejected')">{{ t('timeEntryReject') }}</button>
+                <button type="button" class="text-primary hover:underline mr-2 text-sm" data-testid="approve-entry" @click="setStatus(entry, 'approved')">{{ t('timeEntryApprove') }}</button>
+                <button type="button" class="text-primary hover:underline mr-2 text-sm" data-testid="reject-entry" @click="setStatus(entry, 'rejected')">{{ t('timeEntryReject') }}</button>
               </template>
-              <button v-if="!entry.pay_run_id && !entry.invoice_id" type="button" class="text-sm underline" data-testid="time-entry-edit" @click="openEdit(entry)">{{ t('edit') }}</button>
+              <button v-if="!entry.pay_run_id && !entry.invoice_id" type="button" class="text-primary hover:underline text-sm" data-testid="time-entry-edit" @click="openEdit(entry)">{{ t('edit') }}</button>
             </td>
           </tr>
         </tbody>

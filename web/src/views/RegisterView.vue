@@ -67,7 +67,7 @@ async function createAccount(): Promise<void> {
 <template>
   <AuthLayout>
     <div class="flex flex-col gap-4">
-      <h1 class="text-center text-xl font-semibold">{{ t('registrationTitle') }}</h1>
+      <h1 class="text-xl font-semibold">{{ t('registrationTitle') }}</h1>
       <p v-if="!done" class="text-sm text-muted-foreground">{{ t('registrationIntro') }}</p>
       <Notice v-if="error" kind="error" :message="error" />
       <Notice v-if="done" kind="status" :message="t('registrationDone')" data-testid="registration-done" />

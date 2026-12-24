@@ -7,6 +7,7 @@ import { formatCents } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { inventoryApi, type InventoryApi, type ItemResult, type ItemHistoryPage, type ItemHistoryRow } from '@/inventory/api'
+import { formatDate } from '@/format'
 
 const props = defineProps<{ itemsApi?: Pick<InventoryApi, 'getItem' | 'getItemHistory'> }>()
 const itemsApi = props.itemsApi ?? inventoryApi
@@ -96,7 +97,7 @@ watch([company, itemId, page], async ([slug, id, page], _, onCleanup) => {
       <div class="mt-4 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 class="text-2xl font-semibold">{{ item.name }}</h1>
-          <p class="mt-1 text-sm text-muted-foreground">
+          <p class="mt-1 max-w-prose text-sm text-muted-foreground">
             {{ item.sku || '—' }}
             <UiBadge v-if="!item.track_inventory" class="ml-2">Not tracked</UiBadge>
           </p>
@@ -121,9 +122,9 @@ watch([company, itemId, page], async ([slug, id, page], _, onCleanup) => {
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-for="row in history.items" :key="row.id" :class="{ 'opacity-60': row.reversal }">
-              <td class="px-3 py-2 whitespace-nowrap">{{ row.movement_date }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(row.movement_date) }}</td>
               <td class="px-3 py-2 text-muted-foreground">
-                <RouterLink v-if="movementSource(row)" :to="movementSource(row)!" class="underline">
+                <RouterLink v-if="movementSource(row)" :to="movementSource(row)!" class="text-primary hover:underline">
                   {{ movementLabel(row.source) }}<template v-if="row.source_id"> #{{ row.source_id }}</template>
                 </RouterLink>
                 <template v-else>{{ movementLabel(row.source) }}<template v-if="row.source_id"> #{{ row.source_id }}</template></template>

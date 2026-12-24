@@ -20,7 +20,7 @@ import (
 var vendorActivityDocuments = map[string]struct{ label, table, number string }{
 	"bill":             {"Bill", "bills", "bill_no"},
 	"bill_payment":     {"Bill Payment", "bill_payments", "payment_no"},
-	"cheque":           {"Cheque", "cheques", "cheque_no"},
+	"cheque":           {"Check", "cheques", "cheque_no"},
 	"expense":          {"Expense", "expenses", "reference"},
 	"vendor_credit":    {"Vendor Credit", "vendor_credits", "vendor_credit_no"},
 	"deposit":          {"Deposit", "deposits", "deposit_no"},
@@ -36,7 +36,7 @@ var contactStatementDocuments = map[string]struct{ label, table, number, path st
 	"invoice":          {"Invoice", "invoices", "invoice_no", "invoices"},
 	"customer_receipt": {"Receipt", "customer_receipts", "receipt_no", "receipts"},
 	"credit_memo":      {"Credit Memo", "credit_memos", "credit_memo_no", "credit-memos"},
-	"cheque":           {"Cheque", "cheques", "cheque_no", "cheques"},
+	"cheque":           {"Check", "cheques", "cheque_no", "cheques"},
 	"deposit":          {"Deposit", "deposits", "deposit_no", "deposits"},
 	"bill":             {"Bill", "bills", "bill_no", "bills"},
 	"bill_payment":     {"Payment", "bill_payments", "payment_no", "bill-payments"},

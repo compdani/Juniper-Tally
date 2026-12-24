@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { billStatusTone, documentStatusLabel } from '@/format'
+import { billStatusTone, documentStatusLabel, trimQuantity, formatDate } from '@/format'
 import { tabToAddLine } from '@/documents/lineEditor'
 import PurchaseTotals from '@/documents/PurchaseTotals.vue'
 import { useLiveSearch } from '@/documents/liveSearch'
@@ -28,6 +28,7 @@ import NewContactField from '@/components/NewContactField.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import { contactsApi, listAllContacts, type ContactsApi } from '@/contacts/api'
@@ -276,7 +277,7 @@ function fillForm(order: PurchaseOrderResult): void {
   formNumber.value = order.po_no
   formDate.value = order.po_date
   formExpected.value = order.expected_date ?? ''
-  formTerms.value = order.terms_id ?? null
+  formTerms.value = order.terms_id || null
   formMemo.value = order.memo
   formVendorMessage.value = order.vendor_message
   formShipTo.value = order.ship_to
@@ -522,8 +523,8 @@ onMounted(() => {
 
 <template>
   <AppShell>
-    <RouterLink v-if="mode !== 'list'" :to="`/${slug}/purchase-orders`" class="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-      <UiIcon name="arrow-left" /> {{ t('purchaseOrdersTitle') }}
+    <RouterLink v-if="mode !== 'list'" :to="`/${slug}/purchase-orders`" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+      <UiIcon name="chevron-left" /> {{ t('purchaseOrdersTitle') }}
     </RouterLink>
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -657,20 +658,20 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="ui-card mt-6">
-        <table class="ui-table table-fixed text-sm [&_:is(th,td)]:px-2" @keydown.tab="tabToAddLine($event, addLine)">
+      <div class="ui-card ui-table-scroll mt-6">
+        <table class="ui-table ui-line-table text-sm lg:table-fixed [&_:is(th,td)]:px-2" :class="companyFeatures.enabled('features_classes') && companyFeatures.enabled('features_locations') ? 'lg:min-w-[58rem]' : 'lg:min-w-[56rem]'" @keydown.tab="tabToAddLine($event, addLine)">
           <caption class="sr-only">{{ t('documentLinesHeading') }}</caption>
           <thead class="hidden bg-muted lg:table-header-group">
             <tr>
-              <th class="w-[11%]" scope="col">Item</th>
+              <th class="w-22" scope="col">Item</th>
               <th scope="col">{{ t('documentLineDescription') }}</th>
-              <th class="w-[12%]" scope="col">{{ t('documentLineAccount') }}</th>
-              <th class="w-14 whitespace-nowrap text-right" scope="col">Qty</th>
+              <th class="w-26" scope="col">{{ t('documentLineAccount') }}</th>
+              <th class="w-18 whitespace-nowrap text-right" scope="col">Qty</th>
               <th class="w-24 whitespace-nowrap text-right" scope="col">Unit cost</th>
-              <th class="w-14 whitespace-nowrap text-right" scope="col">Disc %</th>
-              <th class="w-[12%]" scope="col">{{ t('documentLineTax') }}</th>
-              <th v-if="companyFeatures.enabled('features_classes')" class="w-[7.5%]" scope="col">{{ t('documentLineClass') }}</th>
-              <th v-if="companyFeatures.enabled('features_locations')" class="w-[7.5%]" scope="col">{{ t('documentLineLocation') }}</th>
+              <th class="w-16 whitespace-nowrap text-right" scope="col">Disc %</th>
+              <th class="w-26" scope="col">{{ t('documentLineTax') }}</th>
+              <th v-if="companyFeatures.enabled('features_classes')" class="w-24" scope="col">{{ t('documentLineClass') }}</th>
+              <th v-if="companyFeatures.enabled('features_locations')" class="w-24" scope="col">{{ t('documentLineLocation') }}</th>
               <th class="w-22 whitespace-nowrap text-right" scope="col">{{ t('documentTotal') }}</th>
               <th class="w-10" scope="col"><span class="sr-only">Actions</span></th>
             </tr>
@@ -727,6 +728,7 @@ onMounted(() => {
                 <td class="block lg:table-cell">
                   <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineUnitPrice') }}</span>
                   <input
+                      v-amount
                       v-model="line.unit_price"
                       data-testid="purchase-order-line-unit-price"
                       class="ui-field px-2 py-2 text-right font-mono text-sm"
@@ -833,8 +835,8 @@ onMounted(() => {
           <div class="min-w-0">
             <p class="font-medium [overflow-wrap:anywhere]">{{ contactName(current.contact_id) }}</p>
             <p class="mt-1 text-sm text-muted-foreground">
-              {{ current.po_date }}
-              <span v-if="current.expected_date"> · {{ t('purchaseOrdersExpected') }} {{ current.expected_date }}</span>
+              {{ formatDate(current.po_date) }}
+              <span v-if="current.expected_date"> · {{ t('purchaseOrdersExpected') }} {{ formatDate(current.expected_date) }}</span>
             </p>
             <p class="mt-2 text-sm font-medium" data-testid="purchase-order-status">{{ statusLabel }}</p>
           </div>
@@ -896,9 +898,9 @@ onMounted(() => {
             <tbody>
               <tr v-for="line in current.lines" :key="line.id">
                 <td>{{ line.description }}</td>
-                <td class="whitespace-nowrap text-right font-mono">{{ line.quantity }}</td>
-                <td class="whitespace-nowrap text-right font-mono">{{ line.qty_billed }}</td>
-                <td class="whitespace-nowrap text-right font-mono">{{ line.qty_backordered }}</td>
+                <td class="whitespace-nowrap text-right font-mono">{{ trimQuantity(line.quantity) }}</td>
+                <td class="whitespace-nowrap text-right font-mono">{{ trimQuantity(line.qty_billed) }}</td>
+                <td class="whitespace-nowrap text-right font-mono">{{ trimQuantity(line.qty_backordered) }}</td>
                 <td>
                   <input
                     v-if="Number(line.qty_backordered) > 0"
@@ -952,9 +954,9 @@ onMounted(() => {
           <tbody class="divide-y divide-border">
             <tr v-for="line in current.lines" :key="line.id" data-testid="purchase-order-detail-line">
               <td class="px-4 py-2">{{ line.description }}</td>
-              <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ line.quantity }}</td>
-              <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ line.qty_billed }}</td>
-              <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ line.qty_backordered }}</td>
+              <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ trimQuantity(line.quantity) }}</td>
+              <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ trimQuantity(line.qty_billed) }}</td>
+              <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ trimQuantity(line.qty_backordered) }}</td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ formatCents(line.unit_price_cents) }}</td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ formatCents(line.line_subtotal_cents) }}</td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ formatCents(line.line_tax_cents + line.secondary_tax_cents) }}</td>
@@ -980,8 +982,8 @@ onMounted(() => {
             </thead>
             <tbody>
               <tr v-for="bill in current.bills" :key="bill.id" data-testid="linked-bill-row">
-                <td class="whitespace-nowrap font-mono"><RouterLink :to="`/${slug}/purchases/bills/${bill.id}`" class="underline">{{ bill.bill_no }}</RouterLink></td>
-                <td class="whitespace-nowrap">{{ bill.bill_date }}</td>
+                <td class="whitespace-nowrap font-mono"><RouterLink :to="`/${slug}/purchases/bills/${bill.id}`" class="text-primary hover:underline">{{ bill.bill_no }}</RouterLink></td>
+                <td class="whitespace-nowrap">{{ formatDate(bill.bill_date) }}</td>
                 <td class="whitespace-nowrap text-right font-mono tabular-nums">{{ formatCents(bill.total_cents) }}</td>
                 <td><UiBadge :tone="billStatusTone(bill.status)">{{ documentStatusLabel(bill.status) }}</UiBadge></td>
               </tr>
@@ -1036,15 +1038,15 @@ onMounted(() => {
         </thead>
         <tbody class="divide-y divide-border">
           <tr v-for="order in orders" :key="order.id" data-testid="purchase-order-row">
-            <td class="px-4 py-2 whitespace-nowrap">{{ order.po_date }}</td>
+            <td class="px-4 py-2 whitespace-nowrap">{{ formatDate(order.po_date) }}</td>
             <td class="px-4 py-2 font-mono">
               <RouterLink
                 :to="{ name: 'purchase-orders-show', params: { company: slug, id: String(order.id) } }"
-                class="whitespace-nowrap underline"
+                class="text-primary hover:underline whitespace-nowrap"
               >{{ order.po_no }}</RouterLink>
             </td>
             <td class="px-4 py-2">{{ contactName(order.contact_id) }}</td>
-            <td class="px-4 py-2 whitespace-nowrap">{{ order.expected_date || '—' }}</td>
+            <td class="px-4 py-2 whitespace-nowrap">{{ formatDate(order.expected_date) || '—' }}</td>
             <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ formatCents(order.total_cents) }}</td>
             <td><UiBadge :tone="order.status === 'open' ? 'info' : order.status === 'partial' ? 'warning' : order.status === 'closed' ? 'positive' : 'neutral'">{{ orderStatusLabel(order.status) }}</UiBadge></td>
           </tr>

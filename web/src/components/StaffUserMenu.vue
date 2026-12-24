@@ -23,7 +23,7 @@ const { t } = useI18n()
     <template #trigger="{ expanded }">
       <button :id="mobile ? 'shell-menu-mobile-user' : 'shell-menu-user'" type="button" class="ui-button ui-button-ghost w-full justify-start px-0.5 py-1 text-muted-foreground" :aria-label="mobile ? 'Account menu' : undefined" :aria-expanded="expanded" :data-testid="mobile ? 'mobile-user-menu-button' : 'sidebar-menu-button'" @click="emit('toggle')">
         <span class="relative"><span class="ui-avatar">{{ initials }}</span>
-          <span v-if="unread" class="absolute -end-0.5 -top-0.5 size-2.5 rounded-full bg-sky-500 ring-2 ring-sidebar" :data-testid="mobile ? 'support-unread-indicator-mobile' : 'support-unread-indicator'" />
+          <span v-if="unread" class="absolute -end-0.5 -top-0.5 size-2.5 rounded-full bg-warning ring-2 ring-sidebar" :data-testid="mobile ? 'support-unread-indicator-mobile' : 'support-unread-indicator'" />
         </span>
         <span v-if="!mobile" class="flex-1 truncate text-left">{{ name || 'Account' }}</span>
         <UiIcon :name="mobile ? 'chevron-down' : 'chevrons-up-down'" />

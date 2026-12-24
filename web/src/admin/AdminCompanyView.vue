@@ -7,7 +7,7 @@ import { adminApi, adminMessage, isStepUpRequired, type AdminApi, type AdminComp
 import Notice from '@/components/Notice.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiModal from '@/components/ui/UiModal.vue'
-import { formatShortUSDate } from '@/format'
+import { formatDate } from '@/format'
 
 const props = defineProps<{ api?: AdminApi }>()
 const api = props.api ?? adminApi
@@ -142,7 +142,7 @@ async function wipe(): Promise<void> {
       <p class="mt-1 text-sm text-muted-foreground">{{ t('adminCompanyIntro') }}</p>
 
       <div v-if="company.deleted_at" class="mt-4 rounded-lg border border-destructive/40 bg-danger-bg p-4 text-sm text-destructive" data-testid="company-deleted-banner">
-        {{ t('adminCompanyDeletedBanner', { date: formatShortUSDate(company.deleted_at) }) }}
+        {{ t('adminCompanyDeletedBanner', { date: formatDate(company.deleted_at) }) }}
       </div>
       <div v-if="company.deleted_at && !company.owner" class="mt-4 rounded-lg border border-warning bg-warning-bg p-4 text-sm text-warning-foreground" data-testid="company-ownerless">
         {{ t('adminCompanyOwnerless') }}
@@ -153,7 +153,7 @@ async function wipe(): Promise<void> {
         <dl class="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
           <div><dt class="text-muted-foreground">{{ t('adminSlug') }}</dt><dd class="font-mono">{{ company.slug }}</dd></div>
           <div><dt class="text-muted-foreground">{{ t('adminOwner') }}</dt><dd>{{ company.owner || '—' }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('adminCreated') }}</dt><dd>{{ formatShortUSDate(company.created) }}</dd></div>
+          <div><dt class="text-muted-foreground">{{ t('adminCreated') }}</dt><dd>{{ formatDate(company.created) }}</dd></div>
           <div><dt class="text-muted-foreground">{{ t('adminCountry') }}</dt><dd>{{ company.address_country || '—' }}</dd></div>
         </dl>
       </section>
@@ -203,7 +203,7 @@ async function wipe(): Promise<void> {
 
       <UiModal :open="wipeOpen" size="lg" :label="t('adminWipeTitle')" @close="closeWipe">
         <div class="space-y-4 p-5 text-sm" data-testid="wipe-dialog">
-          <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">{{ t('adminWipeStep', { step: wipeStep, steps: 3 }) }}</p>
+          <p class="text-xs font-medium text-muted-foreground">{{ t('adminWipeStep', { step: wipeStep, steps: 3 }) }}</p>
           <template v-if="wipeStep === 1">
             <h3 class="text-base font-semibold text-destructive">{{ t('adminWipeWarnTitle', { name: company.name }) }}</h3>
             <p>{{ t('adminWipeWarnDeleted') }}</p>

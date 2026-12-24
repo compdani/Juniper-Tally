@@ -459,7 +459,7 @@ watch(slug, async (company, _, onCleanup) => {
     <div v-else class="mt-6 space-y-6">
       <div v-if="tables.length" class="grid gap-4 md:grid-cols-2">
         <section class="ui-card p-4" data-testid="statement-for">
-          <h2 class="mb-1 text-xs uppercase tracking-wide text-muted-foreground">Statement for</h2>
+          <h2 class="mb-1 text-xs text-muted-foreground">Statement for</h2>
           <p v-for="(line, index) in statementFor" :key="index" class="text-sm">{{ line }}</p>
         </section>
         <dl class="ui-card grid grid-cols-2 gap-x-4 gap-y-1 p-4 text-sm" data-testid="statement-meta">

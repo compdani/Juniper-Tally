@@ -35,9 +35,9 @@ async function onSubmit(): Promise<void> {
 <template>
   <AuthLayout>
     <form class="flex flex-col gap-6" @submit.prevent="onSubmit">
-      <div class="text-center">
+      <div>
         <h1 class="text-xl font-semibold">Forgot password</h1>
-        <p class="mt-2 text-sm text-muted-foreground">Enter your email to receive a password reset link</p>
+        <p class="mt-2 max-w-prose text-sm text-muted-foreground">Enter your email to receive a password reset link</p>
       </div>
       <Notice v-if="failure" kind="error" :message="t(failureMessageKey(failure.code))" />
       <Notice v-if="done" kind="status" :message="t('resetSent')" />
@@ -49,7 +49,7 @@ async function onSubmit(): Promise<void> {
       <button class="ui-button ui-button-primary w-full" type="submit" :disabled="pending">
         {{ pending ? t('working') : 'Email password reset link' }}
       </button>
-      <p class="text-center text-sm text-muted-foreground">
+      <p class="text-sm text-muted-foreground">
         Or, return to <RouterLink class="text-primary underline-offset-2 hover:underline" to="/login">log in</RouterLink>
       </p>
     </form>

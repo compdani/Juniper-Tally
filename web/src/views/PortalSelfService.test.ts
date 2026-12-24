@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatDate } from '@/format'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -267,8 +268,8 @@ describe('employee portal self-service', () => {
     expect(wrapper.text()).toContain('Your pay statements, tax slips and balances.')
     expect(wrapper.text()).not.toContain('Review your open invoices')
     expect(row).toContain('PR-000007')
-    expect(row).toContain('2026-03-01 – 2026-03-14')
-    expect(row).toContain('2026-03-20')
+    expect(row).toContain(`${formatDate('2026-03-01')} – ${formatDate('2026-03-14')}`)
+    expect(row).toContain(formatDate('2026-03-20'))
     expect(row).toContain('80')
     expect(row).toContain('3,328.00')
     expect(row).toContain('1,025.00')
@@ -443,7 +444,7 @@ describe('employee portal self-service', () => {
     )
 
     await wrapper.get('[data-testid="employee-time-list-button"]').trigger('click')
-    expect(wrapper.get('[data-testid="employee-time-row"]').text()).toContain('2026-03-09')
+    expect(wrapper.get('[data-testid="employee-time-row"]').text()).toContain('03/09/2026')
     expect(wrapper.get('[data-testid="employee-time-row"]').text()).toContain('Pending')
     expect(wrapper.get('[data-testid="employee-time-row"]').text()).not.toContain('pending')
     const remove = wrapper.get('[data-testid="employee-time-delete"]')

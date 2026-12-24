@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { formatCents } from '@/accounting/api'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
-import { documentStatusLabel } from '@/format'
+import { documentStatusLabel, formatDate } from '@/format'
 import type { PayrollChequeSummary } from './api'
 
 defineProps<{ checks: PayrollChequeSummary[]; slug: string; busy?: boolean }>()
@@ -40,7 +40,7 @@ const { t } = useI18n()
           :data-testid="`payroll-cheque-row-${cheque.id}`"
         >
           <td class="px-3 py-2 font-medium">{{ cheque.cheque_no }}</td>
-          <td class="px-3 py-2 whitespace-nowrap">{{ cheque.cheque_date }}</td>
+          <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(cheque.cheque_date) }}</td>
           <td class="px-3 py-2">{{ cheque.payee_name }}</td>
           <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
             {{ formatCents(cheque.amount_cents) }}

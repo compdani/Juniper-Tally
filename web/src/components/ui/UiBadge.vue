@@ -4,13 +4,13 @@ const colors = {
   neutral: 'bg-secondary text-secondary-foreground',
   positive: 'bg-positive-bg text-positive',
   warning: 'bg-warning-bg text-warning-foreground',
-  info: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200',
-  indigo: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200',
+  info: 'bg-info-bg text-info',
+  indigo: 'bg-secondary text-secondary-foreground ring-1 ring-inset ring-input',
   purple: 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200',
   danger: 'bg-danger-bg text-destructive',
 }
 </script>
 
 <template>
-  <span class="inline-flex min-w-0 max-w-full items-center rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-normal wrap-anywhere" :class="colors[tone]"><slot /></span>
+  <span class="inline-flex min-w-0 max-w-full items-center rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-normal wrap-break-word" :class="colors[tone]"><slot /></span>
 </template>

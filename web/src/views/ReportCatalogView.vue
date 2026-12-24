@@ -105,7 +105,7 @@ watch(company, async (slug, _, onCleanup) => {
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 class="text-2xl font-semibold">Reports</h1>
-        <p class="mt-1 text-sm text-muted-foreground">Browse and run reports. Star a report to pin it to the sidebar.</p>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">Browse and run reports. Star a report to pin it to the sidebar.</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <label class="relative">
@@ -156,7 +156,7 @@ watch(company, async (slug, _, onCleanup) => {
             :data-testid="`${category.favorites ? 'pinned-report-favorite' : 'report-favorite'}-${report.key}`"
             @click="toggleFavorite(report)"
           >
-            <FilledStarIcon v-if="isFavorite(report.key)" class="size-5 text-amber-500" aria-hidden="true" />
+            <FilledStarIcon v-if="isFavorite(report.key)" class="size-5 text-warning" aria-hidden="true" />
             <StarIcon v-else class="size-5" aria-hidden="true" />
           </button>
         </li>

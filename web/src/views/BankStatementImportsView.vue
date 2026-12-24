@@ -48,7 +48,10 @@ import {
 } from '@/banking/statementImportApi'
 import { statementImportMessages } from '@/banking/statementImportMessages'
 import AppShell from '@/components/AppShell.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
+import { formatDate } from '@/format'
 
 const MAX_BYTES = 20 * 1024 * 1024
 
@@ -355,9 +358,9 @@ function isCurrencyMismatchLine(line: BankStatementLine): boolean {
 
 function periodLabel(row: { statement_begin_date?: string; statement_end_date?: string }): string {
   if (row.statement_begin_date && row.statement_end_date) {
-    return `${row.statement_begin_date} – ${row.statement_end_date}`
+    return `${formatDate(row.statement_begin_date)} – ${formatDate(row.statement_end_date)}`
   }
-  return row.statement_begin_date || row.statement_end_date || t('statementImportPeriodUnknown')
+  return formatDate(row.statement_begin_date || row.statement_end_date) || t('statementImportPeriodUnknown')
 }
 
 function seedMapping(result: BankStatementImportResult): void {
@@ -1495,7 +1498,7 @@ function candidateText(row: BankStatementMatchLine): string {
   }
   return t('statementImportCandidate', {
     entry: candidate.entry_no,
-    date: candidate.entry_date,
+    date: formatDate(candidate.entry_date),
     amount: formatCents(candidate.amount_cents),
     currency: candidate.currency_code,
   })
@@ -1536,10 +1539,10 @@ onMounted(() => {
       <div>
         <RouterLink
           :to="{ name: 'banking', params: { company: slug } }"
-          class="text-sm text-muted-foreground underline-offset-2 hover:underline"
+          class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"
           data-testid="statement-back"
         >
-          ← {{ t('statementImportBack') }}
+          <UiIcon name="chevron-left" /> {{ t('statementImportBack') }}
         </RouterLink>
         <p v-if="company" class="mt-2 text-sm text-muted-foreground">{{ company.name }}</p>
         <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('statementImportTitle') }}</h1>
@@ -1652,7 +1655,7 @@ onMounted(() => {
         </p>
         <div v-else class="ui-card mt-3 overflow-x-auto min-w-0">
           <table class="ui-table min-w-[44rem]" :aria-label="t('statementImportHistory')">
-            <thead class="bg-muted text-left text-xs uppercase text-muted-foreground">
+            <thead class="bg-muted text-left text-muted-foreground">
               <tr>
                 <th scope="col" class="px-3 py-2">{{ t('statementImportColFile') }}</th>
                 <th scope="col" class="px-3 py-2">{{ t('statementImportColFormat') }}</th>
@@ -1666,9 +1669,9 @@ onMounted(() => {
             </thead>
             <tbody class="divide-y divide-border">
               <tr v-for="row in history" :key="row.id" :data-testid="`import-row-${row.id}`">
-                <td class="px-3 py-2 wrap-anywhere">{{ row.original_filename || `#${row.id}` }}</td>
-                <td class="px-3 py-2 uppercase wrap-anywhere">{{ row.source_format }}</td>
-                <td class="px-3 py-2 wrap-anywhere">
+                <td class="px-3 py-2 wrap-break-word">{{ row.original_filename || `#${row.id}` }}</td>
+                <td class="px-3 py-2 uppercase wrap-break-word">{{ row.source_format }}</td>
+                <td class="px-3 py-2 wrap-break-word">
                   <span
                     class="inline-flex rounded-md px-2 py-0.5 text-xs font-medium"
                     :class="statusClass(row.status)"
@@ -1677,11 +1680,11 @@ onMounted(() => {
                     {{ statusLabel(row.status) }}
                   </span>
                 </td>
-                <td class="px-3 py-2 wrap-anywhere">{{ periodLabel(row) }}</td>
+                <td class="px-3 py-2 wrap-break-word">{{ periodLabel(row) }}</td>
                 <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ row.line_count }}</td>
                 <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ row.matched_count }}</td>
                 <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ row.duplicate_count }}</td>
-                <td class="px-3 py-2 wrap-anywhere">
+                <td class="px-3 py-2 wrap-break-word">
                   <button
                     type="button"
                     class="text-sm font-medium underline-offset-2 hover:underline"
@@ -1701,11 +1704,11 @@ onMounted(() => {
         <div>
           <button
             type="button"
-            class="text-sm text-muted-foreground underline-offset-2 hover:underline"
+            class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"
             data-testid="statement-detail-back"
             @click="openList"
           >
-            ← {{ t('statementImportBackToHistory') }}
+            <UiIcon name="chevron-left" /> {{ t('statementImportBackToHistory') }}
           </button>
           <h2 class="mt-2 text-lg font-semibold">
             {{ detail.original_filename || t('statementImportReviewHeading') }}
@@ -1829,7 +1832,7 @@ onMounted(() => {
               </thead>
               <tbody>
                 <tr v-for="(sample, index) in sampleRows" :key="index">
-                  <td v-for="header in headers" :key="header" class="px-2 py-1 wrap-anywhere">
+                  <td v-for="header in headers" :key="header" class="px-2 py-1 wrap-break-word">
                     {{ sample[header] }}
                   </td>
                 </tr>
@@ -2045,7 +2048,7 @@ onMounted(() => {
 
         <div v-if="reviewRows.length" class="ui-card overflow-x-auto min-w-0" data-testid="statement-lines">
           <table class="ui-table" :aria-label="t('statementImportLines')">
-            <thead class="bg-muted text-left text-xs uppercase text-muted-foreground">
+            <thead class="bg-muted text-left text-muted-foreground">
               <tr>
                 <th scope="col" class="px-3 py-2">{{ t('statementImportColDate') }}</th>
                 <th scope="col" class="px-3 py-2">{{ t('statementImportColDescription') }}</th>
@@ -2062,10 +2065,10 @@ onMounted(() => {
                 :data-testid="`statement-line-${row.line.id}`"
                 :class="row.line.match_status === 'duplicate' ? 'opacity-60' : ''"
               >
-                <td class="px-3 py-2 whitespace-nowrap">{{ row.line.txn_date }}</td>
-                <td class="px-3 py-2 wrap-anywhere">{{ row.line.description }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(row.line.txn_date) }}</td>
+                <td class="px-3 py-2 wrap-break-word">{{ row.line.description }}</td>
                 <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ formatCents(row.line.amount_cents) }}</td>
-                <td class="px-3 py-2 wrap-anywhere">
+                <td class="px-3 py-2 wrap-break-word">
                   <span :data-testid="`line-status-${row.line.id}`">{{ lineStatusLabel(row.line.match_status) }}</span>
                   <span
                     v-if="row.line.match_status === 'duplicate'"
@@ -2092,7 +2095,7 @@ onMounted(() => {
                     {{ row.line.match_reason }}
                   </p>
                 </td>
-                <td class="px-3 py-2 wrap-anywhere">
+                <td class="px-3 py-2 wrap-break-word">
                   <p>{{ candidateText(row) }}</p>
                   <button
                     v-if="canConfirmMatch(row)"
@@ -2105,7 +2108,7 @@ onMounted(() => {
                     {{ t('statementImportConfirmMatch') }}
                   </button>
                 </td>
-                <td v-if="showLineActions" class="px-3 py-2 align-top wrap-anywhere">
+                <td v-if="showLineActions" class="px-3 py-2 align-top wrap-break-word">
                   <div
                     v-if="canCategorizeLine() || canRecordLine(row.line)"
                     class="flex min-w-56 flex-col gap-2"
@@ -2252,6 +2255,7 @@ onMounted(() => {
                           <label class="mt-1 block text-xs font-medium" :for="`bill-allocation-${row.line.id}-${bill.id}`">
                             {{ t('statementImportAllocation') }}
                             <input
+                              v-amount
                               :id="`bill-allocation-${row.line.id}-${bill.id}`"
                               :value="billSelection(row.line.id).amounts[bill.id] ?? ''"
                               type="text"

@@ -407,7 +407,7 @@ onMounted(async () => {
   <OnboardingLayout>
     <div>
       <h1 class="text-2xl font-semibold">Set up your organization</h1>
-      <p class="mt-2 text-sm text-muted-foreground">A few quick questions tailor your chart of accounts, tax codes, and terminology. You can change everything later.</p>
+      <p class="mt-2 max-w-prose text-sm text-muted-foreground">A few quick questions tailor your chart of accounts, tax codes, and terminology. You can change everything later.</p>
 
       <Notice v-if="loadError" class="mt-4" kind="error" :message="loadError" />
       <Notice v-if="errorText" class="mt-4" kind="error" :message="errorText" />
@@ -428,7 +428,7 @@ onMounted(async () => {
             @click="jumpTo(item.number)"
           >
             <span class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-xs"
-              :class="step > item.number ? 'border-positive bg-positive text-white' : step === item.number ? 'border-foreground' : 'border-border'">
+              :class="step > item.number ? 'border-positive bg-positive text-positive-foreground' : step === item.number ? 'border-foreground' : 'border-border'">
               {{ step > item.number ? '✓' : item.number }}
             </span>
             {{ t(item.label) }}

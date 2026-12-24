@@ -189,7 +189,7 @@ func taxDocumentLabel(app core.App, company string, line taxReportLine) string {
 	case "bill":
 		table, field, prefix = "bills", "bill_no", "Bill "
 	case "cheque":
-		table, field, prefix = "cheques", "cheque_no", "Cheque "
+		table, field, prefix = "cheques", "cheque_no", "Check "
 	case "deposit":
 		table, field, prefix = "deposits", "deposit_no", "Deposit "
 	case "expense":

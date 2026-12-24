@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
+import { formatDate } from '@/format'
 
 defineProps<{ to: RouteLocationRaw; number: string; name?: string; date?: string; total: string; dateNote?: string; totalNote?: string }>()
 </script>
@@ -13,7 +14,7 @@ defineProps<{ to: RouteLocationRaw; number: string; name?: string; date?: string
     <p v-if="name" class="mt-1 wrap-anywhere text-sm text-muted-foreground">{{ name }}</p>
     <div class="mt-3 flex items-end justify-between gap-2">
       <div class="text-xs text-muted-foreground">
-        <time class="whitespace-nowrap">{{ date }}</time>
+        <time class="whitespace-nowrap">{{ formatDate(date) }}</time>
         <span v-if="dateNote"> · {{ dateNote }}</span>
       </div>
       <div class="text-right">

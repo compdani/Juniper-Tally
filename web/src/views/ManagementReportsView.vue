@@ -232,8 +232,8 @@ watch(company, (slug) => {
   <AppShell>
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-semibold">Management Reports</h1>
-        <p class="mt-1 text-sm text-muted-foreground">Bundle reports into a single professional PDF with a cover page and table of contents.</p>
+        <h1 class="text-2xl font-semibold">Management reports</h1>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">Bundle reports into a single professional PDF with a cover page and table of contents.</p>
       </div>
       <div class="flex items-center gap-2">
         <RouterLink :to="`/${company}/reports`" class="ui-button ui-button-ghost">

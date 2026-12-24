@@ -6,6 +6,7 @@ import AdminLayout from '@/admin/AdminLayout.vue'
 import { adminApi, adminMessage, isStepUpRequired, type AdminApi, type AdminSecurity } from '@/admin/api'
 import Notice from '@/components/Notice.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
+import { formatDateTime } from '@/format'
 
 function formatEventLabel(value: string): string {
   return value.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
@@ -150,7 +151,7 @@ function search(): void {
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-for="row in data.logs" :key="row.id" data-testid="security-row">
-              <td class="whitespace-nowrap px-4 py-2 font-mono text-xs tabular-nums text-muted-foreground">{{ row.recorded_at?.replace('T', ' ').slice(0, 19) }}</td>
+              <td class="whitespace-nowrap px-4 py-2 font-mono text-xs tabular-nums text-muted-foreground">{{ formatDateTime(row.recorded_at) }}</td>
               <td class="whitespace-nowrap px-4 py-2"><UiBadge :tone="eventTone(row.event)">{{ formatEventLabel(row.event) }}</UiBadge></td>
               <td class="px-4 py-2">{{ row.who || '—' }}</td>
               <td class="px-4 py-2 text-muted-foreground">{{ row.company || '—' }}</td>

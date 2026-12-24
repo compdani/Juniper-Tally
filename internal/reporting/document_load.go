@@ -31,7 +31,7 @@ var DocumentSpecs = []DocumentSpec{
 	{"bill-payments", "Bill Payment", ledger.CollectionBillPayments, "payment_no", "payment_date", ledger.CollectionBillPaymentApplications, "bill_payment", auth.SectionVendors},
 	{"purchase-orders", "Purchase Order", ledger.CollectionPurchaseOrders, "po_no", "po_date", ledger.CollectionPurchaseOrderLines, "purchase_order", auth.SectionVendors},
 	{"vendor-credits", "Vendor Credit", ledger.CollectionVendorCredits, "vendor_credit_no", "vendor_credit_date", ledger.CollectionVendorCreditLines, "vendor_credit", auth.SectionVendors},
-	{"cheques", "Cheque", ledger.CollectionCheques, "cheque_no", "cheque_date", ledger.CollectionChequeLines, "cheque", auth.SectionBanking},
+	{"cheques", "Check", ledger.CollectionCheques, "cheque_no", "cheque_date", ledger.CollectionChequeLines, "cheque", auth.SectionBanking},
 }
 
 // DocumentFilenameCharacters matches characters removed from PDF file names.
@@ -143,8 +143,8 @@ func LoadDocument(app core.App, company *core.Record, spec DocumentSpec, id int6
 		if method == nil || !method.GetBool("is_cheque") || record.GetString("reference") == "" {
 			return doc, "", ledger.ErrDocumentNotFound
 		}
-		doc.Title, doc.Number = "Cheque", record.GetString("reference")
-		filename = "cheque-" + doc.Number
+		doc.Title, doc.Number = "Check", record.GetString("reference")
+		filename = "check-" + doc.Number
 	}
 	if method != nil && !billPDF && !purchaseOrderPDF {
 		doc.AddDetail("Payment Method", method.GetString("name"))

@@ -882,7 +882,7 @@ func printChequeVoucher(out io.Writer, doc DocumentPDF) error {
 	pdf := fpdf.New("P", "pt", "Letter", "")
 	pdf.SetMargins(0, 0, 0)
 	pdf.SetAutoPageBreak(false, 0)
-	pdf.SetTitle(strings.TrimSpace("Cheque "+doc.Number), true)
+	pdf.SetTitle(strings.TrimSpace("Check "+doc.Number), true)
 	pdf.AddPage()
 
 	ox, oy := doc.ChequeOffsetX, doc.ChequeOffsetY

@@ -180,7 +180,7 @@ onMounted(load)
           <h2 class="text-lg font-semibold">{{ t('insightsHealthTitle') }}</h2>
           <span class="text-xs text-muted-foreground">{{ t('insightsHealthPeriod') }}</span>
         </div>
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div class="rounded-md border border-border px-3 py-2.5">
             <p class="text-xs text-muted-foreground">{{ t('insightsRevenue') }}</p>
             <p class="mt-1 text-lg font-semibold tabular-nums">{{ history.health.period.revenue_cents.display }}</p>

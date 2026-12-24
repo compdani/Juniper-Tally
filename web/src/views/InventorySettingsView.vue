@@ -117,7 +117,7 @@ onMounted(load)
           <option value="weighted_average">{{ t('inventoryCostingWeightedAverage') }}</option>
           <option value="fifo">{{ t('inventoryCostingFIFO') }}</option>
         </select>
-        <p v-if="!settings.can_change_costing_method" class="mt-1 text-xs text-amber-700">
+        <p v-if="!settings.can_change_costing_method" class="mt-1 text-xs text-warning-foreground">
           {{ t('inventoryCostingLocked') }}
         </p>
         <p v-else class="mt-1 text-xs text-muted-foreground">{{ t('inventoryCostingHint') }}</p>

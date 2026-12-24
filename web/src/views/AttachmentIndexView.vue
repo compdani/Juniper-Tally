@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { identifierLabel } from '@/format'
+import { identifierLabel, formatDate } from '@/format'
 import UiModal from '@/components/ui/UiModal.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -92,6 +92,7 @@ function sourceTarget(file: FolderFile): { name: string; params: Record<string, 
     vendor_credit: 'vendor-credits-show',
     expense: 'expenses-show',
     inbox_item: 'inbox-item',
+    cheque: 'cheques-show',
     asset: 'accounting-assets-show',
     tax_return: 'tax-returns-show',
   }
@@ -114,6 +115,7 @@ function sourceLabel(file: FolderFile): string {
     asset: t('fixedAssetsTitle'),
     tax_return: t('taxReturnsTitle'),
     contact: t('contactsTitle'),
+    cheque: t('chequesTitle'),
   }
   return labels[file.document_type] ?? identifierLabel(file.document_type)
 }
@@ -180,35 +182,35 @@ onBeforeUnmount(() => {
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-if="loading">
-              <td colspan="6" class="px-4 py-6 text-center text-muted-foreground wrap-anywhere">{{ t('loading') }}</td>
+              <td colspan="6" class="px-4 py-6 text-center text-muted-foreground wrap-break-word">{{ t('loading') }}</td>
             </tr>
             <tr v-else-if="page.items.length === 0">
-              <td colspan="6" class="px-4 py-8 text-center text-muted-foreground wrap-anywhere">{{ t('attachmentIndexEmpty') }}</td>
+              <td colspan="6" class="px-4 py-8 text-center text-muted-foreground wrap-break-word">{{ t('attachmentIndexEmpty') }}</td>
             </tr>
             <tr v-for="file in page.items" v-else :key="file.id" data-testid="attachment-row">
-              <td class="px-4 py-2 wrap-anywhere">
+              <td class="px-4 py-2 wrap-break-word">
                 <button type="button" class="text-left font-medium hover:underline" @click="download(file)">
                   {{ file.original_filename }}
                 </button>
               </td>
-              <td class="px-4 py-2 wrap-anywhere">
+              <td class="px-4 py-2 wrap-break-word">
                 <button type="button" class="text-left hover:underline" data-testid="attachment-description" @click="openDescription(file)">
                   {{ file.description || t('attachmentAddDescription') }}
                 </button>
               </td>
-              <td class="px-4 py-2 wrap-anywhere">
+              <td class="px-4 py-2 wrap-break-word">
                 <span class="text-muted-foreground">{{ sourceLabel(file) }}</span>
                 <RouterLink
                   v-if="sourceTarget(file)"
                   :to="sourceTarget(file)!"
-                  class="ml-1 font-mono underline"
+                  class="text-primary hover:underline ml-1"
                 >
                   {{ sourceNumber(file) }}
                 </RouterLink>
                 <span v-else class="ml-1 font-mono">{{ sourceNumber(file) }}</span>
               </td>
-              <td class="px-4 py-2 text-muted-foreground wrap-anywhere">{{ file.uploaded_by_name || '—' }}</td>
-              <td class="px-4 py-2 text-right whitespace-nowrap">{{ file.created.slice(0, 10) }}</td>
+              <td class="px-4 py-2 text-muted-foreground wrap-break-word">{{ file.uploaded_by_name || '—' }}</td>
+              <td class="px-4 py-2 text-right whitespace-nowrap">{{ formatDate(file.created) }}</td>
               <td class="px-4 py-2 text-right font-mono whitespace-nowrap">{{ formatSize(file.size_bytes) }}</td>
             </tr>
           </tbody>

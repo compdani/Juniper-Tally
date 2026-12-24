@@ -404,7 +404,7 @@ func TestBankReconciliationFullWorkflowAndSafeguards(t *testing.T) {
 	// Cheque line carries payment method label "Cheque".
 	foundChequePM := false
 	for _, p := range session.Payments {
-		if p.ID == chqLineID && p.PaymentMethod == "Cheque" && p.PaymentMethodKind == "cheque" {
+		if p.ID == chqLineID && p.PaymentMethod == "Check" && p.PaymentMethodKind == "cheque" {
 			foundChequePM = true
 		}
 	}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { trimQuantity, formatDate } from '@/format'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
@@ -26,11 +27,6 @@ const invoiceID = computed(() => {
   const value = route.params.invoice
   return Array.isArray(value) ? value[0] : value ?? ''
 })
-
-function formatQuantity(value: string): string {
-  const trimmed = value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value
-  return trimmed === '' || trimmed === '-' ? '0' : trimmed
-}
 
 async function load(): Promise<void> {
   const current = ++generation
@@ -86,8 +82,8 @@ watch(() => [props.slug, invoiceID.value], load)
             {{ t('portalInvoiceHeading', { no: invoice.invoice_no }) }}
           </h1>
           <p class="mt-2 text-sm text-muted-foreground">
-            {{ t('portalInvoiceIssued', { date: invoice.invoice_date }) }}
-            <template v-if="invoice.due_date"> · {{ t('portalInvoiceDue', { date: invoice.due_date }) }}</template>
+            {{ t('portalInvoiceIssued', { date: formatDate(invoice.invoice_date) }) }}
+            <template v-if="invoice.due_date"> · {{ t('portalInvoiceDue', { date: formatDate(invoice.due_date) }) }}</template>
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -130,7 +126,7 @@ watch(() => [props.slug, invoiceID.value], load)
           <tbody>
             <tr v-for="(line, index) in invoice.lines" :key="index" class="border-t border-border align-top">
               <td class="whitespace-pre-line px-3 py-2">{{ line.description }}</td>
-              <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatQuantity(line.quantity) }}</td>
+              <td class="px-3 py-2 text-right font-mono tabular-nums">{{ trimQuantity(line.quantity) }}</td>
               <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(line.unit_price_cents) }}</td>
               <td class="px-3 py-2 text-right font-mono tabular-nums">{{ formatCents(line.line_total_cents) }}</td>
             </tr>
@@ -170,7 +166,7 @@ watch(() => [props.slug, invoiceID.value], load)
           <tbody>
             <tr v-for="row in invoice.payment_schedule" :key="row.id" class="border-t border-border">
               <td class="px-4 py-2">{{ row.label }}</td>
-              <td class="px-4 py-2 text-muted-foreground">{{ row.due_date ?? '' }}</td>
+              <td class="px-4 py-2 text-muted-foreground">{{ formatDate(row.due_date) }}</td>
               <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ formatCents(row.amount_cents) }}</td>
               <td class="whitespace-nowrap px-4 py-2 text-right">
                 <UiBadge :tone="row.status === 'paid' ? 'positive' : row.status === 'cancelled' ? 'danger' : 'neutral'">

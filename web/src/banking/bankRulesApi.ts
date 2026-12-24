@@ -229,7 +229,7 @@ export function createBankRulesApi(options: BankRulesApiOptions = {}): BankRules
 function normalizeRule(rule: BankRule): BankRule {
   return {
     ...rule,
-    action_contact_id: rule.action_contact_id ?? null,
+    action_contact_id: rule.action_contact_id || null,
   }
 }
 

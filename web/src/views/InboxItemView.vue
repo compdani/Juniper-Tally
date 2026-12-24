@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { identifierLabel } from '@/format'
+import { identifierLabel, formatDate } from '@/format'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { attachmentsApi, type AttachmentsApi } from '@/attachments/api'
 import AppShell from '@/components/AppShell.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import {
   inboxApi,
   InboxApiError,
@@ -137,11 +139,11 @@ const taxBreakdown = computed(() => {
 
 function toEditable(line: ReviewLine): EditableLine {
   return {
-    account_id: line.account_id ?? null,
+    account_id: line.account_id || null,
     description: line.description ?? '',
     amount: centsToMoney(line.amount_cents ?? 0),
-    tax_code_id: line.tax_code_id ?? null,
-    secondary_tax_code_id: line.secondary_tax_code_id ?? null,
+    tax_code_id: line.tax_code_id || null,
+    secondary_tax_code_id: line.secondary_tax_code_id || null,
     tax_override: line.tax_override_cents != null ? centsToMoney(line.tax_override_cents) : '',
     secondary_tax_override:
       line.secondary_tax_override_cents != null ? centsToMoney(line.secondary_tax_override_cents) : '',
@@ -156,7 +158,7 @@ async function load(): Promise<void> {
     documentType.value = detail.value.defaults.document_type || 'bill'
     vendor.value = detail.value.defaults.vendor ?? ''
     date.value = detail.value.defaults.date ?? ''
-    contactID.value = detail.value.defaults.contact_id ?? null
+    contactID.value = detail.value.defaults.contact_id || null
     lines.value = (detail.value.defaults.lines ?? []).map(toEditable)
     if (lines.value.length === 0) addLine()
     clearContactNotOffered()
@@ -286,8 +288,8 @@ onBeforeUnmount(revokePreview)
 <template>
   <AppShell>
     <section class="w-full">
-      <RouterLink :to="{ name: 'inbox', params: { company: slug } }" class="text-sm text-muted-foreground hover:underline">
-        ← {{ t('inboxBack') }}
+      <RouterLink :to="{ name: 'inbox', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+        <UiIcon name="chevron-left" /> {{ t('inboxBack') }}
       </RouterLink>
       <h1 class="mt-2 text-2xl leading-tight font-semibold tracking-tight">{{ t('inboxReviewHeading') }}</h1>
       <p class="mb-4 text-sm text-muted-foreground">{{ t('inboxReviewIntro') }}</p>
@@ -370,7 +372,7 @@ onBeforeUnmount(revokePreview)
               <select v-model="bankLineID" class="ui-field px-2 py-1.5" data-testid="inbox-bank-line">
                 <option :value="null">{{ t('inboxSelectTransaction') }}</option>
                 <option v-for="line in options?.bank_lines ?? []" :key="line.id" :value="line.id">
-                  {{ line.txn_date }} · {{ (Math.abs(line.amount_cents) / 100).toFixed(2) }} · {{ line.description }}
+                  {{ formatDate(line.txn_date) }} · {{ (Math.abs(line.amount_cents) / 100).toFixed(2) }} · {{ line.description }}
                 </option>
               </select>
             </label>
@@ -392,24 +394,25 @@ onBeforeUnmount(revokePreview)
             </thead>
             <tbody class="divide-y divide-border">
               <tr v-for="(line, index) in lines" :key="index" data-testid="inbox-line-row">
-                <td class="px-2 py-2 wrap-anywhere">
+                <td class="px-2 py-2 wrap-break-word">
                   <select v-model="line.account_id" class="ui-field px-2 py-1" data-testid="inbox-line-account">
                     <option :value="null">{{ t('inboxSelectAccount') }}</option>
                     <option v-for="account in offeredAccounts" :key="account.id" :value="account.id">{{ account.code }} — {{ account.name }}</option>
                   </select>
                 </td>
-                <td class="px-2 py-2 wrap-anywhere">
+                <td class="px-2 py-2 wrap-break-word">
                   <input v-model="line.description" class="ui-field px-2 py-1" />
                 </td>
                 <td class="px-2 py-2 text-right whitespace-nowrap tabular-nums">
-                  <input v-model="line.amount" class="w-24 rounded-md border border-border px-2 py-1 text-right" data-testid="inbox-line-amount" />
+                  <input v-amount v-model="line.amount" class="w-24 rounded-md border border-border px-2 py-1 text-right" data-testid="inbox-line-amount" />
                 </td>
-                <td class="px-2 py-2 wrap-anywhere">
+                <td class="px-2 py-2 wrap-break-word">
                   <select v-model="line.tax_code_id" class="ui-field px-1 py-1" data-testid="inbox-line-tax">
                     <option :value="null">{{ t('inboxNoTax') }}</option>
                     <option v-for="code in offeredTaxCodes" :key="code.id" :value="code.id">{{ code.code }} {{ code.rate }}%</option>
                   </select>
                   <input
+                    v-amount
                     v-if="line.tax_code_id !== null"
                     v-model="line.tax_override"
                     class="mt-1 w-24 rounded-md border border-border px-1 py-1 text-right text-xs"
@@ -420,6 +423,7 @@ onBeforeUnmount(revokePreview)
                     <option v-for="code in offeredTaxCodes" :key="code.id" :value="code.id">{{ code.code }} {{ code.rate }}%</option>
                   </select>
                   <input
+                    v-amount
                     v-if="line.secondary_tax_code_id !== null"
                     v-model="line.secondary_tax_override"
                     class="mt-1 w-24 rounded-md border border-border px-1 py-1 text-right text-xs"

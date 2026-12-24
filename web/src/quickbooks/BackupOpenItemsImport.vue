@@ -6,6 +6,7 @@ import Notice from '../components/Notice.vue'
 import UiPagination from '../components/ui/UiPagination.vue'
 import type { QuickBooksApi, QuickBooksBackupOpenItem, QuickBooksBackupOpenItemsPlan, QuickBooksBackupOpenItemsSide } from './api'
 import { QuickBooksApiError } from './api'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   api: Pick<QuickBooksApi, 'restoreBackupOpenItems'>
@@ -154,7 +155,7 @@ async function commit() {
         {{ t('quickbooksBackupOpenBalanceForwardNote', { count: plan.balance_forward }) }}
       </p>
       <p class="text-xs text-muted-foreground">
-        {{ plan.use_original_dates ? t('quickbooksBackupOpenDatesOriginal') : t('quickbooksBackupOpenDatesConversion', { date: plan.conversion_date }) }}
+        {{ plan.use_original_dates ? t('quickbooksBackupOpenDatesOriginal') : t('quickbooksBackupOpenDatesConversion', { date: formatDate(plan.conversion_date) }) }}
       </p>
 
       <Notice v-if="plan.errors.length" kind="error" :message="t('quickbooksBackupOpenErrors')" />
@@ -184,8 +185,8 @@ async function commit() {
               <td class="whitespace-nowrap px-3 py-2">{{ kindLabel(item) }}</td>
               <td class="px-3 py-2">{{ item.number || item.reference }}</td>
               <td class="break-words px-3 py-2">{{ item.name }}</td>
-              <td class="whitespace-nowrap px-3 py-2">{{ item.date }}</td>
-              <td class="whitespace-nowrap px-3 py-2">{{ item.due_date }}</td>
+              <td class="whitespace-nowrap px-3 py-2">{{ formatDate(item.date) }}</td>
+              <td class="whitespace-nowrap px-3 py-2">{{ formatDate(item.due_date) }}</td>
               <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ formatCents(item.amount_cents) }}</td>
               <td class="break-words px-3 py-2">{{ statusLabel(item) }}</td>
             </tr>

@@ -16,6 +16,7 @@ import {
   type ReportGroup,
 } from '@/reports/groups'
 import type { ReportCell, ReportQuery, ReportTable } from '@/reports/staff'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   report: 'income-statement' | 'balance-sheet' | 'cash-flow' | 'trial-balance'
@@ -220,10 +221,10 @@ watch([company, groupId], ([, id], _, onCleanup) => {
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 class="text-2xl font-semibold">{{ title }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">
           {{ group?.name }} · {{ group?.currency_code }} ·
-          <template v-if="props.report === 'balance-sheet' || props.report === 'trial-balance'">as of {{ asOf }}</template>
-          <template v-else>{{ start }} to {{ end }}</template>
+          <template v-if="props.report === 'balance-sheet' || props.report === 'trial-balance'">as of {{ formatDate(asOf) }}</template>
+          <template v-else>{{ formatDate(start) }} to {{ formatDate(end) }}</template>
         </p>
       </div>
       <div class="flex flex-wrap items-end gap-2">
@@ -304,7 +305,7 @@ watch([company, groupId], ([, id], _, onCleanup) => {
                     'whitespace-nowrap text-right font-mono tabular-nums': column.type === 'cents',
                     'text-muted-foreground': column.key.startsWith('company_'),
                     'pl-8': columnIndex === 0 && table.key !== 'summary',
-                    'text-red-600': column.type === 'cents' && isHighlightRow(table, row.values[visibleColumns(table)[0]?.key]) && typeof row.values[column.key] === 'number' && Number(row.values[column.key]) < 0,
+                    'text-destructive': column.type === 'cents' && isHighlightRow(table, row.values[visibleColumns(table)[0]?.key]) && typeof row.values[column.key] === 'number' && Number(row.values[column.key]) < 0,
                   }">
                   <template v-if="columnIndex === 0">{{ rowLabel(table, row.values[column.key]) }}</template>
                   <template v-else>{{ cellText(row.values[column.key], column.type) }}</template>

@@ -21,6 +21,7 @@ import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import { attachmentsApi } from '@/attachments/api'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import {
   expenseConfirmationRequired,
   ExpensesApiError,
@@ -50,6 +51,7 @@ import {
   type LocationRow,
   type ReferenceListsApi,
 } from '@/reference/api'
+import { formatDate } from '@/format'
 
 const PAGE_SIZE = 25
 
@@ -200,9 +202,9 @@ const detailTaxRows = computed(() => {
   }
   return expenseTaxRows(
     detail.value.lines.map((line) => ({
-      taxCodeId: line.tax_code_id ?? null,
+      taxCodeId: line.tax_code_id || null,
       taxCents: line.tax_cents,
-      secondaryTaxCodeId: line.secondary_tax_code_id ?? null,
+      secondaryTaxCodeId: line.secondary_tax_code_id || null,
       secondaryTaxCents: line.secondary_tax_cents,
     })),
     options.value.tax_codes,
@@ -363,10 +365,10 @@ function resetForm(today: string): void {
 function fillForm(expense: ExpenseResult): void {
   fxRate.value = expense.fx_rate ?? ''
   paymentAccountId.value = expense.payment_account_id
-  paymentMethodId.value = expense.payment_method_id ?? null
+  paymentMethodId.value = expense.payment_method_id || null
   expenseDate.value = expense.expense_date
   reference.value = expense.reference
-  payeeContactId.value = expense.payee_contact_id ?? null
+  payeeContactId.value = expense.payee_contact_id || null
   payeeName.value = expense.payee_name
   newPayeeName.value = ''
   memo.value = expense.memo
@@ -990,6 +992,14 @@ onBeforeUnmount(() => {
 
 <template>
   <AppShell>
+    <RouterLink
+      v-if="mode !== 'list'"
+      :to="`/${slug}/expenses`"
+      class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"
+      data-testid="expenses-back"
+    >
+      <UiIcon name="chevron-left" /> {{ t('expensesTitle') }}
+    </RouterLink>
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0 wrap-anywhere">
         <h1 class="text-2xl leading-tight font-semibold tracking-tight">
@@ -1003,7 +1013,7 @@ onBeforeUnmount(() => {
         <p v-if="mode === 'list'" class="mt-1 text-sm text-muted-foreground">{{ t('expensesIntro') }}</p>
         <p v-else-if="mode === 'show' && detail" class="mt-2 text-sm text-muted-foreground">
           {{ detail.payee_name }}
-          · {{ detail.expense_date }}
+          · {{ formatDate(detail.expense_date) }}
           · {{ accountLabel(detail.payment_account_id, options.payment_accounts) }}
           <template v-if="detail.payment_method_id">
             · {{ namedLabel(detail.payment_method_id, options.payment_methods) }}
@@ -1018,14 +1028,6 @@ onBeforeUnmount(() => {
       >
         <UiIcon name="plus" />
         {{ t('expensesNew') }}
-      </RouterLink>
-      <RouterLink
-        v-else
-        :to="`/${slug}/expenses`"
-        class="text-sm text-primary underline-offset-2 hover:underline"
-        data-testid="expenses-back"
-      >
-        {{ t('expensesBack') }}
       </RouterLink>
     </div>
 
@@ -1123,7 +1125,7 @@ onBeforeUnmount(() => {
             <template v-if="expense.payment_method_id"> · {{ namedLabel(expense.payment_method_id, options.payment_methods) }}</template>
           </p>
           <div class="mt-3 flex items-end justify-between text-sm">
-            <span class="text-xs text-muted-foreground">{{ expense.expense_date }}</span>
+            <span class="text-xs text-muted-foreground">{{ formatDate(expense.expense_date) }}</span>
             <span class="font-mono font-semibold">{{ money(expense.amount_cents) }} {{ expense.currency_code || homeCurrency }}</span>
           </div>
         </RouterLink>
@@ -1143,9 +1145,9 @@ onBeforeUnmount(() => {
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-for="expense in items" :key="expense.id" data-testid="expense-row">
-              <td class="px-4 py-2 whitespace-nowrap">{{ expense.expense_date }}</td>
+              <td class="px-4 py-2 whitespace-nowrap">{{ formatDate(expense.expense_date) }}</td>
               <td class="px-4 py-2 font-mono">
-                <RouterLink :to="`/${slug}/expenses/${expense.id}`" class="whitespace-nowrap underline">{{ expense.reference || t('expensesNoMethod') }}</RouterLink>
+                <RouterLink :to="`/${slug}/expenses/${expense.id}`" class="text-primary hover:underline whitespace-nowrap">{{ expense.reference || t('expensesNoMethod') }}</RouterLink>
               </td>
               <td class="px-4 py-2">{{ expense.payee_name }}</td>
               <td class="px-4 py-2 text-muted-foreground">{{ accountLabel(expense.payment_account_id, options.payment_accounts) }}</td>
@@ -1293,15 +1295,15 @@ onBeforeUnmount(() => {
       </label>
 
       <div class="ui-card ui-table-scroll">
-        <table class="ui-table ui-line-table lg:min-w-[44rem] lg:table-fixed" @keydown.tab="tabToAddLine($event, addLine)">
+        <table class="ui-table ui-line-table lg:min-w-[56rem] lg:table-fixed" @keydown.tab="tabToAddLine($event, addLine)">
           <thead class="hidden bg-muted lg:table-header-group">
             <tr>
               <th class="w-[18%] px-2 py-2 text-left font-medium">{{ t('documentLineAccount') }}</th>
               <th class="px-2 py-2 text-left font-medium">{{ t('documentLineDescription') }}</th>
               <th class="w-28 px-2 py-2 text-right font-medium">{{ t('expensesAmount') }}</th>
               <th class="w-[15%] px-2 py-2 text-left font-medium">{{ t('documentLineTax') }}</th>
-              <th v-if="companyFeatures.enabled('features_classes')" class="w-[8%] px-2 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
-              <th v-if="companyFeatures.enabled('features_locations')" class="w-[8%] px-2 py-2 text-left font-medium">{{ t('documentLineLocation') }}</th>
+              <th v-if="companyFeatures.enabled('features_classes')" class="w-26 px-2 py-2 text-left font-medium">{{ t('documentLineClass') }}</th>
+              <th v-if="companyFeatures.enabled('features_locations')" class="w-26 px-2 py-2 text-left font-medium">{{ t('documentLineLocation') }}</th>
               <th class="w-24 px-2 py-2 text-right font-medium">{{ t('documentTotal') }}</th>
               <th class="w-10 px-2 py-2"><span class="sr-only">Actions</span></th>
             </tr>
@@ -1323,7 +1325,7 @@ onBeforeUnmount(() => {
                 <input v-model="line.description" data-testid="line-description" :aria-label="t('documentLineDescription')" :placeholder="t('documentLineDescription')" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-2" type="text" />
               </td>
               <td class="block lg:table-cell px-2 py-2 align-top">
-                <input v-model="line.amount" data-testid="line-amount" :aria-label="t('expensesColAmount')" placeholder="0.00" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-2 text-right font-mono" type="text" inputmode="decimal" autocomplete="off" />
+                <input v-amount v-model="line.amount" data-testid="line-amount" :aria-label="t('expensesColAmount')" placeholder="0.00" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-2 text-right font-mono" type="text" inputmode="decimal" autocomplete="off" />
               </td>
               <td class="block lg:table-cell px-2 py-2 align-top">
                 <UiTaxCombo
@@ -1336,6 +1338,7 @@ onBeforeUnmount(() => {
                   @update:model-value="setLineTax(line, 'taxCodeId', $event)"
                 />
                 <input
+                  v-amount
                   v-model="line.taxOverride"
                   data-testid="line-tax-override"
                   class="mt-1 ui-field px-2 py-2 text-right font-mono"
@@ -1355,6 +1358,7 @@ onBeforeUnmount(() => {
                   @update:model-value="setLineTax(line, 'secondaryTaxCodeId', $event)"
                 />
                 <input
+                  v-amount
                   v-model="line.secondaryTaxOverride"
                   data-testid="line-secondary-tax-override"
                   class="mt-1 ui-field px-2 py-2 text-right font-mono"

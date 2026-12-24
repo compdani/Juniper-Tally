@@ -309,7 +309,7 @@ watch([company, () => props.statement], async ([slug], _, onCleanup) => {
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 class="text-2xl font-semibold">{{ statementLabel }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">Group accounts into custom sections with their own subtotal.</p>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">Group accounts into custom sections with their own subtotal.</p>
       </div>
       <div class="flex items-center gap-2">
         <RouterLink :to="`/${company}/reports/` + (statement === 'cash-flow' ? 'cash-flow' : statement)" class="ui-button ui-button-ghost">

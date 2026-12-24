@@ -167,7 +167,7 @@ func TestPayrollRoutesCalculatePostVoidAndAuthorize(t *testing.T) {
 		"line_order,public_id", 0, 0,
 		dbx.Params{"company": company.Id, "entry": payrollEntry.Id, "account": payrollBank.Id})
 	if err != nil || len(payrollBankLines) != 1 ||
-		payrollBankLines[0].GetString("memo") != "Payroll cheque "+strconv.FormatInt(100, 10) {
+		payrollBankLines[0].GetString("memo") != "Payroll check "+strconv.FormatInt(100, 10) {
 		t.Fatalf("payroll cheque bank memo = %+v, err=%v", payrollBankLines, err)
 	}
 	detail := doJSON(http.MethodGet, runURL, "", token, http.StatusOK)

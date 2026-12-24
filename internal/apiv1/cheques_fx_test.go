@@ -99,7 +99,7 @@ func TestChequeForeignCurrencyPosting(t *testing.T) {
 	if lines[0].GetString("memo") != "Utilities" || lines[1].GetString("memo") != "Supplies" ||
 		lines[2].GetString("memo") != "Customer refund" || lines[2].GetString("contact") != customer.Id ||
 		lines[3].GetString("memo") != "Input tax credit" || lines[3].GetString("contact") != "" ||
-		lines[4].GetString("memo") != "Cheque 4401" {
+		lines[4].GetString("memo") != "Check 4401" {
 		t.Fatalf("leg memo/contact mismatch: %#v", []string{
 			lines[0].GetString("memo"), lines[1].GetString("memo"), lines[2].GetString("memo"),
 			lines[2].GetString("contact"), lines[3].GetString("memo"), lines[3].GetString("contact"), lines[4].GetString("memo"),
@@ -126,7 +126,7 @@ func TestChequeForeignCurrencyPosting(t *testing.T) {
 	edited := journalLinesByPublicID(t, a, *reposted.JournalEntryID)
 	assertFXLine(t, edited[0], utilities.Id, 13000, 0, "USD", "1.3", 10000, 0)
 	assertFXLine(t, edited[1], usd.Id, 0, 13000, "USD", "1.3", 0, 10000)
-	if edited[0].GetString("memo") != "Earlier" || edited[1].GetString("memo") != "Cheque 4401" {
+	if edited[0].GetString("memo") != "Earlier" || edited[1].GetString("memo") != "Check 4401" {
 		t.Fatalf("reposted memo = %q / %q", edited[0].GetString("memo"), edited[1].GetString("memo"))
 	}
 	if bal := accountBalance(t, a, 201); bal != -13000 {

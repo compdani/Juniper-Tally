@@ -11,6 +11,7 @@ import {
   type PortalApi,
 } from './api'
 import PortalPDFButton from './PortalPDFButton.vue'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   slug: string
@@ -160,8 +161,8 @@ watch(() => props.slug, load)
                 :data-testid="`portal-pay-stub-row-${stub.id}`"
               >
                 <td class="whitespace-nowrap px-4 py-2 font-mono font-medium">{{ stub.pay_run_no }}</td>
-                <td class="whitespace-nowrap px-4 py-2">{{ stub.period_start }} – {{ stub.period_end }}</td>
-                <td class="whitespace-nowrap px-4 py-2">{{ stub.pay_date }}</td>
+                <td class="whitespace-nowrap px-4 py-2">{{ formatDate(stub.period_start) }} – {{ formatDate(stub.period_end) }}</td>
+                <td class="whitespace-nowrap px-4 py-2">{{ formatDate(stub.pay_date) }}</td>
                 <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ stub.hours }}</td>
                 <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ money(stub.gross_cents) }}</td>
                 <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums">{{ money(stub.employee_deductions_cents) }}</td>

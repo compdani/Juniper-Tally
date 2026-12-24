@@ -170,7 +170,7 @@ onMounted(load)
     <div class="mt-4 space-y-3">
       <Notice v-if="error && !editorOpen" kind="error" :message="error" />
       <Notice v-if="notice" kind="status" :message="notice" />
-      <div v-if="!editorOpen && (lock.blocked.value || lock.state.value === 'lost')" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+      <div v-if="!editorOpen && (lock.blocked.value || lock.state.value === 'lost')" class="rounded-lg border border-warning bg-warning-bg p-4 text-sm text-warning-foreground">
         <p class="font-medium">This style is being edited elsewhere.</p>
         <p class="mt-1">{{ lock.message.value }}</p>
         <button v-if="lock.blocked.value" type="button" :class="button" class="mt-3" data-testid="form-style-take-over" @click="takeOver">
@@ -183,7 +183,7 @@ onMounted(load)
     <form v-if="editorOpen" class="space-y-5 p-6" data-testid="form-style-editor" @submit.prevent="submit">
       <h2 class="text-lg font-semibold">{{ editing ? 'Edit form style' : 'New form style' }}</h2>
       <Notice v-if="error" kind="error" :message="error" />
-      <div v-if="lock.blocked.value || lock.state.value === 'lost'" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+      <div v-if="lock.blocked.value || lock.state.value === 'lost'" class="rounded-lg border border-warning bg-warning-bg p-4 text-sm text-warning-foreground">
         <p class="font-medium">This style is being edited elsewhere.</p>
         <p class="mt-1">{{ lock.message.value }}</p>
         <button v-if="lock.blocked.value" type="button" :class="button" class="mt-3" data-testid="form-style-take-over" @click="takeOver">

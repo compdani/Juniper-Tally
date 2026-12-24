@@ -14,6 +14,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { centsToDecimalString, formatCents, parseDecimalToCents, todayDateString } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import {
@@ -24,6 +25,7 @@ import {
   type BillPaymentWritePayload,
   type DocumentsApi,
 } from '@/documents/api'
+import { formatDate } from '@/format'
 
 const props = defineProps<{
   api?: DocumentsApi
@@ -221,7 +223,7 @@ function fillForm(payment: BillPaymentResult): void {
   formNumber.value = payment.payment_no
   formDate.value = payment.payment_date
   formAccount.value = payment.paid_from_account_id
-  formMethod.value = payment.payment_method_id ?? null
+  formMethod.value = payment.payment_method_id || null
   formReference.value = payment.reference ?? ''
   formMemo.value = payment.memo ?? ''
   applyAmounts.value = {}
@@ -454,8 +456,8 @@ onMounted(loadInitial)
 
 <template>
   <AppShell>
-    <RouterLink v-if="!isIndex" :to="`/${slug}/purchases/bill-payments`" class="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-      <UiIcon name="arrow-left" /> {{ t('billPaymentsTitle') }}
+    <RouterLink v-if="!isIndex" :to="`/${slug}/purchases/bill-payments`" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+      <UiIcon name="chevron-left" /> {{ t('billPaymentsTitle') }}
     </RouterLink>
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -465,7 +467,7 @@ onMounted(loadInitial)
         </h1>
         <p v-if="isIndex || isBatch" class="mt-1 text-sm text-muted-foreground">{{ t(isBatch ? 'billPaymentsBatchIntro' : 'billPaymentsIntro') }}</p>
         <template v-if="isShow && detail">
-          <p class="mt-1 text-sm text-muted-foreground">{{ detail.contact_name }} · {{ detail.payment_date }} · From {{ detail.paid_from_account_name }}</p>
+          <p class="mt-1 text-sm text-muted-foreground">{{ detail.contact_name }} · {{ formatDate(detail.payment_date) }} · From {{ detail.paid_from_account_name }}</p>
           <div class="mt-2 flex flex-wrap items-center gap-2">
             <UiBadge :tone="detail.status === 'draft' ? 'warning' : detail.status === 'posted' ? 'positive' : 'neutral'">{{ statusLabel(detail.status) }}</UiBadge>
             <UiBadge>{{ detail.payment_type === 'employee_reimbursement' ? 'Reimbursement' : 'Bill' }}</UiBadge>
@@ -568,11 +570,11 @@ onMounted(loadInitial)
               <td colspan="7" class="px-3 py-6 text-center text-muted-foreground">{{ t('billPaymentsEmpty') }}</td>
             </tr>
             <tr v-for="payment in payments" :key="payment.id" class="border-t border-border">
-              <td class="px-3 py-2 whitespace-nowrap">{{ payment.payment_date }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(payment.payment_date) }}</td>
               <td class="px-3 py-2 font-mono">
                 <RouterLink
                   :to="{ name: 'purchases-bill-payments-show', params: { company: slug, id: String(payment.id) } }"
-                  class="whitespace-nowrap underline"
+                  class="text-primary hover:underline whitespace-nowrap"
                 >
                   {{ payment.payment_no }}
                 </RouterLink>
@@ -685,7 +687,7 @@ onMounted(loadInitial)
         </label>
       </div>
 
-      <div v-if="creditSummary && formContact" class="mt-4 rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-100" data-testid="payment-credit-summary">
+      <div v-if="creditSummary && formContact" class="mt-4 rounded-lg border border-positive bg-positive-bg p-4 text-positive" data-testid="payment-credit-summary">
         <p class="font-medium">
           This {{ creditPayee }} has {{ formatCents(creditSummary.credit_cents) }} in available credit.
           <RouterLink
@@ -718,18 +720,19 @@ onMounted(loadInitial)
             </tr>
             <tr v-for="bill in openBills" :key="bill.bill_id" class="border-t border-border">
               <td class="px-3 py-2 whitespace-nowrap font-mono">{{ bill.bill_no }}</td>
-              <td class="px-3 py-2 whitespace-nowrap">{{ bill.due_date }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(bill.due_date) }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ formatCents(bill.balance_cents) }}</td>
               <td class="px-3 py-2">
                 <div class="flex items-center justify-end gap-2">
                   <input
+                    v-amount
                     :value="applyAmounts[bill.bill_id] ?? ''"
                     :data-testid="`bill-payment-apply-${bill.bill_id}`"
                     class="w-32 rounded-md border border-border bg-card px-2 py-1 text-right font-mono"
                     inputmode="decimal"
                     @input="applyAmounts = { ...applyAmounts, [bill.bill_id]: ($event.target as HTMLInputElement).value }"
                   />
-                  <button type="button" class="text-xs underline" @click="openBillApply(bill.bill_id, bill.balance_cents)">
+                  <button type="button" class="text-primary hover:underline text-xs" @click="openBillApply(bill.bill_id, bill.balance_cents)">
                     {{ t('billPaymentsFull') }}
                   </button>
                   <button
@@ -819,7 +822,7 @@ onMounted(loadInitial)
                   <RouterLink
                     v-if="application.bill_id"
                     :to="detail.payment_type === 'employee_reimbursement' ? `/${slug}/reimbursements/${application.bill_id}` : `/${slug}/purchases/bills/${application.bill_id}`"
-                    class="underline"
+                    class="text-primary hover:underline"
                   >{{ application.bill_no || application.bill_id }}</RouterLink>
                   <span v-else>{{ application.bill_no || '—' }}</span>
                 </td>
@@ -882,18 +885,19 @@ onMounted(loadInitial)
             <tr v-for="bill in options?.open_bills ?? []" :key="bill.bill_id" class="border-t border-border">
               <td class="px-3 py-2">{{ bill.vendor_name }}</td>
               <td class="px-3 py-2 whitespace-nowrap font-mono">{{ bill.bill_no }}</td>
-              <td class="px-3 py-2 whitespace-nowrap">{{ bill.due_date }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(bill.due_date) }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ formatCents(bill.balance_cents) }}</td>
               <td class="px-3 py-2">
                 <div class="flex items-center justify-end gap-2">
                   <input
+                    v-amount
                     :value="batchAmounts[bill.bill_id] ?? ''"
                     :data-testid="`batch-apply-${bill.bill_id}`"
                     class="w-32 rounded-md border border-border bg-card px-2 py-1 text-right font-mono"
                     inputmode="decimal"
                     @input="batchAmounts = { ...batchAmounts, [bill.bill_id]: ($event.target as HTMLInputElement).value }"
                   />
-                  <button type="button" class="text-xs underline" @click="openBatchFull(bill.bill_id, bill.balance_cents)">
+                  <button type="button" class="text-primary hover:underline text-xs" @click="openBatchFull(bill.bill_id, bill.balance_cents)">
                     {{ t('billPaymentsFull') }}
                   </button>
                 </div>

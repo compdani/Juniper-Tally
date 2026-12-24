@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatDate } from '@/format'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -619,7 +620,7 @@ describe('InventoryView', () => {
     expect(wrapper.get('[data-testid="valuation-row-2"]').text()).toContain('4')
     expect(wrapper.get('[data-testid="valuation-value-2"]').text()).toBe('20.00')
     expect(wrapper.get('[data-testid="valuation-layer-11"]').text()).toBe(
-      '2026-03-01 · 4/10 · 5.00',
+      `${formatDate('2026-03-01')} · 4/10 · 5.00`,
     )
   })
 

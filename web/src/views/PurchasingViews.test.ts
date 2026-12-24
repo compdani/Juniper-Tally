@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { chooseCombo, comboValue, openCombo } from '@/components/ui/comboTestUtils'
+import { formatDate } from '@/format'
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -285,7 +286,7 @@ describe('PurchaseOrdersView', () => {
     const { wrapper } = await mountPurchase(fake, '/acme/purchase-orders/7')
     const row = wrapper.get('[data-testid="linked-bill-row"]')
     expect(row.get('a').attributes('href')).toBe('/acme/purchases/bills/30')
-    expect(row.findAll('td').map((cell) => cell.text())).toEqual(['BILL-/2', '2026-08-10', '123.45', 'Draft'])
+    expect(row.findAll('td').map((cell) => cell.text())).toEqual(['BILL-/2', formatDate('2026-08-10'), '123.45', 'Draft'])
   })
 
   it('keeps Create bill outside the open order’s secondary actions menu', async () => {
@@ -316,7 +317,7 @@ describe('PurchaseOrdersView', () => {
   it('shows the received, billed, and backordered quantities and creates a draft bill', async () => {
     const fake = makeFake()
     const { wrapper, router } = await mountPurchase(fake, '/acme/purchase-orders/7')
-    expect(wrapper.get('[data-testid="purchase-order-detail"]').text()).toContain('4.0000')
+    expect(wrapper.get('[data-testid="purchase-order-detail"] tbody tr').findAll('td').slice(1, 4).map((cell) => cell.text())).toEqual(['10', '4', '6'])
     await wrapper.get('[data-testid="receive-purchase-order"]').trigger('click')
     await wrapper.get('[data-testid="confirm-receive"]').trigger('click')
     await flushPromises()

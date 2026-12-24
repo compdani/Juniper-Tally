@@ -16,7 +16,7 @@ import UiContactCombo from '@/components/ui/UiContactCombo'
 import UiItemCombo from '@/components/ui/UiItemCombo'
 import { comboOptions } from '@/components/ui/comboOptions'
 import UiIcon from '@/components/ui/UiIcon.vue'
-import { documentStatusLabel } from '@/format'
+import { documentStatusLabel, trimQuantity, formatDate } from '@/format'
 import { usableDefaultTaxCodeId } from '@/documents/taxDefaults'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
 import { computed, ref, watch } from 'vue'
@@ -31,6 +31,7 @@ import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import { vAmount } from '@/components/ui/amountInput'
 import {
   documentsApi,
   DocumentsApiError,
@@ -402,7 +403,7 @@ function removeLine(index: number): void {
 }
 
 function loadForm(value: InvoiceResult | null, opts: SalesDocumentOptions): void {
-  customer.value = value?.contact_id ?? null
+  customer.value = value?.contact_id || null
   newCustomerName.value = ''
   number.value = value?.invoice_no ?? opts.next_invoice_number ?? ''
   date.value = value?.invoice_date ?? opts.today
@@ -415,7 +416,7 @@ function loadForm(value: InvoiceResult | null, opts: SalesDocumentOptions): void
   fob.value = value?.fob ?? ''
   trackingNo.value = value?.tracking_no ?? ''
   customerMessage.value = value?.customer_message ?? ''
-  formStyleID.value = value?.form_style_id ?? (value ? null : (opts.default_form_style_id ?? null))
+  formStyleID.value = value?.form_style_id || (value ? null : (opts.default_form_style_id || null))
   documentDiscountPct.value = value?.document_discount_pct ?? ''
   templateID.value = null
   memo.value = value?.memo ?? ''
@@ -425,7 +426,7 @@ function loadForm(value: InvoiceResult | null, opts: SalesDocumentOptions): void
     account_id: line.account_id || null,
     description: line.description,
     service_date: line.service_date ?? '',
-    quantity: line.quantity,
+    quantity: trimQuantity(line.quantity),
     unit_price: centsToDecimalString(line.unit_price_cents),
     tax: line.tax_code_id || line.secondary_tax_code_id ? '' : centsToDecimalString(line.line_tax_cents),
     tax_code_id: line.tax_code_id || null,
@@ -605,13 +606,6 @@ function payload() {
     memo: memo.value.trim(),
     lines: bodyLines,
   }
-}
-
-function trimQuantity(raw: string): string {
-  const value = raw.trim()
-  if (!value.includes('.')) return value
-  const trimmed = value.replace(/0+$/, '').replace(/\.$/, '')
-  return trimmed || '0'
 }
 
 function blankLine(line: Line): boolean {
@@ -848,7 +842,7 @@ function openRefund(): void {
   if (!current || !options.value) return
   refunding.value = true
   refundError.value = ''
-  refundSource.value = current.overpayments?.[0]?.receipt_id ?? null
+  refundSource.value = current.overpayments?.[0]?.receipt_id || null
   refundMethod.value = 'card'
   refundAmount.value = centsToDecimalString(current.overpayments?.[0]?.remaining_cents ?? 0)
   refundDate.value = options.value.today
@@ -900,7 +894,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
     <RouterLink v-if="!listing" :to="{ name: 'sales-invoices', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
       <UiIcon name="chevron-left" /> Invoices
     </RouterLink>
-    <UiPageHeader :title="listing ? 'Invoices' : editing ? 'Edit invoice' : form ? 'New invoice' : (invoice ? `Invoice ${invoice.invoice_no}` : 'Invoice')" :description="listing ? 'Customer invoices.' : !form && invoice ? [invoice.contact_name, invoice.invoice_date].filter(Boolean).join(' · ') : undefined">
+    <UiPageHeader :title="listing ? 'Invoices' : editing ? 'Edit invoice' : form ? 'New invoice' : (invoice ? `Invoice ${invoice.invoice_no}` : 'Invoice')" :description="listing ? 'Customer invoices.' : !form && invoice ? [invoice.contact_name, formatDate(invoice.invoice_date)].filter(Boolean).join(' · ') : undefined">
       <SalesFieldMenu v-if="form && options" prefix="invoice" :options="fieldOptions" :visible="showField"
         :disabled="busy || lock.blocked.value" :read-only="!fieldWrite.canWrite.value || fieldWrite.saving.value" @change="toggleField" />
       <div v-if="listing || (invoice && !form)" class="flex flex-wrap items-center gap-2">
@@ -963,15 +957,15 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
             <th role="columnheader" class="p-3">Actions</th>
           </tr></thead>
           <tbody role="rowgroup">
-            <tr role="row" v-for="row in visibleRows" :key="row.id" class="border-t border-border align-top" :data-testid="`invoice-row-${row.id}`">
-              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap">{{ row.invoice_date }}</td>
+            <tr role="row" v-for="row in visibleRows" :key="row.id" class="border-t border-border" :data-testid="`invoice-row-${row.id}`">
+              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap">{{ formatDate(row.invoice_date) }}</td>
               <td role="cell" data-card="title" class="p-3 font-medium">
                 <RouterLink class="text-primary hover:underline whitespace-nowrap" :to="{ name: 'sales-invoices-show', params: { ...params, id: row.id } }">
                   {{ row.invoice_no }}
                 </RouterLink>
               </td>
               <td role="cell" data-card="customer" class="p-3">{{ row.contact_name || row.contact_id }}</td>
-              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap"><span class="lg:hidden">Due </span>{{ row.due_date }}</td>
+              <td role="cell" data-card="detail" class="p-3 whitespace-nowrap"><span class="lg:hidden">Due </span>{{ formatDate(row.due_date) }}</td>
               <td role="cell" data-card="amount" class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(row.total_cents) }}</td>
               <td role="cell" data-card="amount" class="p-3 whitespace-nowrap text-right tabular-nums"><span class="mr-1 text-xs text-muted-foreground lg:hidden">Bal</span>{{ formatCents(balanceOf(row)) }}</td>
               <td role="cell" data-card="badge" class="p-3">
@@ -1130,7 +1124,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
                 <td role="cell">
                   <label class="block min-w-0 text-sm">
                     <span class="sales-line-label">Unit price</span>
-                    <input v-model="line.unit_price" data-testid="invoice-line-unit-price" inputmode="decimal" :class="field" class="text-right tabular-nums">
+                    <input v-amount v-model="line.unit_price" data-testid="invoice-line-unit-price" inputmode="decimal" :class="field" class="text-right tabular-nums">
                   </label>
                 </td>
                 <td role="cell" v-if="showField('show_discount_column')">
@@ -1156,7 +1150,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
                     <summary class="cursor-pointer text-muted-foreground">Tax details</summary>
                     <div class="mt-1 space-y-2">
                       <label v-if="showField('show_tax_column')" class="block min-w-0 text-xs">Tax amount (uncoded)
-                        <input v-model="line.tax" data-testid="invoice-line-tax" inputmode="decimal" :class="field">
+                        <input v-amount v-model="line.tax" data-testid="invoice-line-tax" inputmode="decimal" :class="field">
                       </label>
                       <label v-if="showField('show_tax_column')" class="block min-w-0 text-xs">Second tax
                         <UiCombo v-model="line.secondary_tax_code_id" data-testid="invoice-line-secondary-tax" :class="field"
@@ -1227,13 +1221,13 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
     <section v-else-if="invoice" class="mt-5 space-y-4">
       <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm wrap-anywhere sm:grid-cols-4">
         <div><dt class="text-muted-foreground">Customer</dt><dd>{{ invoice.contact_name || invoice.contact_id }}</dd></div>
-        <div><dt class="text-muted-foreground">Date</dt><dd>{{ invoice.invoice_date }}</dd></div>
-        <div><dt class="text-muted-foreground">Due</dt><dd>{{ invoice.due_date }}</dd></div>
+        <div><dt class="text-muted-foreground">Date</dt><dd>{{ formatDate(invoice.invoice_date) }}</dd></div>
+        <div><dt class="text-muted-foreground">Due</dt><dd>{{ formatDate(invoice.due_date) }}</dd></div>
         <div><dt class="text-muted-foreground">Status</dt><dd class="capitalize">{{ documentStatusLabel(invoice.status) }}</dd></div>
         <div v-if="invoice.sales_rep_id"><dt class="text-muted-foreground">Sales rep</dt><dd>{{ invoice.sales_rep_name || invoice.sales_rep_id }}</dd></div>
         <div v-if="invoice.terms_id"><dt class="text-muted-foreground">Terms</dt><dd>{{ invoice.terms_name || invoice.terms_id }}</dd></div>
         <div v-if="invoice.customer_po"><dt class="text-muted-foreground">Customer PO</dt><dd>{{ invoice.customer_po }}</dd></div>
-        <div v-if="invoice.ship_date"><dt class="text-muted-foreground">Ship date</dt><dd>{{ invoice.ship_date }}</dd></div>
+        <div v-if="invoice.ship_date"><dt class="text-muted-foreground">Ship date</dt><dd>{{ formatDate(invoice.ship_date) }}</dd></div>
         <div v-if="invoice.ship_via"><dt class="text-muted-foreground">Ship via</dt><dd>{{ invoice.ship_via }}</dd></div>
         <div v-if="invoice.fob"><dt class="text-muted-foreground">FOB</dt><dd>{{ invoice.fob }}</dd></div>
         <div v-if="invoice.tracking_no"><dt class="text-muted-foreground">Tracking #</dt><dd>{{ invoice.tracking_no }}</dd></div>
@@ -1253,9 +1247,9 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
           <tbody>
             <tr v-for="line in invoice.lines" :key="line.id" class="border-t border-border">
               <td class="p-3">{{ line.description }}</td>
-              <td class="p-3">{{ line.service_date || '—' }}</td>
+              <td class="p-3">{{ formatDate(line.service_date) || '—' }}</td>
               <td class="p-3">{{ accountName(line.account_id) }}</td>
-              <td class="p-3 text-right">{{ line.quantity }}</td>
+              <td class="p-3 text-right">{{ trimQuantity(line.quantity) }}</td>
               <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(line.unit_price_cents) }}</td>
               <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(line.line_tax_cents + (line.secondary_tax_cents ?? 0)) }}</td>
               <td class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(line.line_total_cents) }}</td>
@@ -1282,10 +1276,10 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
             <tbody>
               <tr v-for="row in invoice.payment_schedule.requests" :key="row.id" class="border-t border-border" data-testid="schedule-row">
                 <td class="px-2 py-2">{{ row.label }}</td>
-                <td class="px-2 py-2 text-muted-foreground whitespace-nowrap">{{ row.due_date || '' }}</td>
+                <td class="px-2 py-2 text-muted-foreground whitespace-nowrap">{{ formatDate(row.due_date) }}</td>
                 <td class="px-2 py-2 whitespace-nowrap text-right font-mono tabular-nums">{{ formatCents(row.amount_cents) }}</td>
                 <td class="px-2 py-2 text-right">
-                  <span :class="row.status === 'paid' ? 'text-green-700' : row.status === 'cancelled' ? 'text-muted-foreground' : 'text-amber-700'">{{ documentStatusLabel(row.status) }}</span>
+                  <span :class="row.status === 'paid' ? 'text-positive' : row.status === 'cancelled' ? 'text-muted-foreground' : 'text-warning-foreground'">{{ documentStatusLabel(row.status) }}</span>
                 </td>
               </tr>
             </tbody>
@@ -1293,7 +1287,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
           <p v-else class="text-sm text-muted-foreground">No payment schedule. Add deposit or progress milestones for this invoice.</p>
         </div>
         <div v-else class="space-y-3 p-4">
-          <p v-if="scheduleError" class="text-sm text-red-600" data-testid="schedule-error">{{ scheduleError }}</p>
+          <p v-if="scheduleError" class="text-sm text-destructive" data-testid="schedule-error">{{ scheduleError }}</p>
           <div v-for="(milestone, index) in milestones" :key="milestone.key" class="grid grid-cols-1 gap-2 sm:grid-cols-12" data-testid="milestone-edit-row">
             <input v-model="milestone.label" placeholder="e.g. 50% deposit" :class="[field, 'sm:col-span-4']">
             <select v-model="milestone.type" :class="[field, 'sm:col-span-3']">
@@ -1317,7 +1311,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
           <ul class="mt-2 space-y-1 text-sm">
             <li v-for="payment in invoice.payments" :key="payment.application_id" class="flex justify-between">
               <RouterLink class="text-primary hover:underline" :to="{ name: 'receipts-show', params: { ...params, id: payment.receipt_id } }">
-                {{ payment.receipt_no }} · {{ payment.receipt_date }}<span v-if="payment.payment_method"> · {{ payment.payment_method }}</span>
+                {{ payment.receipt_no }} · {{ formatDate(payment.receipt_date) }}<span v-if="payment.payment_method"> · {{ payment.payment_method }}</span>
               </RouterLink>
               <span class="tabular-nums">{{ formatCents(payment.amount_cents) }}</span>
             </li>
@@ -1329,7 +1323,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
           <ul class="mt-2 space-y-1 text-sm">
             <li v-for="payment in invoice.overpayments" :key="payment.receipt_id" class="flex justify-between">
               <RouterLink class="text-primary hover:underline" :to="{ name: 'receipts-show', params: { ...params, id: payment.receipt_id } }">
-                {{ payment.receipt_no }} · {{ payment.receipt_date }}<span v-if="payment.payment_method"> · {{ payment.payment_method }}</span>
+                {{ payment.receipt_no }} · {{ formatDate(payment.receipt_date) }}<span v-if="payment.payment_method"> · {{ payment.payment_method }}</span>
               </RouterLink>
               <span class="tabular-nums">{{ formatCents(payment.remaining_cents) }}</span>
             </li>
@@ -1348,7 +1342,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
             <input v-model="payDate" type="date" required :class="field">
           </label>
           <label class="text-sm">Amount
-            <input v-model="payAmount" inputmode="decimal" required :class="field">
+            <input v-amount v-model="payAmount" inputmode="decimal" required :class="field">
           </label>
           <label class="text-sm">Deposit to
             <UiAccountCombo v-model="payDeposit" required :class="field"
