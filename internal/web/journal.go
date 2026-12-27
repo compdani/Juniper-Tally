@@ -166,6 +166,8 @@ func journalAPIError(e *core.RequestEvent, err error) error {
 		return e.Error(http.StatusConflict, "The journal state, revision, or idempotency key conflicts with this command.", nil)
 	case errors.Is(err, ledger.ErrPeriodLocked):
 		return e.Error(http.StatusLocked, "The selected posting period is locked.", nil)
+	case errors.Is(err, ledger.ErrTaxPeriodFiled):
+		return e.Error(http.StatusLocked, "This entry changes a sales tax period that's already filed. Use a date after that period, or void the return first.", nil)
 	case errors.Is(err, ledger.ErrWarningConfirmation):
 		return e.Error(http.StatusConflict, "Confirm the backdated journal warning before continuing.", nil)
 	default:

@@ -108,6 +108,26 @@ describe('portal dashboard', () => {
     expect(wrapper.find('[data-testid="portal-pay-now"]').exists()).toBe(false)
   })
 
+  it('shows one total per currency and the credit taken off', async () => {
+    const fake = makeApi({
+      ...listResponse(),
+      totals: [
+        { currency_code: 'USD', open_cents: 7000, credit_cents: 2500, total_due_cents: 4500 },
+        { currency_code: 'EUR', open_cents: 3000, credit_cents: 0, total_due_cents: 3000 },
+      ],
+      total_due_cents: 4500,
+    })
+    const wrapper = await mountDashboard(fake.api)
+
+    const total = wrapper.get('[data-testid="portal-total-due"]').text()
+    expect(total).toContain('45.00')
+    expect(total).toContain('30.00')
+    expect(total).toContain('EUR')
+    expect(wrapper.findAll('[data-testid="portal-credit"]').map((note) => note.text())).toEqual([
+      'After 25.00 USD credit on your account',
+    ])
+  })
+
   it('shows paid invoices under the all-invoices filter', async () => {
     const fake = makeApi()
     const wrapper = await mountDashboard(fake.api)

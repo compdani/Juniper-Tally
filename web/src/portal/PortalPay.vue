@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { formatCents } from '@/accounting/api'
 import Notice from '@/components/Notice.vue'
@@ -13,11 +13,12 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const router = useRouter()
+const usdCredit = computed(() => state.value?.totals?.find((total) => total.currency_code === 'USD')?.credit_cents ?? 0)
 
 async function load(): Promise<void> {
   try {
     state.value = await (props.api ?? createPortalApi('customer')).listCustomerInvoices(props.slug)
-    if (state.value.total_due_cents <= 0) {
+    if ((state.value.payable_cents ?? state.value.total_due_cents) <= 0 && state.value.total_due_cents <= 0) {
       await router.replace({ name: 'customer-home', params: { company: props.slug } })
     }
   } catch {
@@ -58,6 +59,9 @@ onMounted(load)
     <template v-else-if="state">
       <div v-if="state.payments_enabled && (state.payable_cents ?? 0) > 0" class="ui-card space-y-4 p-5">
         <p class="text-sm">Paying <span class="font-mono text-base font-semibold tabular-nums">{{ formatCents(state.payable_cents ?? 0) }} USD</span></p>
+        <p v-if="usdCredit > 0" class="text-sm text-muted-foreground" data-testid="portal-pay-credit">
+          This pays your open invoices in full. Your {{ formatCents(usdCredit) }} USD credit isn’t taken off. To use it, contact {{ state.company.name }} first.
+        </p>
         <button
           type="button"
           class="ui-button ui-button-primary"

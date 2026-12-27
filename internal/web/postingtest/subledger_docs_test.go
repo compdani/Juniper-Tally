@@ -342,8 +342,14 @@ func TestSubledgerForeignBillRoutesAndHomeAging(t *testing.T) {
 		t.Fatalf("unexpected posted payment: %s", resp.Body)
 	}
 	env.doJSON(http.MethodPost, paymentPath+"/actions/void", "", purchasing, http.StatusOK)
-	result, err := env.service.AgingReport(context.Background(), env.actor, env.company.Id, "2026-02-15", ledger.AgingPayable)
-	if err != nil || result.Totals.Total != 14175 {
-		t.Fatalf("void did not restore the foreign bill carrying value: %+v, %v", result, err)
+	// The payment still counted on 2026-02-15; the void reopens the bill from today.
+	for _, want := range []struct {
+		asOf  string
+		total ledger.Cents
+	}{{"2026-02-15", 0}, {time.Now().AddDate(0, 0, 2).Format(time.DateOnly), 14175}} {
+		result, err := env.service.AgingReport(context.Background(), env.actor, env.company.Id, want.asOf, ledger.AgingPayable)
+		if err != nil || result.Totals.Total != want.total {
+			t.Fatalf("aging as of %s = %+v, %v, want %d", want.asOf, result, err, want.total)
+		}
 	}
 }

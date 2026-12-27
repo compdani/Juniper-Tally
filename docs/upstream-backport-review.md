@@ -15,7 +15,7 @@ Upstream: <https://github.com/lineledger/lineledger/releases/tag/v1.6.0>
 
 ## Done
 
-Implemented 2026-12-27 with tests: **38, 39, 40, 41, 24 and 1-8** (committed in `6dfd2da3`), then **9, 14, 17, 22 and 43-47** (not yet committed). The tables below keep the original findings. Where the result differs:
+Implemented 2026-12-27 with tests: **38, 39, 40, 41, 24 and 1-8** (committed in `6dfd2da3`), then **9, 14, 17, 22 and 43-47** (committed in `cb995604`), then **10-13, 15, 16, 18-21 and 23** (not yet committed). The tables below keep the original findings. Where the result differs:
 
 - **38:** `payroll:check-accounts [company]` lists unrelated accounts payroll already posted to. It only reports.
 - **41:** Only the customer portal was affected. The employee portal already checked the mailbox.
@@ -27,7 +27,18 @@ Implemented 2026-12-27 with tests: **38, 39, 40, 41, 24 and 1-8** (committed in 
 - **7:** The API doesn't send line ids, so its lines are matched by item, account and description. Editing an invoice above the ordered quantity is not refused.
 - **8:** Purchase orders ignored line discounts on bills entirely. They now carry them, shared by quantity.
 - **9:** If the books are now locked for the statement's month, the correction is refused. It used to post today instead.
+- **10:** Any journal line on a tax agency's payable account counts, with or without a tax code, because the return counts it too.
+- **11:** Closed amounts are also given back when a manual journal or customer refund uses up the credit.
+- **12:** Applies to generated drafts and to months posted from the asset page. Selling or retiring an asset still ignores drafts that aren't posted yet.
+- **13:** Covers every document that has a fund, not only sales receipts and expenses.
 - **14:** Covers invoices and sales receipts, not credit memos. A free invoice shows as paid. It gets a journal entry only when there is a discount or stock cost to record. A sale already in the ledger can't be edited down to nothing; it has to be voided.
+- **15:** Stock already received keeps its saved unit cost. Its last unit out takes whatever value is left.
+- **16:** Lines that didn't change keep their stock as it was. Cutting a bill below what has already been sold is still refused.
+- **18:** Applies to purchase reports too. Foreign documents count at the rate they posted at.
+- **19:** A document or payment voided later still counts on the earlier date.
+- **20:** The portal shows one total per currency, less unused credit. Online payment still charges open invoices in full, and the page says so.
+- **21:** An import with dates like 01/05/2026 throughout now asks for the date order, with the detected columns filled in. Saving a profile avoids the question next time. A separate DR/CR marker column beside an unsigned amount is still not read.
+- **23:** The guard applies to contacts with a foreign currency; contacts without one can still be billed in any. Leftover value on an emptied foreign account goes to Exchange Gain/Loss for good, but receivables and payables wait until no documents are open in that currency.
 - **22:** Only the REST API was affected. `customer_po` on invoices, and `reference` and `payment_method_id` on receipts, are kept too. A credit memo's customer message, which the API can't send, was erased by every API edit and is now kept. Bills and other documents still clear what is left out.
 - **43:** There is no separate no-reply setting. To send from `no-reply@`, make that the sender address.
 - **47:** Also covers vendor credits. It fills only lines without an account, when the vendor is chosen.
@@ -37,7 +48,7 @@ Implemented 2026-12-27 with tests: **38, 39, 40, 41, 24 and 1-8** (committed in 
 
 1. **Wrong postings and access:** done.
 2. **Small fixes:** done.
-3. **Remaining bugs:** 10-13, 15, 16, 18-21, 23.
+3. **Remaining bugs:** done.
 4. **Features:** 52, 53, 26, 28, 29, then whichever others are wanted.
 
 ## A. Bugs found here

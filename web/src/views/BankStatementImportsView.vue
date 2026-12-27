@@ -55,7 +55,13 @@ import { formatDate } from '@/format'
 
 const MAX_BYTES = 20 * 1024 * 1024
 
-const DATE_FORMATS = ['Y-m-d', 'm/d/Y', 'd/m/Y', 'd-M-Y', 'M d, Y'] as const
+const DATE_FORMATS = [
+  'Y-m-d', 'Y/m/d', 'Ymd',
+  'm/d/Y', 'd/m/Y', 'm/d/y', 'd/m/y',
+  'm-d-Y', 'd-m-Y', 'm-d-y', 'd-m-y',
+  'm.d.Y', 'd.m.Y', 'm.d.y', 'd.m.y',
+  'd M Y', 'd-M-Y', 'd-M-y', 'M d, Y', 'M d Y',
+]
 
 const props = defineProps<{
   api?: BankStatementImportApi
@@ -362,6 +368,11 @@ function periodLabel(row: { statement_begin_date?: string; statement_end_date?: 
   }
   return formatDate(row.statement_begin_date || row.statement_end_date) || t('statementImportPeriodUnknown')
 }
+
+// A detected or saved format may be one the list doesn't offer.
+const dateFormats = computed(() =>
+  DATE_FORMATS.includes(mapping.value.dateFormat) ? DATE_FORMATS : [mapping.value.dateFormat, ...DATE_FORMATS],
+)
 
 function seedMapping(result: BankStatementImportResult): void {
   const existing = result.mapping
@@ -1907,7 +1918,7 @@ onMounted(() => {
             <div>
               <label for="map-date-format" class="block text-sm font-medium">{{ t('statementImportDateFormat') }}</label>
               <select id="map-date-format" v-model="mapping.dateFormat" class="ui-field mt-1 h-10 px-3 text-sm" data-testid="map-date-format">
-                <option v-for="format in DATE_FORMATS" :key="format" :value="format">{{ format }}</option>
+                <option v-for="format in dateFormats" :key="format" :value="format">{{ format }}</option>
               </select>
             </div>
             <div>

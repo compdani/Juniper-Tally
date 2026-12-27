@@ -1,9 +1,6 @@
 package ledger
 
 import (
-	"fmt"
-
-	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 )
@@ -111,23 +108,9 @@ func CheckMCPWriteLocks(app core.App, tenant *access.AuthorizedTenant, date stri
 		if account == nil {
 			return ErrDocumentNotFound
 		}
-		agencies, err := app.FindRecordsByFilter(CollectionTaxAgencies, "company = {:company} && liability_account = {:account}",
-			"", 0, 0, dbx.Params{"company": company, "account": account.Id})
-		if err != nil {
+		if err := addLiabilityAccountAgencies(app, company, account.Id, agencyIDs); err != nil {
 			return err
 		}
-		for _, agency := range agencies {
-			agencyIDs[agency.Id] = true
-		}
 	}
-	for agency := range agencyIDs {
-		covered, err := filedReturnCoversDate(app, company, agency, date)
-		if err != nil {
-			return err
-		}
-		if covered {
-			return fmt.Errorf("%w: %s", ErrTaxPeriodFiled, date)
-		}
-	}
-	return nil
+	return ensureTaxAgenciesOpen(app, company, agencyIDs, date)
 }

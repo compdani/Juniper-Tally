@@ -239,6 +239,14 @@ func (s *Service) SaveVendorCredit(ctx context.Context, actor *access.Principal,
 			if vendorCreditNo == "" {
 				vendorCreditNo = rec.GetString("vendor_credit_no")
 			}
+			// Check the saved lines while they are still there.
+			if rec.GetString("journal_entry") != "" {
+				for _, date := range []string{rec.GetString("vendor_credit_date"), string(creditDate)} {
+					if err := ensureVendorCreditTaxesOpen(txApp, tenant.Company.Id, rec, date); err != nil {
+						return err
+					}
+				}
+			}
 			if _, err := txApp.DB().NewQuery("DELETE FROM " + CollectionVendorCreditLines + " WHERE vendor_credit = {:credit}").
 				Bind(dbx.Params{"credit": rec.Id}).Execute(); err != nil {
 				return fmt.Errorf("clear vendor credit lines: %w", err)
@@ -304,12 +312,6 @@ func (s *Service) SaveVendorCredit(ctx context.Context, actor *access.Principal,
 			rec.Set("company", tenant.Company.Id)
 			rec.Set("status", "draft")
 			rec.Set("is_opening_balance", false)
-		}
-
-		if rec.GetString("journal_entry") != "" {
-			if err := ensureVendorCreditTaxesOpen(txApp, tenant.Company.Id, rec, string(creditDate)); err != nil {
-				return err
-			}
 		}
 
 		rec.Set("contact", contactRec.Id)
@@ -444,6 +446,9 @@ func resolveVendorCreditCurrency(txApp core.App, company *core.Record, contact, 
 	}
 	if code == home {
 		code = ""
+	}
+	if err := ensureContactCurrency(company, contact, code); err != nil {
+		return "", "", err
 	}
 	if code == "" {
 		if strings.TrimSpace(inputRate) != "" {
@@ -601,6 +606,10 @@ func repostPostedVendorCreditInTx(txApp core.App, tenant *access.AuthorizedTenan
 		return err
 	}
 	memo := "Vendor credit " + rec.GetString("vendor_credit_no") + " — " + vendorCreditDisplayName(txApp, rec)
+	controls, err := journalControlContacts(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, creditDate, memo, plan.jLines, plan.taxCodeIDs); err != nil {
 		return err
 	}
@@ -617,6 +626,9 @@ func repostPostedVendorCreditInTx(txApp core.App, tenant *access.AuthorizedTenan
 		rec.Set("home_total_cents", int64(plan.controlHome))
 	}
 	if err := txApp.Save(rec); err != nil {
+		return err
+	}
+	if err := releaseEditedJournal(txApp, tenant, controls, journalID, time.Now().UTC()); err != nil {
 		return err
 	}
 	after, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)
@@ -766,6 +778,7 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 		descriptions []string
 		class        string
 		location     string
+		fund         string
 	}
 	legOrder := make([]string, 0, len(lineRecs))
 	legsByAcc := make(map[string]*expenseLeg, len(lineRecs))
@@ -796,11 +809,11 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 		if err != nil {
 			return vendorCreditPostingPlan{}, err
 		}
-		grp, ok := legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")]
+		grp, ok := legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")+":"+lr.GetString("fund")]
 		if !ok {
-			grp = &expenseLeg{account: acc, class: lr.GetString("class"), location: lr.GetString("location")}
-			legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")] = grp
-			legOrder = append(legOrder, acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location"))
+			grp = &expenseLeg{account: acc, class: lr.GetString("class"), location: lr.GetString("location"), fund: lr.GetString("fund")}
+			legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")+":"+lr.GetString("fund")] = grp
+			legOrder = append(legOrder, acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")+":"+lr.GetString("fund"))
 		}
 		// Tax that was part of the bill's cost comes back out of the same account.
 		grossUp, lineTaxes, err := billLineTaxLegs(txApp, book, company, lr)
@@ -844,6 +857,8 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 		memo     string
 		class    string
 		location string
+		fund     string
+		agency   string
 	}
 	legs := make([]signedLeg, 0, len(legOrder)+len(taxLegs))
 	for _, legKey := range legOrder {
@@ -851,13 +866,13 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 		if grp.cents == 0 {
 			continue
 		}
-		legs = append(legs, signedLeg{account: grp.account, foreign: grp.cents, memo: joinLineDescriptions(grp.descriptions), class: grp.class, location: grp.location})
+		legs = append(legs, signedLeg{account: grp.account, foreign: grp.cents, memo: joinLineDescriptions(grp.descriptions), class: grp.class, location: grp.location, fund: grp.fund})
 	}
 	for _, tax := range taxLegs {
 		if tax.amount == 0 {
 			continue
 		}
-		legs = append(legs, signedLeg{account: tax.account, foreign: tax.amount, memo: "Input tax credit reversal"})
+		legs = append(legs, signedLeg{account: tax.account, foreign: tax.amount, memo: "Input tax credit reversal", agency: tax.agency})
 	}
 	if len(legs) == 0 {
 		return vendorCreditPostingPlan{}, fmt.Errorf("%w: vendor credit has no non-zero posting legs", ErrInvalidDocument)
@@ -921,7 +936,7 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 			} else {
 				fxAmounts = append(fxAmounts, billFXSide{debit: int64(-leg.foreign)})
 			}
-			jLines = append(jLines, subledgerJournalLine{account: leg.account, debit: debit, credit: credit, memo: leg.memo, class: leg.class, location: leg.location})
+			jLines = append(jLines, subledgerJournalLine{account: leg.account, debit: debit, credit: credit, memo: leg.memo, class: leg.class, location: leg.location, fund: leg.fund, taxAgency: leg.agency})
 		}
 		fxAmounts = append(fxAmounts, billFXSide{debit: int64(total)})
 		jLines = append(jLines, subledgerJournalLine{
@@ -936,7 +951,7 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 			} else {
 				debit = int64(-leg.home)
 			}
-			jLines = append(jLines, subledgerJournalLine{account: leg.account, debit: debit, credit: credit, memo: leg.memo, class: leg.class, location: leg.location})
+			jLines = append(jLines, subledgerJournalLine{account: leg.account, debit: debit, credit: credit, memo: leg.memo, class: leg.class, location: leg.location, fund: leg.fund, taxAgency: leg.agency})
 		}
 		jLines = append(jLines, subledgerJournalLine{
 			account: apAcc, debit: int64(controlHome), memo: "AP — " + vendorCreditDisplayName(txApp, rec),

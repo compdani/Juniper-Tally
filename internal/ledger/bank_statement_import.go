@@ -1354,13 +1354,33 @@ func (s *Service) parseStatementOutsideTx(
 		return plan, nil
 	}
 
+	// The sniffed rows are only a sample, so a detected mapping is worked out
+	// again from the whole file.
+	mapping := plan.resolvedMapping
+	detected := plan.mappingSource == BankStatementMappingSourceDetected
+	if detected {
+		mapping = nil
+	}
 	stmt, err := mgr.Parse(bytes.NewReader(rawBytes), format, bankstatement.ParseOptions{
-		Mapping:      plan.resolvedMapping,
+		Mapping:      mapping,
 		HomeCurrency: homeCurrency,
 		Limits:       limits,
 	})
 	if err != nil {
 		return stagedParsePlan{}, err
+	}
+	if detected && stmt.Mapping != nil {
+		plan.resolvedMapping = stmt.Mapping
+		if stmt.Meta.DateFormatAmbiguous {
+			// 01/05/2026 can be two dates. Ask, with the detected columns filled in.
+			plan.status = BankStatementImportStatusNeedsMapping
+			plan.parseMeta = buildNeedsMappingMeta(probe)
+			plan.parseMeta.MappingSource = BankStatementMappingSourceDetected
+			plan.parseMeta.DateFormat = stmt.Mapping.DateFormat
+			plan.parseMeta.DateFormatAmbiguous = true
+			plan.parseMeta.DecimalSeparator = stmt.Mapping.DecimalSeparator
+			return plan, nil
+		}
 	}
 
 	plan.status = BankStatementImportStatusParsed
@@ -1549,7 +1569,12 @@ func persistStagedImportInTx(
 	}
 
 	if plan.status == BankStatementImportStatusNeedsMapping {
-		impRec.Set("mapping", nil)
+		// A detected mapping that only needs its date order confirmed.
+		if plan.resolvedMapping != nil {
+			impRec.Set("mapping", *plan.resolvedMapping)
+		} else {
+			impRec.Set("mapping", nil)
+		}
 		impRec.Set("parse_meta", plan.parseMeta)
 		if err := txApp.Save(impRec); err != nil {
 			return nil, fmt.Errorf("create bank statement import (needs_mapping): %w", err)

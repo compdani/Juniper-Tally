@@ -103,7 +103,10 @@ consent. All reminder routes require Customers access.
 
 `GET /api/lineledger/portal/customer/{slug}/invoices` returns the signed-in
 portal contact's open and paid invoices, each with its exact `balance_cents`
-(`total - paid - reconciled`), plus the customer, company and open total due.
+(`total - paid - reconciled`), plus the customer and company. `totals` has one
+row per currency, company currency first: `open_cents`, unused `credit_cents`
+and `total_due_cents` after that credit. The top-level `total_due_cents` repeats
+the company currency's row; `payable_cents` is what online payment charges.
 `GET .../invoices/{id}` returns the invoice lines, totals, balance, customer PO
 and the company's payment instructions. `GET .../statement?start=&end=` returns
 the AR activity statement for the date range, defaulting to 1 January of the

@@ -8,11 +8,9 @@ import (
 )
 
 var (
-	amountParenPattern     = regexp.MustCompile(`^\((.*)\)$`)
-	amountDebitWordPattern = regexp.MustCompile(`(?i)\b(dr|debit)\b`)
-	amountSideWordPattern  = regexp.MustCompile(`(?i)\b(cr|dr|credit|debit)\b`)
-	amountKeepPattern      = regexp.MustCompile(`[^0-9.,]`)
-	amountNumericPattern   = regexp.MustCompile(`^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$`)
+	amountParenPattern   = regexp.MustCompile(`^\((.*)\)$`)
+	amountKeepPattern    = regexp.MustCompile(`[^0-9.,]`)
+	amountNumericPattern = regexp.MustCompile(`^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$`)
 	// "$ (45.00)", "CAD (45.00)", "CA$(45.00)", "(45.00) USD": a currency
 	// marker outside accounting parentheses.
 	amountCurrencyParenPattern = regexp.MustCompile(`^([A-Za-z]{0,3}\s*[$€£¥]?)\s*\((.*)\)\s*([A-Za-z]{0,3})$`)
@@ -62,7 +60,7 @@ func isASCIIAlpha(value string) bool {
 //   - "1,234.56", "$1 234.56", "CA$1,234.56" (Anglo, decimalSeparator=".")
 //   - "1.234,56", "1 234,56" (EU, decimalSeparator=",")
 //   - "(45.00)" / "($45.00)" (accounting parentheses = negative)
-//   - "45.00 CR" / "45.00 DR" / "45.00 DEBIT" / "45.00 CREDIT"
+//   - "45.00 CR" / "45.00DR" / "45.00 DEBIT" / "45.00 CREDIT"
 //   - ASCII "-" and Unicode minus "−" (U+2212)
 //
 // Returns (0, false, nil) when value is blank/whitespace, (cents, true, nil) on
@@ -94,10 +92,17 @@ func ParseAmount(value string, decimalSeparator string) (int64, bool, error) {
 	}
 
 	// Leading/trailing CR (credit, +) or DR (debit, -) markers.
-	if amountDebitWordPattern.MatchString(raw) {
-		negative = true
-	}
-	raw = amountSideWordPattern.ReplaceAllString(raw, "")
+	// They may touch the digits: "45.00DR".
+	raw = amountLetterRunPattern.ReplaceAllStringFunc(raw, func(word string) string {
+		switch strings.ToLower(word) {
+		case "dr", "debit":
+			negative = true
+			return ""
+		case "cr", "credit":
+			return ""
+		}
+		return word
+	})
 
 	if strings.ContainsRune(raw, '-') || strings.ContainsRune(raw, '\u2212') {
 		negative = true

@@ -91,8 +91,17 @@ func TestBankStatementForeignBillPaymentOpenBillsSettlementMultiBillAndVoid(t *t
 	usdBill1 := postForeignBill("STMT-USD-1", "2026-02-15", "2026-03-10", "USD", "1.30", 100000)
 	usdBill2 := postForeignBill("STMT-USD-2", "2026-02-20", "2026-03-15", "USD", "1.40", 60000)
 	usdBill3 := postForeignBill("STMT-USD-3", "2026-02-25", "2026-03-20", "USD", "1.38", 50000)
+	// Books from before the currency guard can hold bills in other currencies.
+	usdVendor.Set("currency_code", "")
+	if err := env.app.Save(usdVendor); err != nil {
+		t.Fatal(err)
+	}
 	cadBill := postForeignBill("STMT-CAD-1", "2026-02-15", "2026-03-01", "CAD", "", 10000)
 	eurBill := postForeignBill("STMT-EUR-1", "2026-02-15", "2026-03-02", "EUR", "1.45", 10000)
+	usdVendor.Set("currency_code", "USD")
+	if err := env.app.Save(usdVendor); err != nil {
+		t.Fatal(err)
+	}
 	reimbDraft, err := svc.SaveBill(ctx, env.actor, companyID, ledger.BillInput{
 		ContactID: 9611, BillType: "employee_reimbursement", BillDate: "2026-02-15", BillNo: "STMT-REIMB-1",
 		CurrencyCode: "CAD", Lines: []ledger.DocumentLineInput{{AccountID: 9607, Quantity: "1", UnitPriceCents: 10000}},

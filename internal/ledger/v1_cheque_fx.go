@@ -56,6 +56,7 @@ type chequePostingLeg struct {
 	contact  string
 	class    string
 	location string
+	fund     string
 }
 
 func collectChequePostingLegs(txApp core.App, book *accountBook, lineRecs []*core.Record) ([]chequePostingLeg, int64, error) {
@@ -85,6 +86,7 @@ func collectChequePostingLegs(txApp core.App, book *accountBook, lineRecs []*cor
 				contact:  lr.GetString("contact"),
 				class:    lr.GetString("class"),
 				location: lr.GetString("location"),
+				fund:     lr.GetString("fund"),
 			})
 		}
 		total += amt + tax + secondary
@@ -154,6 +156,7 @@ func emitChequeJournalLines(bank *core.Record, bankMemo string, legs []chequePos
 			contact:  leg.contact,
 			class:    leg.class,
 			location: leg.location,
+			fund:     leg.fund,
 		})
 	}
 	lines = append(lines, subledgerJournalLine{account: bank, credit: bankCredit, memo: bankMemo})

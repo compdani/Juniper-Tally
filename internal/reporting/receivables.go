@@ -17,74 +17,29 @@ import (
 )
 
 type outstandingDocument struct {
-	ID        int64        `db:"doc_id"`
-	ContactID int64        `db:"contact_id"`
-	JournalID int64        `db:"journal_id"`
-	Name      string       `db:"name"`
-	Number    string       `db:"doc_no"`
-	Date      string       `db:"doc_date"`
-	Due       string       `db:"due_date"`
-	Currency  string       `db:"currency_code"`
-	Rate      string       `db:"fx_rate"`
-	Paid      ledger.Cents `db:"paid"`
-	Total     ledger.Cents `db:"total"`
-	Balance   ledger.Cents `db:"balance"`
-	Days      int
-	Bucket    int
+	ledger.OpenDocument
+	Days   int
+	Bucket int
 }
 
-// outstandingDocuments lists documents open as of asOf, in their own
-// currency. The paid figure is the stored paid amount less payments dated
-// after asOf, so a document settled after asOf (even one now "paid") is still
-// open on a historical report, while paid amounts recorded without an
-// application row (imports) still count.
+// outstandingDocuments lists documents open as of asOf, in their own currency.
 func outstandingDocuments(ctx context.Context, app core.App, company, asOf string, receivable bool) ([]outstandingDocument, error) {
-	source := invoices
-	paidAsOf := `MAX(0, CAST(d.amount_paid_cents AS INTEGER) - COALESCE((SELECT SUM(CAST(ra.amount_cents AS INTEGER))
-			FROM receipt_applications ra
-			JOIN customer_receipts cr ON cr.id = ra.customer_receipt AND cr.company = ra.company
-			WHERE ra.company = d.company AND ra.invoice = d.id AND cr.status = 'posted'
-				AND COALESCE(cr.deleted_at, '') = '' AND cr.receipt_date > {:as_of}), 0))`
-	if !receivable {
-		source = bills
-		paidAsOf = `MAX(0, CAST(d.amount_paid_cents AS INTEGER) - COALESCE((SELECT SUM(CAST(bpa.amount_cents AS INTEGER))
-			FROM bill_payment_applications bpa
-			JOIN bill_payments bp ON bp.id = bpa.bill_payment AND bp.company = bpa.company
-			WHERE bpa.company = d.company AND bpa.bill = d.id AND bp.status = 'posted'
-				AND COALESCE(bp.deleted_at, '') = '' AND bp.payment_date > {:as_of}), 0))`
-	}
-	source.statuses = "'posted', 'partial', 'paid'"
-	filter, err := postedDocumentPredicate(app, source, "d")
+	record, err := app.FindRecordById("companies", company)
 	if err != nil {
 		return nil, err
 	}
-	if !receivable {
-		filter += " AND d.bill_type = 'vendor'"
+	kind := ledger.AgingPayable
+	if receivable {
+		kind = ledger.AgingReceivable
 	}
-	collection, err := app.FindCachedCollectionByNameOrId(source.table)
+	docs, err := ledger.OpenDocumentsAsOf(ctx, app, record, kind, asOf)
 	if err != nil {
 		return nil, err
 	}
-	balance := "(CAST(d.total_cents AS INTEGER) - " + paidAsOf
-	if collection.Fields.GetByName("reconciled_cents") != nil {
-		balance += " - CAST(d.reconciled_cents AS INTEGER)"
-	}
-	balance += ")"
-	var result []outstandingDocument
-	err = app.DB().NewQuery(`
-		SELECT d.public_id AS doc_id, COALESCE(c.public_id, 0) AS contact_id,
-			COALESCE(j.public_id, 0) AS journal_id, COALESCE(c.display_name, '(unknown)') AS name,
-			d.` + source.number + ` AS doc_no, d.` + source.date + ` AS doc_date, d.due_date,
-			d.currency_code, d.fx_rate, ` + paidAsOf + ` AS paid,
-			CAST(d.total_cents AS INTEGER) AS total, ` + balance + ` AS balance
-		FROM ` + source.table + ` d
-		LEFT JOIN contacts c ON c.id = d.contact AND c.company = d.company
-		LEFT JOIN journal_entries j ON j.id = d.journal_entry AND j.company = d.company AND j.is_posted = TRUE
-		WHERE d.company = {:company} AND d.` + source.date + ` <= {:as_of} AND ` + filter + `
-			AND ` + balance + ` > 0
-		ORDER BY d.public_id`).Bind(dbx.Params{"company": company, "as_of": asOf}).WithContext(ctx).All(&result)
-	if err != nil {
-		return nil, err
+	slices.SortFunc(docs, func(a, b ledger.OpenDocument) int { return cmp.Compare(a.ID, b.ID) })
+	result := make([]outstandingDocument, len(docs))
+	for i, doc := range docs {
+		result[i].OpenDocument = doc
 	}
 	cutoff, _ := time.Parse(time.DateOnly, asOf)
 	for i := range result {

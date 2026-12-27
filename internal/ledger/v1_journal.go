@@ -289,6 +289,9 @@ func (s *Service) v1CreateInTx(txApp core.App, actor *access.Principal, companyI
 		if err != nil {
 			return Result{}, err
 		}
+		if err := ensureJournalTaxOpen(txApp, tenant.Company.Id, v1JournalTaxRefs(resolvedLines, accountsByPublicID), entryDate); err != nil {
+			return Result{}, err
+		}
 		deltas := computeV1NewLineDeltas(resolvedLines, accountsByPublicID)
 		balancePlan, err = preflightAccountBalances(accountsByRecordID(accountsByPublicID), deltas)
 		if err != nil {
@@ -368,6 +371,9 @@ func (s *Service) v1CreateInTx(txApp core.App, actor *access.Principal, companyI
 			}
 		}
 		if err := applyAccountBalances(txApp, balancePlan); err != nil {
+			return Result{}, err
+		}
+		if err := releaseJournalReconciliation(context.Background(), txApp, tenant, entry.Id, nowUTC); err != nil {
 			return Result{}, err
 		}
 
@@ -456,6 +462,7 @@ func (s *Service) v1UpdateInTx(txApp core.App, actor *access.Principal, companyI
 	}
 
 	wasPosted := entry.GetBool("is_posted")
+	var controls []controlContact
 	var oldAccountsByID map[string]*core.Record
 	var balancePlan []accountBalanceUpdate
 	var warnCheck warningCheckResult
@@ -469,6 +476,16 @@ func (s *Service) v1UpdateInTx(txApp core.App, actor *access.Principal, companyI
 			return Result{}, fmt.Errorf("existing entry_date invalid: %w", err)
 		}
 		warnCheck, err = checkPeriodDates(tenant.Company, []DateOnly{oldDate, newDate}, true)
+		if err != nil {
+			return Result{}, err
+		}
+		if err := ensureJournalTaxOpen(txApp, tenant.Company.Id, storedJournalTaxRefs(existingLines), oldDate); err != nil {
+			return Result{}, err
+		}
+		if err := ensureJournalTaxOpen(txApp, tenant.Company.Id, v1JournalTaxRefs(resolvedLines, newAccountsByPublicID), newDate); err != nil {
+			return Result{}, err
+		}
+		controls, err = journalControlContacts(txApp, tenant.Company.Id, entry.Id)
 		if err != nil {
 			return Result{}, err
 		}
@@ -524,6 +541,9 @@ func (s *Service) v1UpdateInTx(txApp core.App, actor *access.Principal, companyI
 
 	if wasPosted {
 		if err := applyAccountBalances(txApp, balancePlan); err != nil {
+			return Result{}, err
+		}
+		if err := releaseEditedJournal(txApp, tenant, controls, entry.Id, nowUTC); err != nil {
 			return Result{}, err
 		}
 	}
@@ -625,6 +645,9 @@ func (s *Service) v1PostInTx(txApp core.App, actor *access.Principal, companyID 
 	if err != nil {
 		return Result{}, err
 	}
+	if err := ensureJournalTaxOpen(txApp, tenant.Company.Id, storedJournalTaxRefs(lines), entryDate); err != nil {
+		return Result{}, err
+	}
 
 	requireActive := strings.TrimSpace(entry.GetString("reverses_entry")) == ""
 	accountsByID, err := loadExistingLineAccountsByRecordID(txApp, tenant.Company.Id, lines, requireActive)
@@ -704,6 +727,9 @@ func (s *Service) v1PostInTx(txApp core.App, actor *access.Principal, companyID 
 	}
 
 	if err := applyAccountBalances(txApp, balancePlan); err != nil {
+		return Result{}, err
+	}
+	if err := releaseJournalReconciliation(context.Background(), txApp, tenant, entry.Id, nowUTC); err != nil {
 		return Result{}, err
 	}
 
@@ -791,6 +817,9 @@ func (s *Service) v1DeleteOrVoidInTx(txApp core.App, actor *access.Principal, co
 		voidDate := companyToday(tenant.Company, nowUTC)
 		warnCheck, err := checkPeriodDates(tenant.Company, []DateOnly{voidDate}, true)
 		if err != nil {
+			return V1JournalDeleteResult{}, err
+		}
+		if err := ensureJournalTaxOpen(txApp, tenant.Company.Id, storedJournalTaxRefs(origLines), voidDate); err != nil {
 			return V1JournalDeleteResult{}, err
 		}
 

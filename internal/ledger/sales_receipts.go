@@ -568,12 +568,6 @@ func postSalesReceiptInTx(ctx context.Context, app core.App, tenant *access.Auth
 		return err
 	}
 	journal := record.GetString("journal_entry")
-	// A posted free sale has no entry, but it may have moved stock.
-	if journal != "" || record.GetString("status") == "posted" {
-		if err := reverseSaleStock(app, company, salesReceiptSource, record.Id, ""); err != nil {
-			return err
-		}
-	}
 	lines, err := payNowJournalLines(app, company, book, record, date, lineRecords)
 	if err != nil {
 		return err
@@ -648,7 +642,7 @@ func payNowJournalLines(app core.App, company *core.Record, book *accountBook, r
 	income := make([]subledgerJournalLine, 0, len(records))
 	indices := make(map[string]int)
 	for _, record := range records {
-		id := record.GetString("account") + ":" + record.GetString("class") + ":" + record.GetString("location")
+		id := record.GetString("account") + ":" + record.GetString("class") + ":" + record.GetString("location") + ":" + record.GetString("fund")
 		account := book.byID[record.GetString("account")]
 		if account == nil {
 			return nil, fmt.Errorf("%w: receipt line account is unavailable", ErrInvalidDocument)
@@ -658,7 +652,7 @@ func payNowJournalLines(app core.App, company *core.Record, book *accountBook, r
 			index = len(income)
 			indices[id] = index
 			income = append(income, subledgerJournalLine{
-				account: account, class: record.GetString("class"), location: record.GetString("location"),
+				account: account, class: record.GetString("class"), location: record.GetString("location"), fund: record.GetString("fund"),
 			})
 		}
 		group := &income[index]

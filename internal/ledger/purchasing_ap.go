@@ -317,6 +317,11 @@ func (s *Service) saveBill(ctx context.Context, actor *access.Principal, company
 		if err != nil {
 			return err
 		}
+		if billType == "vendor" && (existingDraft == nil || existingDraft.GetString("journal_entry") == "") {
+			if err := ensureContactCurrency(tenant.Company, contactRec, effectiveCurrency); err != nil {
+				return err
+			}
+		}
 
 		vlines, _, _, _, err := validateDocLinesInTx(txApp, tenant.Company.Id, input.Lines, false)
 		if err != nil {
@@ -433,7 +438,7 @@ func (s *Service) saveBill(ctx context.Context, actor *access.Principal, company
 			return err
 		}
 		if strings.TrimSpace(rec.GetString("journal_entry")) != "" {
-			if err := repostPostedBillInTx(ctx, txApp, tenant, rec); err != nil {
+			if err := repostPostedBillInTx(ctx, txApp, tenant, rec, previousLines); err != nil {
 				return err
 			}
 		}
@@ -500,7 +505,7 @@ func (s *Service) postBill(ctx context.Context, actor *access.Principal, company
 			return fmt.Errorf("%w: a voided bill cannot be posted", ErrDocumentConflict)
 		}
 		if strings.TrimSpace(bill.GetString("journal_entry")) != "" {
-			if err := repostPostedBillInTx(ctx, txApp, tenant, bill); err != nil {
+			if err := repostPostedBillInTx(ctx, txApp, tenant, bill, nil); err != nil {
 				return err
 			}
 			out, err = loadBillResultInTx(txApp, tenant.Company.Id, bill)
@@ -573,7 +578,7 @@ func postDraftBillInTx(ctx context.Context, txApp core.App, tenant *access.Autho
 	if err := stampBillJournalFXInTx(txApp, tenant.Company.Id, jeRec.Id, plan); err != nil {
 		return err
 	}
-	if err := billStockReceiptsInTx(txApp, tenant.Company, book, bill, lineRecs, plan, jeRec.Id); err != nil {
+	if err := syncBillStockInTx(txApp, tenant.Company, book, bill, lineRecs, nil, plan, jeRec.Id); err != nil {
 		return err
 	}
 

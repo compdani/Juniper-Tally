@@ -46,7 +46,7 @@ func (s *Service) GenerateDepreciationDrafts(ctx context.Context, actor *access.
 		if err != nil {
 			return err
 		}
-		covered, err := depreciationCoverage(tx, companyID)
+		covered, err := loadDepreciationCoverage(tx, companyID, "")
 		if err != nil {
 			return err
 		}
@@ -78,25 +78,62 @@ func (s *Service) GenerateDepreciationDrafts(ctx context.Context, actor *access.
 	})
 }
 
-func depreciationCoverage(tx core.App, companyID string) (map[string]bool, error) {
-	var keys []string
-	err := tx.DB().NewQuery(`
-		SELECT 'asset_dep:' || asset || ':' || substr(period, 1, 7) FROM asset_depreciation_entries WHERE company = {:company}
-		UNION ALL
-		SELECT source_external_id FROM journal_entries
-			WHERE company = {:company} AND substr(source_external_id, 1, 10) = 'asset_dep:'
-	`).Bind(dbx.Params{"company": companyID}).Column(&keys)
-	if err != nil {
-		return nil, err
+// depreciationCoverage returns the depreciation recorded per asset and month
+// (YYYY-MM): generated drafts, and months posted from the asset page.
+type depreciationCoverage struct {
+	generated, posted map[string]map[string]int64
+}
+
+func loadDepreciationCoverage(tx core.App, companyID, assetID string) (depreciationCoverage, error) {
+	out := depreciationCoverage{generated: map[string]map[string]int64{}, posted: map[string]map[string]int64{}}
+	var rows []struct {
+		Generated bool   `db:"generated"`
+		Asset     string `db:"asset"`
+		Period    string `db:"period"`
+		Amount    int64  `db:"amount"`
 	}
-	out := make(map[string]bool, len(keys))
-	for _, key := range keys {
-		out[key] = true
+	err := tx.DB().NewQuery(`
+		SELECT 1 AS generated, asset, substr(period, 1, 7) AS period, CAST(amount_cents AS INTEGER) AS amount
+			FROM asset_depreciation_entries WHERE company = {:company} AND ({:asset} = '' OR asset = {:asset})
+		UNION ALL
+		SELECT 0, substr(j.source_external_id, 11, length(j.source_external_id) - 18), substr(j.source_external_id, -7),
+			CAST(COALESCE((SELECT SUM(l.debit_cents) FROM journal_lines l WHERE l.journal_entry = j.id), 0) AS INTEGER)
+			FROM journal_entries j
+			WHERE j.company = {:company} AND substr(j.source_external_id, 1, 10) = 'asset_dep:'
+			  AND ({:asset} = '' OR j.source_external_id LIKE 'asset_dep:' || {:asset} || ':%')
+	`).Bind(dbx.Params{"company": companyID, "asset": assetID}).All(&rows)
+	if err != nil {
+		return out, err
+	}
+	for _, row := range rows {
+		months := out.posted
+		if row.Generated {
+			months = out.generated
+		}
+		if months[row.Asset] == nil {
+			months[row.Asset] = map[string]int64{}
+		}
+		months[row.Asset][row.Period] = row.Amount
 	}
 	return out, nil
 }
 
-func planDepreciation(tx core.App, company, asset *core.Record, today string, covered map[string]bool, due map[string][]depreciationItem) error {
+// recordedDepreciation splits what an asset has already been charged into the
+// known months and an opening amount brought in from earlier books.
+func (c depreciationCoverage) recordedDepreciation(asset *core.Record) (months map[string]int64, opening int64) {
+	months = maps.Clone(c.generated[asset.Id])
+	if months == nil {
+		months = map[string]int64{}
+	}
+	opening = int64(asset.GetFloat("accumulated_depreciation_cents"))
+	for month, amount := range c.posted[asset.Id] {
+		months[month] = amount
+		opening -= amount
+	}
+	return months, max(0, opening)
+}
+
+func planDepreciation(tx core.App, company, asset *core.Record, today string, coverage depreciationCoverage, due map[string][]depreciationItem) error {
 	net := int64(asset.GetFloat("cost_cents")) - int64(asset.GetFloat("salvage_value_cents"))
 	expenseID := asset.GetString("depreciation_expense_account")
 	accumID := asset.GetString("accum_depreciation_account")
@@ -119,33 +156,80 @@ func planDepreciation(tx core.App, company, asset *core.Record, today string, co
 	disposed := asset.GetString("disposed_at")
 	life := int64(asset.GetInt("useful_life_months"))
 	base := net / life
+	scheduled := func(month int64) int64 {
+		if month == life-1 {
+			return net - base*(life-1)
+		}
+		return base
+	}
 	lock := company.GetString("lock_date")
 	memo := asset.GetString("asset_no") + " — " + asset.GetString("name")
-	uncovered := 0
-	for month := int64(0); month < life; month++ {
+	recorded, opening := coverage.recordedDepreciation(asset)
+	monthAt := func(month int64) (period, end string) {
 		start := first.AddDate(0, int(month), 0)
-		period := start.Format(time.DateOnly)
-		end := start.AddDate(0, 1, -1).Format(time.DateOnly)
+		return start.Format(time.DateOnly), start.AddDate(0, 1, -1).Format(time.DateOnly)
+	}
+
+	// Settle the months already charged against today's cost, salvage and life.
+	// Months locked before this asset had any drafts count as charged on schedule.
+	settled, left, onSchedule, seen := opening, int64(0), opening == 0, 0
+	for _, amount := range recorded {
+		settled += amount
+	}
+	for month := int64(0); month < life; month++ {
+		period, end := monthAt(month)
+		if amount, ok := recorded[period[:7]]; ok {
+			seen++
+			onSchedule = onSchedule && amount == scheduled(month)
+		} else if end > lock {
+			left++
+		} else if opening == 0 {
+			settled += scheduled(month)
+		}
+	}
+	onSchedule = onSchedule && seen == len(recorded)
+
+	uncovered := 0
+	charge := func(period string, amount int64) {
+		uncovered++
+		due[period] = append(due[period], depreciationItem{asset.Id, amount,
+			LineInput{AccountID: int64(expense.GetFloat("public_id")), DebitCents: Cents(amount), Memo: memo},
+			LineInput{AccountID: int64(accum.GetFloat("public_id")), CreditCents: Cents(amount), Memo: memo}})
+	}
+	// An edit can leave value to charge after the last month of a shorter life.
+	// It goes in the first open month.
+	catchUp := left == 0 && len(recorded) > 0 && opening == 0 && !onSchedule
+	for month := int64(0); month < life || catchUp; month++ {
+		period, end := monthAt(month)
 		if end >= today || (disposed != "" && period[:7] >= disposed[:7]) {
 			break
 		}
-		if end <= lock || covered["asset_dep:"+asset.Id+":"+period[:7]] {
+		if _, ok := recorded[period[:7]]; ok || end <= lock {
 			continue
 		}
-		amount := base
-		if month == life-1 {
-			amount = net - base*(life-1)
+		amount := scheduled(month)
+		if !onSchedule {
+			amount = net - settled
+			if left > 1 {
+				amount /= left
+			}
 		}
-		if amount == 0 {
+		if amount <= 0 {
+			if left <= 1 {
+				break
+			}
+			left--
 			continue
 		}
 		if uncovered == 60 {
 			break
 		}
-		uncovered++
-		due[period] = append(due[period], depreciationItem{asset.Id, amount,
-			LineInput{AccountID: int64(expense.GetFloat("public_id")), DebitCents: Cents(amount), Memo: memo},
-			LineInput{AccountID: int64(accum.GetFloat("public_id")), CreditCents: Cents(amount), Memo: memo}})
+		charge(period, amount)
+		settled += amount
+		if catchUp {
+			break
+		}
+		left--
 	}
 	return nil
 }

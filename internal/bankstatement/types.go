@@ -341,6 +341,8 @@ type ParsedStatement struct {
 	EndBalanceCents   *int64              `json:"end_balance_cents,omitempty"`
 	Currency          string              `json:"currency,omitempty"`
 	Meta              ParseMeta           `json:"meta"`
+	// Mapping is the column mapping a tabular file was read with.
+	Mapping *ColumnMapping `json:"-"`
 }
 
 // Count returns the number of normalized transactions in the statement.

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 )
@@ -51,8 +50,7 @@ type AgingReportResult struct {
 	Totals AgingTotals `json:"totals"`
 }
 
-// AgingReport computes AR or AP aging as of asOf from posted documents dated on
-// or before asOf minus posted payment applications dated on or before asOf.
+// AgingReport computes AR or AP aging from the documents open as of asOf.
 func (s *Service) AgingReport(ctx context.Context, actor *access.Principal, companyID, asOf string, kind AgingKind) (AgingReportResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return AgingReportResult{}, access.ErrInvalidActor
@@ -76,94 +74,23 @@ func (s *Service) AgingReport(ctx context.Context, actor *access.Principal, comp
 			return err
 		}
 
-		var query string
-		if kind == AgingReceivable {
-			query = `
-				SELECT
-					c.public_id AS contact_id,
-					c.display_name AS name,
-					inv.due_date AS due_date,
-					inv.total_cents AS total_cents,
-					inv.reconciled_cents AS reconciled_cents,
-					inv.currency_code AS currency_code,
-					inv.fx_rate AS fx_rate,
-					COALESCE((
-						SELECT SUM(ra.amount_cents)
-						FROM ` + CollectionReceiptApplications + ` ra
-						INNER JOIN ` + CollectionCustomerReceipts + ` cr ON cr.id = ra.customer_receipt AND cr.company = ra.company
-						WHERE ra.company = inv.company
-						  AND ra.invoice = inv.id
-						  AND cr.status = 'posted'
-						  AND cr.deleted_at = ''
-						  AND cr.receipt_date <= {:as_of}
-					), 0) AS paid_cents
-				FROM ` + CollectionInvoices + ` inv
-				INNER JOIN ` + CollectionContacts + ` c ON c.id = inv.contact AND c.company = inv.company
-				WHERE inv.company = {:company}
-				  AND inv.status IN ('posted', 'partial', 'paid')
-				  AND inv.invoice_date <= {:as_of}
-				  AND inv.deleted_at = ''
-			`
-		} else {
-			query = `
-				SELECT
-					c.public_id AS contact_id,
-					c.display_name AS name,
-					b.due_date AS due_date,
-					b.total_cents AS total_cents,
-					b.reconciled_cents AS reconciled_cents,
-					b.currency_code AS currency_code,
-					b.fx_rate AS fx_rate,
-					COALESCE((
-						SELECT SUM(bpa.amount_cents)
-						FROM ` + CollectionBillPaymentApplications + ` bpa
-						INNER JOIN ` + CollectionBillPayments + ` bp ON bp.id = bpa.bill_payment AND bp.company = bpa.company
-						WHERE bpa.company = b.company
-						  AND bpa.bill = b.id
-						  AND bp.status = 'posted'
-						  AND bp.deleted_at = ''
-						  AND bp.payment_date <= {:as_of}
-					), 0) AS paid_cents
-				FROM ` + CollectionBills + ` b
-				INNER JOIN ` + CollectionContacts + ` c ON c.id = b.contact AND c.company = b.company
-				WHERE b.company = {:company}
-				  AND b.status IN ('posted', 'partial', 'paid')
-				  AND b.bill_date <= {:as_of}
-				  AND b.deleted_at = ''
-				  AND b.bill_type = 'vendor'
-			`
-		}
-
-		var docs []struct {
-			ContactID       int64  `db:"contact_id"`
-			Name            string `db:"name"`
-			DueDate         string `db:"due_date"`
-			TotalCents      int64  `db:"total_cents"`
-			ReconciledCents int64  `db:"reconciled_cents"`
-			PaidCents       int64  `db:"paid_cents"`
-			Currency        string `db:"currency_code"`
-			FXRate          string `db:"fx_rate"`
-		}
-		if err := txApp.DB().NewQuery(query).Bind(dbx.Params{
-			"company": tenant.Company.Id,
-			"as_of":   string(cutoff),
-		}).WithContext(ctx).All(&docs); err != nil {
-			return fmt.Errorf("query %s aging: %w", kind, err)
+		docs, err := OpenDocumentsAsOf(ctx, txApp, tenant.Company, kind, string(cutoff))
+		if err != nil {
+			return err
 		}
 
 		byContact := make(map[int64]*AgingRow)
 		var totals AgingTotals
 		for _, doc := range docs {
-			open := doc.TotalCents - doc.PaidCents - doc.ReconciledCents
-			if open <= 0 {
+			if doc.ContactID == 0 {
 				continue
 			}
-			amt, err := NewCents(open)
+			amt, err := NewCents(int64(doc.Balance))
 			if err != nil {
 				return err
 			}
 			if !isCompanyHomeCurrency(tenant.Company, doc.Currency) {
-				rate, ok := NormalizeFXRate(doc.FXRate)
+				rate, ok := NormalizeFXRate(doc.Rate)
 				if !ok {
 					return fmt.Errorf("%w: posted foreign %s document has no valid locked rate", ErrInvalidExchangeRate, kind)
 				}
@@ -172,9 +99,9 @@ func (s *Service) AgingReport(ctx context.Context, actor *access.Principal, comp
 					return err
 				}
 			}
-			dueTime, err := time.Parse("2006-01-02", doc.DueDate)
+			dueTime, err := time.Parse("2006-01-02", doc.Due)
 			if err != nil {
-				return fmt.Errorf("parse due_date %q: %w", doc.DueDate, err)
+				return fmt.Errorf("parse due_date %q: %w", doc.Due, err)
 			}
 			daysPastDue := int(cutoffTime.Sub(dueTime).Hours() / 24)
 			row := byContact[doc.ContactID]

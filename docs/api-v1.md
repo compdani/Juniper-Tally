@@ -624,7 +624,8 @@ Common causes:
 Triggers:
 
 - Document date on or before the company's lock date.
-- A tax return covering this date for a referenced tax code has already been filed.
+- A tax return covering this date for a referenced tax code has already been filed. For
+  journal entries, any line on a tax agency's payable account counts.
 - The document total is 0 (every line is `quantity * unit_price = 0`).
 - The entry doesn't balance (journal entries).
 

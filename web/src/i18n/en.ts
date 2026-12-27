@@ -733,6 +733,7 @@ export const en = {
   employeePortalDashboardIntro: 'Your pay statements, tax slips and balances.',
   employeePortalDownloadPayStatement: 'Download pay statement PDF',
   portalTotalDue: 'Total due',
+  portalCreditOnAccount: 'After {amount} {currency} credit on your account',
   portalViewStatement: 'View statement',
   portalOpenInvoicesHeading: 'Open invoices',
   portalNoOpenInvoices: 'You have no open invoices. Thank you!',

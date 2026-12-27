@@ -72,38 +72,62 @@ func (d ColumnMappingDetector) Detect(headers []string, rows []map[string]string
 		}
 	}
 
-	dateCol := matchHeader(headers, dateSynonyms, nil)
+	isDate := columnHolds(rows, isDateCell)
+	isAmount := columnHolds(rows, func(value string) bool {
+		for _, separator := range []string{".", ","} {
+			if _, ok, err := ParseAmount(value, separator); ok && err == nil {
+				return !isDateCell(value)
+			}
+		}
+		return false
+	})
+	// One column for both sides ("Debit/Credit") is either a signed amount or a
+	// DR/CR marker, never one side.
+	for _, header := range headers {
+		if isTwoSidedHeader(header) {
+			addUsed(header)
+		}
+	}
+	twoSided := slices.Clone(used)
+
+	dateCol := matchHeader(headers, dateSynonyms, used, isDate)
 	if dateCol == "" {
 		return DetectionResult{}
 	}
 	addUsed(dateCol)
 
-	debitCol := matchHeader(headers, debitSynonyms, used)
+	debitCol := matchHeader(headers, debitSynonyms, used, isAmount)
 	addUsed(debitCol)
 
-	creditCol := matchHeader(headers, creditSynonyms, used)
+	creditCol := matchHeader(headers, creditSynonyms, used, isAmount)
 	addUsed(creditCol)
 
-	amountCol := matchHeader(headers, amountSynonyms, used)
+	amountCol := matchHeader(headers, amountSynonyms, used, isAmount)
+	if amountCol == "" && debitCol == "" && creditCol == "" {
+		if i := slices.IndexFunc(twoSided, isAmount); i >= 0 {
+			amountCol = twoSided[i]
+		}
+	}
 	addUsed(amountCol)
 
-	balanceCol := matchHeader(headers, balanceSynonyms, used)
+	balanceCol := matchHeader(headers, balanceSynonyms, used, isAmount)
 	addUsed(balanceCol)
 
-	checkCol := matchHeader(headers, checkSynonyms, used)
+	checkCol := matchHeader(headers, checkSynonyms, used, nil)
 	addUsed(checkCol)
 
 	var descCols []string
-	if desc := matchHeader(headers, descriptionSynonyms, used); desc != "" {
+	if desc := matchHeader(headers, descriptionSynonyms, used, nil); desc != "" {
 		descCols = []string{desc}
 	} else {
 		descCols = []string{}
 	}
 
-	dateSamples := sampleColumn(rows, dateCol, 12)
-	dateGuess := GuessDateFormat(dateSamples)
+	// Every row counts: a single day above 12 settles the order.
+	dateGuess := GuessDateFormat(sampleColumn(rows, dateCol, len(rows)))
 
-	if debitCol != "" && creditCol != "" {
+	// A lone debit column still means money out.
+	if debitCol != "" && (creditCol != "" || amountCol == "") {
 		mapping := ColumnMapping{
 			AmountMode:         AmountModeDebitCredit,
 			DateColumn:         dateCol,
@@ -124,11 +148,7 @@ func (d ColumnMappingDetector) Detect(headers []string, rows []map[string]string
 	}
 
 	if amountCol == "" {
-		if creditCol != "" {
-			amountCol = creditCol
-		} else {
-			amountCol = debitCol
-		}
+		amountCol = creditCol
 	}
 	if amountCol == "" {
 		return DetectionResult{}
@@ -172,7 +192,7 @@ func (d ColumnMappingDetector) Confidence(mapping ColumnMapping) float64 {
 		} else {
 			score += 0.15
 		}
-		if isExactHeader(mapping.CreditColumn, creditSynonyms) {
+		if mapping.CreditColumn == "" || isExactHeader(mapping.CreditColumn, creditSynonyms) {
 			score += 0.3
 		} else {
 			score += 0.15
@@ -196,34 +216,59 @@ func (d ColumnMappingDetector) Confidence(mapping ColumnMapping) float64 {
 	return rounded
 }
 
-func matchHeader(headers []string, synonyms []string, exclude []string) string {
-	// Exact normalized match wins over a substring match.
-	for _, header := range headers {
-		if slices.Contains(exclude, header) {
-			continue
-		}
-		norm := normalizeHeaderLabel(header)
-		if slices.Contains(synonyms, norm) {
-			return header
-		}
+// matchHeader finds the column named by one of the synonyms. An exact name wins
+// over one that contains the synonym as a word, and that over any substring.
+// Inexact names also have to pass holds, when given, on the column's values.
+func matchHeader(headers, synonyms, exclude []string, holds func(string) bool) string {
+	matches := []func(norm, synonym string) bool{
+		func(norm, synonym string) bool { return norm == synonym },
+		func(norm, synonym string) bool { return strings.Contains(" "+norm+" ", " "+synonym+" ") },
+		strings.Contains,
 	}
-
-	for _, header := range headers {
-		if slices.Contains(exclude, header) {
-			continue
-		}
-		norm := normalizeHeaderLabel(header)
-		if norm == "" {
-			continue
-		}
-		for _, synonym := range synonyms {
-			if strings.Contains(norm, synonym) {
+	for i, match := range matches {
+		for _, header := range headers {
+			if slices.Contains(exclude, header) {
+				continue
+			}
+			norm := normalizeHeaderLabel(header)
+			if slices.ContainsFunc(synonyms, func(synonym string) bool { return match(norm, synonym) }) &&
+				(i == 0 || holds == nil || holds(header)) {
 				return header
 			}
 		}
 	}
-
 	return ""
+}
+
+// columnHolds reports whether at least half of a column's values pass. A column
+// without values passes.
+func columnHolds(rows []map[string]string, valid func(string) bool) func(string) bool {
+	return func(column string) bool {
+		values := sampleColumn(rows, column, 25)
+		hits := 0
+		for _, value := range values {
+			if valid(value) {
+				hits++
+			}
+		}
+		return hits*2 >= len(values)
+	}
+}
+
+func isDateCell(value string) bool {
+	cell := cleanDateCell(value)
+	return slices.ContainsFunc(candidateDateFormats, func(format string) bool {
+		_, ok := parseDateAs(cell, format)
+		return ok
+	})
+}
+
+func isTwoSidedHeader(header string) bool {
+	words := strings.Fields(normalizeHeaderLabel(header))
+	has := func(names ...string) bool {
+		return slices.ContainsFunc(words, func(word string) bool { return slices.Contains(names, word) })
+	}
+	return has("debit", "debits", "dr", "withdrawal", "withdrawals") && has("credit", "credits", "cr", "deposit", "deposits")
 }
 
 func isExactHeader(header string, synonyms []string) bool {
@@ -284,13 +329,7 @@ func detectFlipSign(rows []map[string]string, dateCol, amountCol, balanceCol, da
 		return false
 	}
 
-	type point struct {
-		date    string
-		amount  int64
-		balance int64
-	}
-
-	points := make([]point, 0, len(rows))
+	points := make([]balancePoint, 0, len(rows))
 	for _, row := range rows {
 		amt, amtOK, amtErr := ParseAmount(row[amountCol], decimalSep)
 		bal, balOK, balErr := ParseAmount(row[balanceCol], decimalSep)
@@ -298,45 +337,17 @@ func detectFlipSign(rows []map[string]string, dateCol, amountCol, balanceCol, da
 			continue
 		}
 		dt, _ := ParseDate(row[dateCol], dateFormat)
-		points = append(points, point{
-			date:    dt,
-			amount:  amt,
-			balance: bal,
-		})
+		points = append(points, balancePoint{date: dt, amount: amt, balance: bal, hasBalance: true})
 	}
-
-	if len(points) < 2 {
-		return false
+	if newestFirst(points) {
+		slices.Reverse(points)
 	}
-
-	// Determine whether dates are strictly reverse-chronological (newest-first).
-	ascSteps := 0
-	descSteps := 0
-	for i := 1; i < len(points); i++ {
-		if points[i-1].date != "" && points[i].date != "" {
-			if points[i].date > points[i-1].date {
-				ascSteps++
-			} else if points[i].date < points[i-1].date {
-				descSteps++
-			}
-		}
-	}
-	reverseChron := descSteps > 0 && ascSteps == 0
 
 	asIs := 0
 	flipped := 0
-
 	for i := 1; i < len(points); i++ {
-		var step, amt int64
-		if reverseChron {
-			// Newer row is i-1, older row is i: bal[i-1] = bal[i] + effectiveAmt[i-1].
-			step = points[i-1].balance - points[i].balance
-			amt = points[i-1].amount
-		} else {
-			// Older row is i-1, newer row is i: bal[i] = bal[i-1] + effectiveAmt[i].
-			step = points[i].balance - points[i-1].balance
-			amt = points[i].amount
-		}
+		// Oldest first: bal[i] = bal[i-1] + effectiveAmt[i].
+		step, amt := points[i].balance-points[i-1].balance, points[i].amount
 		if amt == 0 {
 			continue
 		}
@@ -346,6 +357,44 @@ func detectFlipSign(rows []map[string]string, dateCol, amountCol, balanceCol, da
 			flipped++
 		}
 	}
-
 	return flipped > asIs
+}
+
+// balancePoint is one statement row in file order.
+type balancePoint struct {
+	date       string
+	amount     int64
+	balance    int64
+	hasBalance bool
+}
+
+// newestFirst reports whether the rows run from the latest to the oldest. The
+// running balance decides, whatever sign the amounts carry: it also works
+// within one day and when a few dates are out of order. Dates break a tie.
+func newestFirst(points []balancePoint) bool {
+	oldestFirstSteps, newestFirstSteps, later, earlier := 0, 0, 0, 0
+	for i := 1; i < len(points); i++ {
+		previous, current := points[i-1], points[i]
+		if previous.date != "" && current.date != "" {
+			if current.date > previous.date {
+				later++
+			} else if current.date < previous.date {
+				earlier++
+			}
+		}
+		if !previous.hasBalance || !current.hasBalance {
+			continue
+		}
+		step := absInt64(current.balance - previous.balance)
+		if current.amount != 0 && step == absInt64(current.amount) {
+			oldestFirstSteps++
+		}
+		if previous.amount != 0 && step == absInt64(previous.amount) {
+			newestFirstSteps++
+		}
+	}
+	if oldestFirstSteps != newestFirstSteps {
+		return newestFirstSteps > oldestFirstSteps
+	}
+	return earlier > later
 }

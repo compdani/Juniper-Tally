@@ -376,8 +376,9 @@ func createRefundChequeInTx(
 }
 
 // repostPostedBillInTx rewrites a posted bill's journal after its lines change.
+// previousLines is the lines before the edit; nil means they are the same.
 // Payments are left in place and the status is recomputed against the new total.
-func repostPostedBillInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, bill *core.Record) error {
+func repostPostedBillInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, bill *core.Record, previousLines []*core.Record) error {
 	journalID := strings.TrimSpace(bill.GetString("journal_entry"))
 	if journalID == "" {
 		return nil
@@ -397,6 +398,9 @@ func repostPostedBillInTx(ctx context.Context, txApp core.App, tenant *access.Au
 	if err != nil {
 		return err
 	}
+	if previousLines == nil {
+		previousLines = lineRecs
+	}
 	plan, err := buildBillPostingPlanInTx(txApp, tenant.Company, book, bill, billDate, lineRecs)
 	if err != nil {
 		return err
@@ -405,16 +409,13 @@ func repostPostedBillInTx(ctx context.Context, txApp core.App, tenant *access.Au
 	if err != nil {
 		return err
 	}
-	if err := reverseBillStockInTx(txApp, tenant.Company, bill); err != nil {
-		return err
-	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, billDate, "Bill "+bill.GetString("bill_no"), plan.jLines, documentTaxCodeIDs(lineRecs)); err != nil {
 		return err
 	}
 	if err := stampBillJournalFXInTx(txApp, tenant.Company.Id, journalID, plan); err != nil {
 		return err
 	}
-	if err := billStockReceiptsInTx(txApp, tenant.Company, book, bill, lineRecs, plan, journalID); err != nil {
+	if err := syncBillStockInTx(txApp, tenant.Company, book, bill, lineRecs, previousLines, plan, journalID); err != nil {
 		return err
 	}
 	if plan.isForeign {
@@ -525,6 +526,10 @@ func repostPostedBillPaymentInTx(ctx context.Context, txApp core.App, tenant *ac
 	if err != nil {
 		return err
 	}
+	controls, err := journalControlContacts(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, payDate, plan.entryMemo, plan.jLines, nil); err != nil {
 		return err
 	}
@@ -546,6 +551,9 @@ func repostPostedBillPaymentInTx(ctx context.Context, txApp core.App, tenant *ac
 		return err
 	}
 	if err := recomputeTouchedBills(txApp, tenant.Company.Id, billIDs); err != nil {
+		return err
+	}
+	if err := releaseEditedJournal(txApp, tenant, controls, journalID, time.Now().UTC()); err != nil {
 		return err
 	}
 	after, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)

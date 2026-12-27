@@ -68,10 +68,19 @@ export interface PortalInvoiceDetail extends PortalInvoice {
   payments_enabled: boolean
 }
 
+export interface PortalBalance {
+  currency_code: string
+  open_cents: number
+  credit_cents: number
+  total_due_cents: number
+}
+
 export interface PortalInvoiceListResponse {
   customer: PortalCustomer
   company: PortalCompany
   items: PortalInvoice[]
+  /** One row per currency, company currency first. Credits are already taken off total_due_cents. */
+  totals?: PortalBalance[]
   total_due_cents: number
   payable_cents?: number
   payment_instructions?: string

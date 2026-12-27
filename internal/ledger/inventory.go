@@ -942,7 +942,7 @@ func postAuthorizedStockAdjustment(txApp core.App, tenant *access.AuthorizedTena
 		if asset.Id == offset.Id {
 			return StockAdjustmentResult{}, fmt.Errorf("%w: offset account must differ from the inventory asset account", ErrInvalidInventory)
 		}
-		key := inventoryPairKey{asset: asset.Id, offset: offset.Id, class: line.GetString("class"), location: line.GetString("location")}
+		key := inventoryPairKey{asset: asset.Id, offset: offset.Id, class: line.GetString("class"), location: line.GetString("location"), fund: line.GetString("fund")}
 		nets[key], err = addSafe(nets[key], signedValue)
 		if err != nil {
 			return StockAdjustmentResult{}, err
@@ -968,13 +968,13 @@ func postAuthorizedStockAdjustment(txApp core.App, tenant *access.AuthorizedTena
 		asset, offset := assets[key.asset], assets[key.offset]
 		if net > 0 {
 			journalLines = append(journalLines,
-				subledgerJournalLine{account: asset, debit: abs, memo: memo, class: key.class, location: key.location},
-				subledgerJournalLine{account: offset, credit: abs, memo: memo, class: key.class, location: key.location},
+				subledgerJournalLine{account: asset, debit: abs, memo: memo, class: key.class, location: key.location, fund: key.fund},
+				subledgerJournalLine{account: offset, credit: abs, memo: memo, class: key.class, location: key.location, fund: key.fund},
 			)
 		} else {
 			journalLines = append(journalLines,
-				subledgerJournalLine{account: offset, debit: abs, memo: memo, class: key.class, location: key.location},
-				subledgerJournalLine{account: asset, credit: abs, memo: memo, class: key.class, location: key.location},
+				subledgerJournalLine{account: offset, debit: abs, memo: memo, class: key.class, location: key.location, fund: key.fund},
+				subledgerJournalLine{account: asset, credit: abs, memo: memo, class: key.class, location: key.location, fund: key.fund},
 			)
 		}
 	}
@@ -1150,21 +1150,33 @@ func applyInboundStockForSource(txApp core.App, companyID string, item *core.Rec
 	if err != nil {
 		return 0, err
 	}
+	return value, applyInboundStockValue(txApp, companyID, item, method, layerDate, sourceKind, sourceID, qtyMicros, unitCost, value, details)
+}
+
+// applyInboundStockValue receives stock at an exact total. The unit cost is
+// only its rounded price per unit: 3 for 10.00 is worth 10.00, not 3 x 3.33.
+func applyInboundStockValue(txApp core.App, companyID string, item *core.Record, method, layerDate, sourceKind, sourceID string, qtyMicros, unitCost, value int64, details stockMovementDetails) error {
+	if qtyMicros <= 0 {
+		return fmt.Errorf("%w: inbound quantity must be positive", ErrInvalidInventory)
+	}
+	if unitCost < 0 || value < 0 {
+		return fmt.Errorf("%w: unit cost", ErrInvalidInventory)
+	}
 	qtyText, err := formatQtyMicros(qtyMicros)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	seq, err := nextStockSequence(txApp, CollectionStockLayers, companyID, item.Id)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	layerCol, err := txApp.FindCollectionByNameOrId(CollectionStockLayers)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	layerID, err := NextSequence(txApp, "stock_layers.public_id")
 	if err != nil {
-		return 0, err
+		return err
 	}
 	layer := core.NewRecord(layerCol)
 	layer.Set("public_id", layerID)
@@ -1178,27 +1190,27 @@ func applyInboundStockForSource(txApp core.App, companyID string, item *core.Rec
 	layer.Set("unit_cost_cents", unitCost)
 	layer.Set("sequence_order", seq)
 	if err := txApp.Save(layer); err != nil {
-		return 0, fmt.Errorf("create stock layer: %w", err)
+		return fmt.Errorf("create stock layer: %w", err)
 	}
 	if err := saveStockMovement(txApp, companyID, item.Id, layer.Id, layerDate, movementIn, sourceKind, sourceID, qtyText, unitCost, value, "", details); err != nil {
-		return 0, err
+		return err
 	}
 	if method == costingWeightedAverage {
 		onHand, err := parseQtyMicros(blankQty(item.GetString("qty_on_hand")))
 		if err != nil {
-			return 0, err
+			return err
 		}
 		avg, err := weightedAvgCents(onHand, item.GetInt64("avg_cost_cents"), qtyMicros, value)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		if err := saveItemStockCache(txApp, item, onHand+qtyMicros, avg); err != nil {
-			return 0, err
+			return err
 		}
 	} else if err := recomputeItemStock(txApp, companyID, item, method); err != nil {
-		return 0, err
+		return err
 	}
-	return value, nil
+	return nil
 }
 
 func applyOutboundStockForSource(txApp core.App, companyID string, item *core.Record, method, moveDate, sourceKind, sourceID string, qtyMicros int64, details stockMovementDetails) (int64, error) {
@@ -1231,6 +1243,10 @@ func applyOutboundStockForSource(txApp core.App, companyID string, item *core.Re
 	}
 	if available < qtyMicros {
 		return 0, fmt.Errorf("%w: item %s", ErrInsufficientStock, item.GetString("name"))
+	}
+	values, err := stockLayerValues(txApp, companyID, item.Id)
+	if err != nil {
+		return 0, err
 	}
 	need := qtyMicros
 	chosen := make([]slice, 0, len(open))
@@ -1267,6 +1283,16 @@ func applyOutboundStockForSource(txApp core.App, companyID string, item *core.Re
 		if err != nil {
 			return 0, err
 		}
+		if qtyMicros == onHand {
+			// The last unit out takes the cents the rounded average left behind.
+			var held int64
+			for _, value := range values {
+				held += value
+			}
+			if held >= 0 && len(values) > 0 {
+				totalCost = held
+			}
+		}
 		remaining := totalCost
 		for i, sl := range chosen {
 			last := i == len(chosen)-1
@@ -1286,7 +1312,7 @@ func applyOutboundStockForSource(txApp core.App, companyID string, item *core.Re
 		}
 	} else {
 		for i, sl := range chosen {
-			cost, err := qtyValueCents(sl.take, sl.unit)
+			cost, err := layerCostCents(values, sl.layer.Id, sl.take, sl.rem, sl.unit)
 			if err != nil {
 				return 0, err
 			}
@@ -1325,7 +1351,43 @@ func applyOutboundStockForSource(txApp core.App, companyID string, item *core.Re
 	return -totalCost, nil
 }
 
-func reverseStockForSource(txApp core.App, companyID, method, sourceKind, sourceID, reversalDate, reversalNotes string) error {
+// stockLayerValues is what each layer of an item is still worth: what came in
+// less what went out, voids included.
+func stockLayerValues(txApp core.App, companyID, itemID string) (map[string]int64, error) {
+	var rows []struct {
+		Layer string `db:"stock_layer"`
+		Value int64  `db:"value"`
+	}
+	err := txApp.DB().NewQuery(`
+		SELECT stock_layer, SUM(CAST(value_cents AS INTEGER)) AS value FROM stock_movements
+		WHERE company = {:company} AND item = {:item} AND stock_layer != '' GROUP BY stock_layer`).
+		Bind(dbx.Params{"company": companyID, "item": itemID}).All(&rows)
+	if err != nil {
+		return nil, fmt.Errorf("load stock layer values: %w", err)
+	}
+	values := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		values[row.Layer] = row.Value
+	}
+	return values, nil
+}
+
+// layerCostCents is the share of a layer's remaining value for take out of rem.
+func layerCostCents(values map[string]int64, layer string, take, rem, unit int64) (int64, error) {
+	value, ok := values[layer]
+	if !ok || value < 0 {
+		// Costed another way before, so its movements don't add up per layer.
+		return qtyValueCents(take, unit)
+	}
+	if take == rem {
+		return value, nil
+	}
+	return roundDivHalfAway(new(big.Int).Mul(big.NewInt(value), big.NewInt(take)), rem)
+}
+
+// liveStockMovements returns a source's movements that nothing has reversed,
+// oldest first.
+func liveStockMovements(txApp core.App, companyID, sourceKind, sourceID string) ([]*core.Record, error) {
 	var movements []*core.Record
 	err := txApp.RecordQuery(CollectionStockMovements).Where(dbx.NewExp(`
 		company = {:company} AND source_kind = {:kind}
@@ -1335,12 +1397,64 @@ func reverseStockForSource(txApp core.App, companyID, method, sourceKind, source
 			WHERE reversal.company = stock_movements.company AND reversal.reversal_of_movement = stock_movements.id
 		)
 	`, dbx.Params{"company": companyID, "kind": sourceKind, "source": sourceID})).
-		OrderBy("public_id DESC").All(&movements)
+		OrderBy("public_id").All(&movements)
 	if err != nil {
-		return fmt.Errorf("load stock movements to void: %w", err)
+		return nil, fmt.Errorf("load live stock movements: %w", err)
 	}
+	return movements, nil
+}
+
+// keepStockMovement leaves an unchanged movement of an edited document in
+// place, so its cost and anything already sold from it stay as they are. It
+// follows the document's new date and line.
+func keepStockMovement(txApp core.App, movement *core.Record, date, line, notes string) (moved bool, err error) {
+	moved = movement.GetString("movement_date") != date
+	if moved && movement.GetString("movement_type") == movementIn {
+		layer, err := txApp.FindRecordById(CollectionStockLayers, movement.GetString("stock_layer"))
+		if err != nil {
+			return false, err
+		}
+		layer.Set("layer_date", date)
+		if err := txApp.Save(layer); err != nil {
+			return false, err
+		}
+	}
+	movement.Set("movement_date", date)
+	movement.Set("source_line_id", line)
+	movement.Set("notes", notes)
+	return moved, txApp.Save(movement)
+}
+
+// stockCanMoveTo reports whether an inbound movement can take a new date. Stock
+// that has been sold from can't arrive later than it did.
+func stockCanMoveTo(txApp core.App, movement *core.Record, date string) (bool, error) {
+	if movement.GetString("movement_type") != movementIn || date <= movement.GetString("movement_date") {
+		return true, nil
+	}
+	layer, err := txApp.FindRecordById(CollectionStockLayers, movement.GetString("stock_layer"))
+	if err != nil {
+		return false, err
+	}
+	remaining, err := parseQtyMicros(blankQty(layer.GetString("qty_remaining")))
+	if err != nil {
+		return false, err
+	}
+	initial, err := parseQtyMicros(layer.GetString("qty_initial"))
+	return remaining == initial, err
+}
+
+func reverseStockForSource(txApp core.App, companyID, method, sourceKind, sourceID, reversalDate, reversalNotes string) error {
+	movements, err := liveStockMovements(txApp, companyID, sourceKind, sourceID)
+	if err != nil {
+		return err
+	}
+	return reverseStockMovements(txApp, companyID, method, sourceKind, sourceID, reversalDate, reversalNotes, movements)
+}
+
+// reverseStockMovements takes movements oldest first and undoes the newest first.
+func reverseStockMovements(txApp core.App, companyID, method, sourceKind, sourceID, reversalDate, reversalNotes string, movements []*core.Record) error {
 	touched := map[string]*core.Record{}
-	for _, movement := range movements {
+	for _, movement := range slices.Backward(movements) {
 		qty, err := parseQtyMicros(movement.GetString("qty_change"))
 		if err != nil || qty == 0 {
 			return fmt.Errorf("%w: stored movement quantity", ErrInvalidInventory)
@@ -2320,11 +2434,12 @@ type inventoryPairKey struct {
 	offset   string
 	class    string
 	location string
+	fund     string
 }
 
 func sortPairKeys(keys []inventoryPairKey) {
 	slices.SortFunc(keys, func(a, b inventoryPairKey) int {
 		return cmp.Or(cmp.Compare(a.asset, b.asset), cmp.Compare(a.offset, b.offset),
-			cmp.Compare(a.class, b.class), cmp.Compare(a.location, b.location))
+			cmp.Compare(a.class, b.class), cmp.Compare(a.location, b.location), cmp.Compare(a.fund, b.fund))
 	})
 }

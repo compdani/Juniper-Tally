@@ -41,25 +41,12 @@ func repostSubledgerJournal(
 	if err != nil {
 		return err
 	}
-	codeIDs := append([]string{}, extraTaxCodeIDs...)
-	for _, line := range existing {
-		if id := strings.TrimSpace(line.GetString("tax_code")); id != "" {
-			codeIDs = append(codeIDs, id)
-		}
-		if agency := line.GetString("tax_agency"); agency != "" {
-			for _, date := range []DateOnly{oldDate, newDate} {
-				covered, err := filedReturnCoversDate(txApp, tenant.Company.Id, agency, string(date))
-				if err != nil {
-					return err
-				}
-				if covered {
-					return ErrTaxPeriodFiled
-				}
-			}
-		}
+	refs := storedJournalTaxRefs(existing)
+	for _, id := range extraTaxCodeIDs {
+		refs = append(refs, journalTaxRef{taxCode: id})
 	}
 	for _, date := range []DateOnly{oldDate, newDate} {
-		if err := ensureTaxCodeRecordsOpen(txApp, tenant.Company.Id, codeIDs, string(date)); err != nil {
+		if err := ensureJournalTaxOpen(txApp, tenant.Company.Id, refs, date); err != nil {
 			return err
 		}
 	}
@@ -327,9 +314,9 @@ func invoiceJournalLines(txApp core.App, book *accountBook, inv *core.Record, li
 			return nil, fmt.Errorf("%w: invoice line account missing", ErrInvalidDocument)
 		}
 		if sub > 0 {
-			jLines = append(jLines, subledgerJournalLine{account: acc, credit: sub, memo: lr.GetString("description"), class: lr.GetString("class"), location: lr.GetString("location")})
+			jLines = append(jLines, subledgerJournalLine{account: acc, credit: sub, memo: lr.GetString("description"), class: lr.GetString("class"), location: lr.GetString("location"), fund: lr.GetString("fund")})
 		} else {
-			jLines = append(jLines, subledgerJournalLine{account: acc, debit: -sub, memo: lr.GetString("description"), class: lr.GetString("class"), location: lr.GetString("location")})
+			jLines = append(jLines, subledgerJournalLine{account: acc, debit: -sub, memo: lr.GetString("description"), class: lr.GetString("class"), location: lr.GetString("location"), fund: lr.GetString("fund")})
 		}
 	}
 	taxLegs, err := salesTaxLegs(txApp, book, lineRecs, false)
@@ -360,9 +347,9 @@ func creditMemoJournalLines(txApp core.App, book *accountBook, cm *core.Record, 
 			return nil, fmt.Errorf("%w: credit memo line account missing", ErrInvalidDocument)
 		}
 		if sub > 0 {
-			jLines = append(jLines, subledgerJournalLine{account: acc, debit: sub, memo: lr.GetString("description"), class: lr.GetString("class"), location: lr.GetString("location")})
+			jLines = append(jLines, subledgerJournalLine{account: acc, debit: sub, memo: lr.GetString("description"), class: lr.GetString("class"), location: lr.GetString("location"), fund: lr.GetString("fund")})
 		} else {
-			jLines = append(jLines, subledgerJournalLine{account: acc, credit: -sub, memo: lr.GetString("description"), class: lr.GetString("class"), location: lr.GetString("location")})
+			jLines = append(jLines, subledgerJournalLine{account: acc, credit: -sub, memo: lr.GetString("description"), class: lr.GetString("class"), location: lr.GetString("location"), fund: lr.GetString("fund")})
 		}
 	}
 	taxLegs, err := salesTaxLegs(txApp, book, lineRecs, true)
@@ -459,9 +446,6 @@ func repostInvoiceRecordInTx(ctx context.Context, txApp core.App, tenant *access
 	if err != nil {
 		return err
 	}
-	if err := reverseSaleStock(txApp, tenant.Company, "invoice", inv.Id, ""); err != nil {
-		return err
-	}
 	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, invDate, "invoice", inv.Id, "Invoice "+inv.GetString("invoice_no"), lineRecs)
 	if err != nil {
 		return err
@@ -537,9 +521,6 @@ func repostCreditMemoRecordInTx(ctx context.Context, txApp core.App, tenant *acc
 	if err != nil {
 		return err
 	}
-	if err := reverseSaleStock(txApp, tenant.Company, "credit_memo", cm.Id, ""); err != nil {
-		return err
-	}
 	stockLines, err := saleStockJournalLines(txApp, book, tenant.Company, cmDate, "credit_memo", cm.Id, "Credit memo "+cm.GetString("credit_memo_no"), lineRecs)
 	if err != nil {
 		return err
@@ -548,11 +529,18 @@ func repostCreditMemoRecordInTx(ctx context.Context, txApp core.App, tenant *acc
 	if err := attachStockMovementJournal(txApp, tenant.Company.Id, "credit_memo", cm.Id, journalID); err != nil {
 		return err
 	}
+	controls, err := journalControlContacts(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, cmDate, "Credit Memo "+cm.GetString("credit_memo_no"), jLines, documentTaxCodeIDs(lineRecs)); err != nil {
 		return err
 	}
 	cm.Set("status", "posted")
 	if err := txApp.Save(cm); err != nil {
+		return err
+	}
+	if err := releaseEditedJournal(txApp, tenant, controls, journalID, time.Now().UTC()); err != nil {
 		return err
 	}
 	after, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)
@@ -805,6 +793,10 @@ func repostCustomerReceiptRecordInTx(ctx context.Context, txApp core.App, tenant
 	if err != nil {
 		return err
 	}
+	controls, err := journalControlContacts(txApp, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
 	if err := repostSubledgerJournal(txApp, tenant, journalID, recDate, memo, jLines, nil); err != nil {
 		return err
 	}
@@ -827,6 +819,9 @@ func repostCustomerReceiptRecordInTx(ctx context.Context, txApp core.App, tenant
 	}
 	rec.Set("status", "posted")
 	if err := txApp.Save(rec); err != nil {
+		return err
+	}
+	if err := releaseEditedJournal(txApp, tenant, controls, journalID, time.Now().UTC()); err != nil {
 		return err
 	}
 	after, err := journalAuditSnapshot(txApp, tenant.Company.Id, journalID)

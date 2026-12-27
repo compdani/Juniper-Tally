@@ -402,6 +402,7 @@ func (s *Service) handleUpdate(txApp core.App, tenant *access.AuthorizedTenant, 
 	}
 
 	wasPosted := entry.GetBool("is_posted")
+	var controls []controlContact
 	var oldAccountsByID map[string]*core.Record
 	var balancePlan []accountBalanceUpdate
 	var warnCheck warningCheckResult
@@ -415,6 +416,16 @@ func (s *Service) handleUpdate(txApp core.App, tenant *access.AuthorizedTenant, 
 			return Result{}, fmt.Errorf("existing entry_date invalid: %w", err)
 		}
 		warnCheck, err = checkPeriodDates(tenant.Company, []DateOnly{oldDate, newDate}, cmd.ConfirmWarnings)
+		if err != nil {
+			return Result{}, err
+		}
+		if err := ensureJournalTaxOpen(txApp, tenant.Company.Id, storedJournalTaxRefs(existingLines), oldDate); err != nil {
+			return Result{}, err
+		}
+		if err := ensureJournalTaxOpen(txApp, tenant.Company.Id, newJournalTaxRefs(validatedLines, newAccountsByPublicID), newDate); err != nil {
+			return Result{}, err
+		}
+		controls, err = journalControlContacts(txApp, tenant.Company.Id, entry.Id)
 		if err != nil {
 			return Result{}, err
 		}
@@ -483,6 +494,9 @@ func (s *Service) handleUpdate(txApp core.App, tenant *access.AuthorizedTenant, 
 
 	if wasPosted {
 		if err := applyAccountBalances(txApp, balancePlan); err != nil {
+			return Result{}, err
+		}
+		if err := releaseEditedJournal(txApp, tenant, controls, entry.Id, nowUTC); err != nil {
 			return Result{}, err
 		}
 	}
@@ -561,6 +575,14 @@ func (s *Service) handleLinkedJournalHeaderUpdate(
 		warnCheck, err = checkPeriodDates(tenant.Company, []DateOnly{oldDate, newDate}, cmd.ConfirmWarnings)
 		if err != nil {
 			return Result{}, err
+		}
+		if oldDate != newDate {
+			if err := ensureJournalTaxOpen(txApp, tenant.Company.Id, storedJournalTaxRefs(existingLines), oldDate); err != nil {
+				return Result{}, err
+			}
+			if err := ensureJournalTaxOpen(txApp, tenant.Company.Id, storedJournalTaxRefs(existingLines), newDate); err != nil {
+				return Result{}, err
+			}
 		}
 		if oldDate != newDate {
 			// Laravel refuses only lines a completed reconciliation has ticked;
@@ -699,6 +721,9 @@ func (s *Service) handlePost(txApp core.App, tenant *access.AuthorizedTenant, cm
 	if err != nil {
 		return Result{}, err
 	}
+	if err := ensureJournalTaxOpen(txApp, tenant.Company.Id, storedJournalTaxRefs(lines), entryDate); err != nil {
+		return Result{}, err
+	}
 
 	// Re-verify live tenant ownership and account eligibility inside txApp.
 	requireActive := strings.TrimSpace(entry.GetString("reverses_entry")) == ""
@@ -781,6 +806,9 @@ func (s *Service) handlePost(txApp core.App, tenant *access.AuthorizedTenant, cm
 	}
 
 	if err := applyAccountBalances(txApp, balancePlan); err != nil {
+		return Result{}, err
+	}
+	if err := releaseJournalReconciliation(context.Background(), txApp, tenant, entry.Id, nowUTC); err != nil {
 		return Result{}, err
 	}
 
@@ -870,6 +898,9 @@ func (s *Service) handleVoid(txApp core.App, tenant *access.AuthorizedTenant, cm
 	// against the company period lock/warn dates (original stays untouched).
 	warnCheck, err := checkPeriodDates(tenant.Company, []DateOnly{voidDate}, cmd.ConfirmWarnings)
 	if err != nil {
+		return Result{}, err
+	}
+	if err := ensureJournalTaxOpen(txApp, tenant.Company.Id, storedJournalTaxRefs(origLines), voidDate); err != nil {
 		return Result{}, err
 	}
 

@@ -616,9 +616,6 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 				return err
 			}
 		} else if postedFree {
-			if err := reverseSaleStock(txApp, tenant.Company, "invoice", rec.Id, ""); err != nil {
-				return err
-			}
 			if err := postDraftInvoiceInTx(ctx, txApp, tenant, rec); err != nil {
 				return err
 			}
@@ -1534,6 +1531,12 @@ func (s *Service) PostCustomerReceipt(ctx context.Context, actor *access.Princip
 		}
 		if err := txApp.Save(rec); err != nil {
 			return err
+		}
+		// A refund uses up credit that may already have settled an invoice.
+		if rec.GetInt64("amount_cents") < 0 {
+			if err := releaseJournalReconciliation(ctx, txApp, tenant, jeRec.Id, nowUTC); err != nil {
+				return err
+			}
 		}
 		if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
 			return err

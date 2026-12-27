@@ -3,6 +3,7 @@ package ledger
 import (
 	"fmt"
 	"math/big"
+	"slices"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -71,23 +72,37 @@ func saleStockLines(app core.App, company string, lines []*core.Record) ([]saleS
 func saleStockJournalLines(app core.App, book *accountBook, company *core.Record, date DateOnly, kind, source, notes string, lines []*core.Record) ([]subledgerJournalLine, error) {
 	returning := kind == "credit_memo"
 	stock, err := saleStockLines(app, company.Id, lines)
-	if err != nil || len(stock) == 0 {
+	if err != nil {
 		return nil, err
 	}
 	method, err := companyCostingMethod(company)
 	if err != nil {
 		return nil, err
 	}
+	kept, err := keepSaleStock(app, company.Id, method, kind, source, string(date), notes, stock)
+	if err != nil || len(stock) == 0 {
+		return nil, err
+	}
 	if !returning {
 		required := make(map[string]int64)
 		for _, line := range stock {
+			if _, ok := kept[line.item.Id]; ok {
+				continue
+			}
 			required[line.item.Id], err = addSafe(required[line.item.Id], line.qty)
 			if err != nil {
 				return nil, err
 			}
 		}
 		for _, line := range stock {
-			available, err := parseQtyMicros(blankQty(line.item.GetString("qty_on_hand")))
+			if _, ok := kept[line.item.Id]; ok {
+				continue
+			}
+			item, err := app.FindRecordById(CollectionItems, line.item.Id)
+			if err != nil {
+				return nil, err
+			}
+			available, err := parseQtyMicros(blankQty(item.GetString("qty_on_hand")))
 			if err != nil {
 				return nil, err
 			}
@@ -133,7 +148,10 @@ func saleStockJournalLines(app core.App, book *accountBook, company *core.Record
 		}
 		var value int64
 		details := stockMovementDetails{line: line.lineID, notes: notes}
-		if returning {
+		if held, ok := kept[item.Id]; ok {
+			value = held
+			kept[item.Id] = 0 // count it once when an item is on several lines
+		} else if returning {
 			unit, err := saleReturnUnitCost(app, item)
 			if err != nil {
 				return nil, err
@@ -172,6 +190,89 @@ func saleStockJournalLines(app core.App, book *accountBook, company *core.Record
 		}
 	}
 	return journal, nil
+}
+
+// keepSaleStock compares a sale's stock with what it moved before. An item with
+// the same quantity on each line keeps its movements and cost, which are
+// returned by item. Everything else is reversed, ready to move again.
+func keepSaleStock(app core.App, company, method, kind, source, date, notes string, stock []saleStockLine) (map[string]int64, error) {
+	live, err := liveStockMovements(app, company, kind, source)
+	if err != nil || len(live) == 0 {
+		return nil, err
+	}
+	type lineQty struct {
+		line string
+		qty  int64
+	}
+	add := func(into map[string][]lineQty, item, line string, qty int64) {
+		lines := into[item]
+		if last := len(lines) - 1; last >= 0 && lines[last].line == line {
+			lines[last].qty += qty
+			return
+		}
+		into[item] = append(lines, lineQty{line, qty})
+	}
+	sign := int64(-1)
+	if kind == "credit_memo" {
+		sign = 1
+	}
+	before, after := map[string][]lineQty{}, map[string][]lineQty{}
+	blocked := map[string]bool{}
+	for _, movement := range live {
+		qty, err := parseQtyMicros(movement.GetString("qty_change"))
+		if err != nil {
+			return nil, err
+		}
+		item := movement.GetString("item")
+		add(before, item, movement.GetString("source_line_id"), qty*sign)
+		ok, err := stockCanMoveTo(app, movement, date)
+		if err != nil {
+			return nil, err
+		}
+		blocked[item] = blocked[item] || !ok
+	}
+	for _, line := range stock {
+		add(after, line.item.Id, line.lineID, line.qty)
+	}
+	same := func(item string) bool {
+		return !blocked[item] && slices.EqualFunc(before[item], after[item], func(a, b lineQty) bool { return a.qty == b.qty })
+	}
+	kept := map[string]int64{}
+	redated := map[string]bool{}
+	var gone []*core.Record
+	for _, movement := range live {
+		item := movement.GetString("item")
+		if !same(item) {
+			gone = append(gone, movement)
+			continue
+		}
+		index := slices.IndexFunc(before[item], func(l lineQty) bool { return l.line == movement.GetString("source_line_id") })
+		kept[item], err = addSafe(kept[item], movement.GetInt64("value_cents"))
+		if err != nil {
+			return nil, err
+		}
+		moved, err := keepStockMovement(app, movement, date, after[item][index].line, notes)
+		if err != nil {
+			return nil, err
+		}
+		redated[item] = redated[item] || moved
+	}
+	if err := reverseStockMovements(app, company, method, kind, source, "", "", gone); err != nil {
+		return nil, err
+	}
+	for id, moved := range redated {
+		if !moved {
+			continue
+		}
+		item, err := app.FindRecordById(CollectionItems, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := recomputeItemStock(app, company, item, method); err != nil {
+			return nil, err
+		}
+	}
+	return kept, nil
 }
 
 func saleReturnUnitCost(app core.App, item *core.Record) (int64, error) {

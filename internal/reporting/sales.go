@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -64,6 +66,94 @@ func postedDocumentPredicate(app core.App, source documentSource, alias string) 
 	return filter, nil
 }
 
+// netLine is a document line's price, then what it earned: its share of the
+// whole-document discount taken off, in home currency.
+type netLine struct {
+	Document int64        `db:"document_id"`
+	Discount ledger.Cents `db:"discount"`
+	Currency string       `db:"currency_code"`
+	Rate     string       `db:"fx_rate"`
+	Amount   ledger.Cents `db:"amount"`
+	Included bool         `db:"included"`
+}
+
+type salesLine struct {
+	netLine
+	ID    int64   `db:"group_id"`
+	Label string  `db:"label"`
+	Qty   float64 `db:"qty"`
+}
+
+func netColumns(app core.App, source documentSource) string {
+	discount := "0"
+	if collection, err := app.FindCachedCollectionByNameOrId(source.table); err == nil && collection.Fields.GetByName("document_discount_cents") != nil {
+		discount = "CAST(d.document_discount_cents AS INTEGER)"
+	}
+	return discount + " AS discount, d.currency_code, d.fx_rate"
+}
+
+// netAmount converts a document amount at its locked rate, the rate it posted at.
+func netAmount(amount ledger.Cents, currency, rate, home string) (ledger.Cents, error) {
+	if strings.TrimSpace(home) == "" {
+		home = "USD"
+	}
+	if currency == "" || strings.EqualFold(currency, home) {
+		return amount, nil
+	}
+	rate, ok := ledger.NormalizeFXRate(rate)
+	if !ok {
+		return 0, ledger.ErrInvalidExchangeRate
+	}
+	return amount.MultiplyDecimal(rate, ledger.RoundHalfAwayFromZero)
+}
+
+// netLineAmounts replaces each line's price with what it earned. rows holds
+// every line of each document, kept together. The shares add up exactly to the
+// document's net amount.
+func netLineAmounts[T any](rows []T, line func(*T) *netLine, home string) error {
+	for start := 0; start < len(rows); {
+		first := line(&rows[start])
+		end, gross := start, ledger.Cents(0)
+		var err error
+		for ; end < len(rows) && line(&rows[end]).Document == first.Document; end++ {
+			if gross, err = gross.Add(line(&rows[end]).Amount); err != nil {
+				return err
+			}
+		}
+		net, err := netAmount(gross-first.Discount, first.Currency, first.Rate, home)
+		if err != nil {
+			return err
+		}
+		var running, given ledger.Cents
+		for i := start; i < end; i++ {
+			row := line(&rows[i])
+			running += row.Amount
+			through, err := netAmount(running, first.Currency, first.Rate, home)
+			if err != nil {
+				return err
+			}
+			if gross != 0 {
+				through = shareOf(net, running, gross)
+			}
+			row.Amount = through - given
+			given = through
+		}
+		start = end
+	}
+	return nil
+}
+
+// shareOf returns part/whole of amount, rounded half away from zero.
+func shareOf(amount, part, whole ledger.Cents) ledger.Cents {
+	number := new(big.Int).Mul(big.NewInt(int64(amount)), big.NewInt(int64(part)))
+	divisor := big.NewInt(int64(whole))
+	quotient, rest := new(big.Int).QuoRem(number, divisor, new(big.Int))
+	if rest.Abs(rest).Lsh(rest, 1).CmpAbs(divisor) >= 0 {
+		quotient.Add(quotient, big.NewInt(int64(number.Sign()*divisor.Sign())))
+	}
+	return ledger.Cents(quotient.Int64())
+}
+
 type dimensionRow struct {
 	ID     int64        `db:"group_id"`
 	Label  string       `db:"label"`
@@ -94,7 +184,7 @@ func PurchaseSummary(group string) Builder {
 
 func dimensionSummary(sources []documentSource, group, name, amount string) Builder {
 	return func(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
-		current, err := groupDocumentLines(ctx, app, tenant.Company.Id, sources, group, p)
+		current, err := groupDocumentLines(ctx, app, tenant.Company.Id, tenant.Company.GetString("currency_code"), sources, group, p)
 		if err != nil {
 			return nil, err
 		}
@@ -102,7 +192,7 @@ func dimensionSummary(sources []documentSource, group, name, amount string) Buil
 		if p.Prior != nil {
 			priorPeriod := p
 			priorPeriod.Period = *p.Prior
-			prior, err = groupDocumentLines(ctx, app, tenant.Company.Id, sources, group, priorPeriod)
+			prior, err = groupDocumentLines(ctx, app, tenant.Company.Id, tenant.Company.GetString("currency_code"), sources, group, priorPeriod)
 			if err != nil {
 				return nil, err
 			}
@@ -111,7 +201,7 @@ func dimensionSummary(sources []documentSource, group, name, amount string) Buil
 	}
 }
 
-func groupDocumentLines(ctx context.Context, app core.App, company string, sources []documentSource, group string, p Parameters) (map[int64]dimensionRow, error) {
+func groupDocumentLines(ctx context.Context, app core.App, company, home string, sources []documentSource, group string, p Parameters) (map[int64]dimensionRow, error) {
 	// Laravel's sales and purchase dimensions are class and location.
 	p.Fund = 0
 	result := make(map[int64]dimensionRow)
@@ -132,25 +222,31 @@ func groupDocumentLines(ctx context.Context, app core.App, company string, sourc
 		if err != nil {
 			return nil, err
 		}
-		filter += dimensionFilter
 		if p.Contact != 0 {
 			filter += " AND d." + source.contact + " IN (SELECT id FROM contacts WHERE company = {:company} AND public_id = {:contact})"
 			params["contact"] = p.Contact
 		}
-		var rows []dimensionRow
+		var rows []salesLine
 		err = app.DB().NewQuery(`
-			SELECT COALESCE(g.public_id, 0) AS group_id, COALESCE(g.` + label + `, {:fallback}) AS label,
-				SUM(CAST(l.` + source.amount + ` AS INTEGER)) AS amount,
-				SUM(CAST(` + source.quantity + ` AS REAL)) AS qty
+			SELECT d.public_id AS document_id, ` + netColumns(app, source) + `,
+				COALESCE(g.public_id, 0) AS group_id, COALESCE(g.` + label + `, {:fallback}) AS label,
+				CAST(l.` + source.amount + ` AS INTEGER) AS amount, CAST(` + source.quantity + ` AS REAL) AS qty,
+				(1 = 1` + dimensionFilter + `) AS included
 			FROM ` + source.table + ` d
 			JOIN ` + source.lines + ` l ON l.` + source.foreignKey + ` = d.id AND l.company = d.company
 			LEFT JOIN ` + table + ` g ON g.id = ` + groupRelation + ` AND g.company = d.company
 			WHERE d.company = {:company} AND d.` + source.date + ` BETWEEN {:start} AND {:end} AND ` + filter + `
-			GROUP BY g.public_id, g.` + label).Bind(params).WithContext(ctx).All(&rows)
+			ORDER BY d.public_id, l.line_order, l.public_id`).Bind(params).WithContext(ctx).All(&rows)
 		if err != nil {
 			return nil, err
 		}
+		if err := netLineAmounts(rows, func(row *salesLine) *netLine { return &row.netLine }, home); err != nil {
+			return nil, err
+		}
 		for _, row := range rows {
+			if !row.Included {
+				continue
+			}
 			mixed := result[row.ID]
 			mixed.ID, mixed.Label = row.ID, row.Label
 			mixed.Amount, err = mixed.Amount.Add(row.Amount * source.sign)
@@ -310,13 +406,12 @@ func lineDimensions(app core.App, collectionName, company string, p Parameters, 
 }
 
 type salesDocumentRow struct {
-	ID          int64        `db:"document_id"`
-	ContactID   int64        `db:"contact_id"`
-	JournalID   int64        `db:"journal_id"`
-	ContactName string       `db:"contact_name"`
-	Date        string       `db:"document_date"`
-	Number      string       `db:"document_no"`
-	Amount      ledger.Cents `db:"amount"`
+	netLine
+	ContactID   int64  `db:"contact_id"`
+	JournalID   int64  `db:"journal_id"`
+	ContactName string `db:"contact_name"`
+	Date        string `db:"document_date"`
+	Number      string `db:"document_no"`
 	Source      documentSource
 }
 
@@ -332,7 +427,7 @@ func SalesCustomerDetail(ctx context.Context, app core.App, tenant *access.Autho
 			SELECT d.public_id AS document_id, COALESCE(c.public_id, 0) AS contact_id,
 				COALESCE(c.display_name, 'No contact') AS contact_name,
 				d.` + source.date + ` AS document_date, d.` + source.number + ` AS document_no,
-				COALESCE(j.public_id, 0) AS journal_id, CAST(d.subtotal_cents AS INTEGER) AS amount
+				COALESCE(j.public_id, 0) AS journal_id, CAST(d.subtotal_cents AS INTEGER) AS amount, ` + netColumns(app, source) + `
 			FROM ` + source.table + ` d
 			LEFT JOIN contacts c ON c.id = d.contact AND c.company = d.company
 			LEFT JOIN journal_entries j ON j.id = d.journal_entry AND j.company = d.company AND j.is_posted = TRUE
@@ -343,6 +438,10 @@ func SalesCustomerDetail(ctx context.Context, app core.App, tenant *access.Autho
 		}
 		for _, row := range rows {
 			row.Source = source
+			row.Amount, err = netAmount(row.Amount-row.Discount, row.Currency, row.Rate, tenant.Company.GetString("currency_code"))
+			if err != nil {
+				return nil, err
+			}
 			documents = append(documents, row)
 		}
 	}
@@ -367,7 +466,7 @@ func SalesCustomerDetail(ctx context.Context, app core.App, tenant *access.Autho
 		slug := tenant.Company.GetString("slug")
 		drills := documentDrill(slug, row.JournalID)
 		if row.Source == payNowSales {
-			drills = map[string]Drill{"no": companyDrill(slug, "/sales-receipts/"+strconv.FormatInt(row.ID, 10), nil)}
+			drills = map[string]Drill{"no": companyDrill(slug, "/sales-receipts/"+strconv.FormatInt(row.Document, 10), nil)}
 		}
 		table.Rows = append(table.Rows, Row{Values: values, Drills: drills})
 	}
@@ -391,7 +490,7 @@ func SalesRepDetail(ctx context.Context, app core.App, tenant *access.Authorized
 		}
 		return nil, err
 	}
-	current, err := repDocuments(ctx, app, tenant.Company.Id, rep.Id, p)
+	current, err := repDocuments(ctx, app, tenant.Company, rep.Id, p)
 	if err != nil {
 		return nil, err
 	}
@@ -401,7 +500,7 @@ func SalesRepDetail(ctx context.Context, app core.App, tenant *access.Authorized
 		if p.Prior != nil {
 			priorParams := p
 			priorParams.Period = *p.Prior
-			prior, err = repDocuments(ctx, app, tenant.Company.Id, rep.Id, priorParams)
+			prior, err = repDocuments(ctx, app, tenant.Company, rep.Id, priorParams)
 			if err != nil {
 				return nil, err
 			}
@@ -467,7 +566,8 @@ func repAccountsTable(slug string, p Parameters, current, prior []repDocumentRow
 	return tables, nil
 }
 
-func repDocuments(ctx context.Context, app core.App, company, rep string, p Parameters) ([]repDocumentRow, error) {
+func repDocuments(ctx context.Context, app core.App, companyRecord *core.Record, rep string, p Parameters) ([]repDocumentRow, error) {
+	company := companyRecord.Id
 	var documents []repDocumentRow
 	for _, source := range []documentSource{invoices, creditMemos} {
 		filter, err := postedDocumentPredicate(app, source, "d")
@@ -486,22 +586,39 @@ func repDocuments(ctx context.Context, app core.App, company, rep string, p Para
 				d.` + source.date + ` AS document_date, d.` + source.number + ` AS document_no,
 				COALESCE(j.public_id, 0) AS journal_id,
 				a.public_id AS account_id, a.code AS account_code, a.name AS account_name,
-				SUM(CAST(l.` + source.amount + ` AS INTEGER)) AS amount
+				` + netColumns(app, source) + `, CAST(l.` + source.amount + ` AS INTEGER) AS amount,
+				(1 = 1` + dimensions + `) AS included
 			FROM ` + source.table + ` d
 			JOIN ` + source.lines + ` l ON l.` + source.foreignKey + ` = d.id AND l.company = d.company
 			JOIN accounts a ON a.id = l.account AND a.company = d.company
 			LEFT JOIN contacts c ON c.id = d.contact AND c.company = d.company
 			LEFT JOIN journal_entries j ON j.id = d.journal_entry AND j.company = d.company AND j.is_posted = TRUE
 			WHERE d.company = {:company} AND d.sales_rep = {:rep} AND d.` + source.date + ` BETWEEN {:start} AND {:end}
-				AND ` + filter + dimensions + `
-			GROUP BY d.public_id, c.public_id, c.display_name, d.` + source.date + `, d.` + source.number + `,
-				j.public_id, a.public_id, a.code, a.name`).Bind(params).WithContext(ctx).All(&rows)
+				AND ` + filter + `
+			ORDER BY d.public_id, l.line_order, l.public_id`).Bind(params).WithContext(ctx).All(&rows)
 		if err != nil {
 			return nil, err
 		}
+		if err := netLineAmounts(rows, func(row *repDocumentRow) *netLine { return &row.netLine }, companyRecord.GetString("currency_code")); err != nil {
+			return nil, err
+		}
+		type key struct{ document, account int64 }
+		index := make(map[key]int)
 		for _, row := range rows {
+			if !row.Included {
+				continue
+			}
 			row.Source = source
 			row.Amount *= source.sign
+			id := key{row.Document, row.Account}
+			if at, ok := index[id]; ok {
+				documents[at].Amount, err = documents[at].Amount.Add(row.Amount)
+				if err != nil {
+					return nil, err
+				}
+				continue
+			}
+			index[id] = len(documents)
 			documents = append(documents, row)
 		}
 	}

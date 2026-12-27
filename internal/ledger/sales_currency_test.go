@@ -345,4 +345,12 @@ func TestRevaluationZeroesDrainedForeignAccountResidual(t *testing.T) {
 	if home != 0 {
 		t.Fatalf("drained USD bank home balance after revaluation = %d, want 0", home)
 	}
+	// The residual is gone for good: no reversal, and nothing to do next month.
+	if result.JournalEntryID == 0 || result.ReversalID != 0 {
+		t.Fatalf("drained account was backed out: %+v", result)
+	}
+	again, err := svc.RevalueCurrency(ctx, actor, company, "2026-06-30", nil)
+	if err != nil || again != nil {
+		t.Fatalf("second revaluation = %+v, err=%v", again, err)
+	}
 }

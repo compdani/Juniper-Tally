@@ -99,7 +99,7 @@ type documentReconciliationDelta struct {
 }
 
 func (d reconciliationDomain) reconciliationDeltas(ctx context.Context, tx core.App, company *core.Record, contact string, documentID int64, now time.Time, release bool) ([]documentReconciliationDelta, error) {
-	params := dbx.Params{"company": company.Id, "contact": contact, "as_of": string(companyToday(company, now))}
+	params := dbx.Params{"company": company.Id, "contact": contact}
 	statusFilter := "(status = 'posted' || status = 'partial')"
 	if release {
 		statusFilter = "(status = 'posted' || status = 'partial' || status = 'paid')"
@@ -115,40 +115,33 @@ func (d reconciliationDomain) reconciliationDeltas(ctx context.Context, tx core.
 	if release && !slices.ContainsFunc(docs, func(doc *core.Record) bool { return doc.GetInt64("reconciled_cents") > 0 }) {
 		return nil, nil
 	}
+	asOf := string(companyToday(company, now))
 	var controls int
 	err = tx.DB().NewQuery("SELECT COUNT(*) FROM accounts WHERE company = {:company} AND subtype = {:subtype}").
 		Bind(dbx.Params{"company": company.Id, "subtype": d.subtype}).WithContext(ctx).Row(&controls)
 	if err != nil || controls == 0 {
 		return nil, err
 	}
-	var balances []struct {
-		Contact string `db:"contact"`
-		Cents   int64  `db:"cents"`
+	kind := AgingReceivable
+	if d.normalSign < 0 {
+		kind = AgingPayable
 	}
-	params["subtype"] = d.subtype
-	params["home"] = normalizedCompanyHomeCurrency(company)
-	// Include both sides of a void. The original and reversing journal remain posted.
-	err = tx.DB().NewQuery(`
-		SELECT l.contact, SUM(CASE WHEN COALESCE(UPPER(c.currency_code), '') IN ('', {:home})
-			THEN CAST(l.debit_cents AS INTEGER) - CAST(l.credit_cents AS INTEGER)
-			ELSE CAST(l.foreign_debit_cents AS INTEGER) - CAST(l.foreign_credit_cents AS INTEGER) END) AS cents
-		FROM journal_lines l
-		JOIN journal_entries j ON j.id = l.journal_entry AND j.company = l.company
-		JOIN accounts a ON a.id = l.account AND a.company = l.company
-		JOIN contacts c ON c.id = l.contact AND c.company = l.company
-		WHERE l.company = {:company} AND a.subtype = {:subtype} AND j.is_posted = 1
-		  AND j.entry_date <= {:as_of} AND ({:contact} = '' OR l.contact = {:contact})
-		GROUP BY l.contact`).Bind(params).WithContext(ctx).All(&balances)
+	gl, err := ControlBalances(ctx, tx, company, kind, contact, asOf)
 	if err != nil {
 		return nil, err
 	}
-	gl := make(map[string]int64, len(balances))
-	for _, row := range balances {
-		gl[row.Contact] = row.Cents * d.normalSign
+	// A credit only settles documents in its own currency.
+	keyOf := func(doc *core.Record) ContactCurrency {
+		return ContactCurrency{doc.GetString("contact"), effectiveBillCurrency(company, doc)}
 	}
-	open, settled := make(map[string]int64), make(map[string]int64)
+	future := func(doc *core.Record) bool { return doc.GetString(d.date) > asOf }
+	open, settled := make(map[ContactCurrency]int64), make(map[ContactCurrency]int64)
 	for _, doc := range docs {
-		key := doc.GetString("contact")
+		// The ledger balance stops today, so a later document isn't in it.
+		if future(doc) {
+			continue
+		}
+		key := keyOf(doc)
 		open[key] += documentOpenCents(doc)
 		settled[key] += doc.GetInt64("reconciled_cents")
 	}
@@ -168,7 +161,13 @@ func (d reconciliationDomain) reconciliationDeltas(ctx context.Context, tx core.
 		if documentID != 0 && doc.GetInt64("public_id") != documentID {
 			continue
 		}
-		key := doc.GetString("contact")
+		if future(doc) {
+			if settled := doc.GetInt64("reconciled_cents"); release && settled > 0 {
+				changes = append(changes, documentReconciliationDelta{document: doc, cents: -settled})
+			}
+			continue
+		}
+		key := keyOf(doc)
 		limit := documentOpenCents(doc)
 		if release {
 			limit = doc.GetInt64("reconciled_cents")
@@ -252,24 +251,51 @@ func (d reconciliationDomain) prepareSettledEditInTx(tx core.App, tenant *access
 	})
 }
 
-// releaseJournalReconciliation looks up the counterparty on control lines. The
-// payee on the cheque header can differ from the contact on a journal line.
-func releaseJournalReconciliation(ctx context.Context, tx core.App, tenant *access.AuthorizedTenant, journalID string, now time.Time) error {
+type controlContact struct {
+	Contact string `db:"contact"`
+	Subtype string `db:"subtype"`
+}
+
+// journalControlContacts looks up the counterparty on control lines. The payee
+// on the cheque header can differ from the contact on a journal line.
+func journalControlContacts(tx core.App, companyID, journalID string) ([]controlContact, error) {
+	var contacts []controlContact
 	if journalID == "" {
-		return nil
+		return nil, nil
 	}
-	var contacts []struct {
-		Contact string `db:"contact"`
-		Subtype string `db:"subtype"`
-	}
-	if err := tx.DB().NewQuery(`
+	err := tx.DB().NewQuery(`
 		SELECT DISTINCT l.contact, a.subtype
 		FROM journal_lines l JOIN accounts a ON a.id = l.account AND a.company = l.company
 		WHERE l.company = {:company} AND l.journal_entry = {:journal}
 		  AND l.contact != '' AND a.subtype IN ('accounts_receivable', 'accounts_payable')
-		ORDER BY a.subtype, l.contact`).Bind(dbx.Params{"company": tenant.Company.Id, "journal": journalID}).WithContext(ctx).All(&contacts); err != nil {
+		ORDER BY a.subtype, l.contact`).Bind(dbx.Params{"company": companyID, "journal": journalID}).All(&contacts)
+	return contacts, err
+}
+
+func releaseJournalReconciliation(ctx context.Context, tx core.App, tenant *access.AuthorizedTenant, journalID string, now time.Time) error {
+	contacts, err := journalControlContacts(tx, tenant.Company.Id, journalID)
+	if err != nil {
 		return err
 	}
+	return releaseControlContacts(ctx, tx, tenant, contacts, now)
+}
+
+// releaseEditedJournal runs after a posted journal is rewritten. The credit may
+// have shrunk, or moved from one of the contacts it had before.
+func releaseEditedJournal(tx core.App, tenant *access.AuthorizedTenant, before []controlContact, journalID string, now time.Time) error {
+	contacts, err := journalControlContacts(tx, tenant.Company.Id, journalID)
+	if err != nil {
+		return err
+	}
+	for _, row := range before {
+		if !slices.Contains(contacts, row) {
+			contacts = append(contacts, row)
+		}
+	}
+	return releaseControlContacts(context.Background(), tx, tenant, contacts, now)
+}
+
+func releaseControlContacts(ctx context.Context, tx core.App, tenant *access.AuthorizedTenant, contacts []controlContact, now time.Time) error {
 	for _, row := range contacts {
 		domain := invoiceReconciliation
 		if row.Subtype == billReconciliation.subtype {

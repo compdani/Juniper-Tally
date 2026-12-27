@@ -29,6 +29,11 @@ func assignSalesCurrency(company, document, contact *core.Record, currency, fxRa
 	if posted && currency != effectiveBillCurrency(company, document) {
 		return fmt.Errorf("%w: the currency of a posted document cannot be changed", ErrInvalidDocument)
 	}
+	if !posted {
+		if err := ensureContactCurrency(company, contact, currency); err != nil {
+			return err
+		}
+	}
 	if fxRate == "" && currency == effectiveBillCurrency(company, document) {
 		fxRate = document.GetString("fx_rate")
 	}
@@ -50,6 +55,20 @@ func assignSalesCurrency(company, document, contact *core.Record, currency, fxRa
 	document.Set("currency_code", currency)
 	document.Set("fx_rate", fxRate)
 	return nil
+}
+
+// ensureContactCurrency refuses a document in another currency than the one its
+// contact trades in. A contact without a foreign currency takes any.
+func ensureContactCurrency(company, contact *core.Record, currency string) error {
+	own := normalizedContactCurrency(company, contact)
+	if own == "" || strings.EqualFold(own, strings.TrimSpace(currency)) {
+		return nil
+	}
+	if currency == "" {
+		currency = normalizedCompanyHomeCurrency(company)
+	}
+	return fmt.Errorf("%w: %s trades in %s, so this document can't be in %s", ErrInvalidDocument,
+		contact.GetString("display_name"), own, currency)
 }
 
 func resolveReceivableControl(tx core.App, company *core.Record, book *accountBook, currency string) (*core.Record, error) {
@@ -93,7 +112,7 @@ func lockSalesRate(tx core.App, company, document *core.Record, currency string,
 	return rate, nil
 }
 
-// convertSalesPosting groups the signed counter-legs by account before
+// convertSalesPosting groups the signed counter-legs by account and tags before
 // rounding, then puts the residual on the largest leg as Laravel does.
 func convertSalesPosting(tx core.App, company *core.Record, book *accountBook, document *core.Record, date DateOnly, lines []subledgerJournalLine, controlIndex int) ([]subledgerJournalLine, error) {
 	currency := document.GetString("currency_code")
@@ -125,16 +144,17 @@ func convertSaleJournalCurrency(tx core.App, company, document *core.Record, dat
 
 	grouped := make([]subledgerJournalLine, 0, len(lines)-1)
 	amounts := make([]Cents, 0, len(lines)-1)
-	indexByAccount := make(map[string]int)
+	indexByKey := make(map[string]int)
 	for i, line := range lines {
 		if i == controlIndex {
 			continue
 		}
-		index, exists := indexByAccount[line.account.Id]
+		key := line.account.Id + ":" + line.class + ":" + line.location + ":" + line.fund
+		index, exists := indexByKey[key]
 		if !exists || line.tax {
 			index = len(grouped)
 			if !line.tax {
-				indexByAccount[line.account.Id] = index
+				indexByKey[key] = index
 			}
 			grouped = append(grouped, line)
 			amounts = append(amounts, 0)

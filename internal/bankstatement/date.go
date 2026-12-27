@@ -2,7 +2,6 @@ package bankstatement
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -14,24 +13,28 @@ type DateFormatGuess struct {
 	Ambiguous bool   `json:"ambiguous"`
 }
 
-// candidateDateFormats preserves the exact priority order from
-// DateFormatGuesser::CANDIDATES (most specific / least ambiguous first).
+// candidateDateFormats lists the styles GuessDateFormat tries. The first wins a
+// tie, so of two numeric orders the more common one comes first. Padding and
+// the length of a month name don't matter: ParseDate accepts both.
 var candidateDateFormats = []string{
-	"Y-m-d", "Y/m/d", "d M Y", "d-M-Y", "d M, Y", "M d, Y", "M d Y", "j M Y", "d F Y", "F j, Y",
-	"m/d/Y", "d/m/Y", "m-d-Y", "d-m-Y", "m/d/y", "d/m/y", "Y.m.d", "d.m.Y", "Ymd",
+	"Y-m-d", "Y/m/d", "Y.m.d", "Y M d", "Y-M-d",
+	"d M Y", "d-M-Y", "d/M/Y", "d M, Y", "M d, Y", "M d Y", "M-d-Y", "M/d/Y",
+	"d M y", "d-M-y", "d/M/y", "M d, y", "M d y", "M-d-y",
+	"m/d/Y", "d/m/Y", "m-d-Y", "d-m-Y", "d.m.Y", "m.d.Y",
+	"m/d/y", "d/m/y", "m-d-y", "d-m-y", "d.m.y", "m.d.y",
+	"Ymd",
 }
 
 var (
-	firstPartDigitsPattern = regexp.MustCompile(`^(\d{1,2})[/\-.]`)
-	lenientDateLayouts     = []string{
+	dateWeekdayPattern = regexp.MustCompile(`(?i)^(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday)[.,]?\s+`)
+	dateTimePattern    = regexp.MustCompile(`(?i)(?:t|,?\s+)\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:[ap]\.?m\.?)?\s*(?:z|[+-]\d{2}:?\d{2}|[a-z]{2,4})?$`)
+	dateMonthPattern   = regexp.MustCompile(`(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)\.|\bsept\b`)
+	lenientDateLayouts = []string{
 		"2006-01-02",
 		"2006/01/02",
 		"2006.01.02",
 		"2006-1-2",
 		"2006/1/2",
-		time.RFC3339,
-		"2006-01-02 15:04:05",
-		"2006-01-02T15:04:05",
 		"02 Jan 2006",
 		"2 Jan 2006",
 		"02-Jan-2006",
@@ -52,73 +55,100 @@ var (
 	}
 )
 
-// GuessDateFormat infers the PHP date() format string used by a column from a
-// sample of raw date strings, and flags US (month-first) vs EU (day-first)
-// ambiguity when every sample parses cleanly under both readings.
+// GuessDateFormat infers the PHP date() format string used by a column from its
+// raw date strings, and flags US (month-first) vs EU (day-first) ambiguity when
+// both orders read the column equally well but give different dates.
 func GuessDateFormat(samples []string) DateFormatGuess {
-	cleaned := make([]string, 0, len(samples))
-	for _, s := range samples {
-		trimmed := strings.TrimSpace(s)
-		if trimmed != "" {
-			cleaned = append(cleaned, trimmed)
-		}
-	}
-	if len(cleaned) == 0 {
-		return DateFormatGuess{Format: "Y-m-d", Ambiguous: false}
-	}
-
-	best := "Y-m-d"
-	bestHits := -1
-
+	best, bestHits := "Y-m-d", 0
+	hits := make(map[string]int, len(candidateDateFormats))
 	for _, format := range candidateDateFormats {
-		hits := 0
-		for _, sample := range cleaned {
-			if parsesStrictRoundTrip(sample, format) {
-				hits++
+		for _, sample := range samples {
+			if _, ok := parseDateAs(cleanDateCell(sample), format); ok {
+				hits[format]++
 			}
 		}
-		if hits > bestHits {
-			bestHits = hits
-			best = format
+		if hits[format] > bestHits {
+			best, bestHits = format, hits[format]
 		}
 	}
 
-	ambiguous := (allParseStrict(cleaned, "m/d/Y") && allParseStrict(cleaned, "d/m/Y") && !anyHasFirstPartOver12(cleaned)) ||
-		(allParseStrict(cleaned, "m-d-Y") && allParseStrict(cleaned, "d-m-Y") && !anyHasFirstPartOver12(cleaned)) ||
-		(allParseStrict(cleaned, "m/d/y") && allParseStrict(cleaned, "d/m/y") && !anyHasFirstPartOver12(cleaned))
+	swapped := swapDayMonth(best)
+	if swapped == "" || hits[swapped] != bestHits {
+		return DateFormatGuess{Format: best}
+	}
+	for _, sample := range samples {
+		cell := cleanDateCell(sample)
+		first, _ := parseDateAs(cell, best)
+		second, _ := parseDateAs(cell, swapped)
+		if first != second {
+			return DateFormatGuess{Format: best, Ambiguous: true}
+		}
+	}
+	return DateFormatGuess{Format: best}
+}
 
-	return DateFormatGuess{Format: best, Ambiguous: ambiguous}
+// swapDayMonth returns the other reading of a numeric day/month format, or ""
+// for a format that can be read only one way.
+func swapDayMonth(format string) string {
+	if len(format) != 5 || (format[:1] != "m" && format[:1] != "d") || strings.Contains(format, "M") {
+		return ""
+	}
+	return format[2:3] + format[1:2] + format[:1] + format[3:]
 }
 
 // ParseDate parses a tabular date cell using the configured PHP date() format
 // first (accepting both zero-padded and unpadded day/month values like PHP's
 // CarbonImmutable::createFromFormat), then falling back to unambiguous lenient
-// layouts. Returns canonical ISO YYYY-MM-DD.
+// layouts. A weekday before the date and a time after it are ignored. Returns
+// canonical ISO YYYY-MM-DD.
 func ParseDate(value string, phpFormat string) (string, bool) {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
+	cell := cleanDateCell(value)
+	if cell == "" {
 		return "", false
 	}
-
-	if phpFormat != "" {
-		if strictLayout, ok := phpFormatToGoLayout(phpFormat, false); ok {
-			if t, err := time.Parse(strictLayout, trimmed); err == nil && t.Year() > 0 {
-				return t.Format(time.DateOnly), true
-			}
-		}
-		if flexLayout, ok := phpFormatToGoLayout(phpFormat, true); ok {
-			if t, err := time.Parse(flexLayout, trimmed); err == nil && t.Year() > 0 {
-				return t.Format(time.DateOnly), true
-			}
-		}
+	if iso, ok := parseDateAs(cell, phpFormat); ok {
+		return iso, true
 	}
-
 	for _, layout := range lenientDateLayouts {
-		if t, err := time.Parse(layout, trimmed); err == nil && t.Year() > 0 {
+		if t, err := time.Parse(layout, cell); err == nil && t.Year() > 0 {
 			return t.Format(time.DateOnly), true
 		}
 	}
+	return "", false
+}
 
+// cleanDateCell drops the weekday and time around a date, and writes month
+// abbreviations the way time.Parse knows them.
+func cleanDateCell(value string) string {
+	cell := strings.Join(strings.Fields(value), " ")
+	cell = dateWeekdayPattern.ReplaceAllString(cell, "")
+	cell = dateTimePattern.ReplaceAllString(cell, "")
+	return dateMonthPattern.ReplaceAllStringFunc(cell, func(month string) string { return month[:3] })
+}
+
+// parseDateAs reads a cleaned cell in one PHP date() format.
+func parseDateAs(cell, phpFormat string) (string, bool) {
+	formats := []string{phpFormat}
+	if strings.Contains(phpFormat, "M") {
+		formats = append(formats, strings.ReplaceAll(phpFormat, "M", "F"))
+	} else if strings.Contains(phpFormat, "F") {
+		formats = append(formats, strings.ReplaceAll(phpFormat, "F", "M"))
+	}
+	for _, format := range formats {
+		for _, flexible := range []bool{false, true} {
+			// Without separators the digits have to be padded.
+			if flexible && format == "Ymd" {
+				continue
+			}
+			layout, ok := phpFormatToGoLayout(format, flexible)
+			if !ok {
+				continue
+			}
+			if t, err := time.Parse(layout, cell); err == nil && t.Year() > 0 {
+				return t.Format(time.DateOnly), true
+			}
+		}
+	}
 	return "", false
 }
 
@@ -149,38 +179,6 @@ func parseStrictISODate(value string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return t, true
-}
-
-func parsesStrictRoundTrip(value string, phpFormat string) bool {
-	layout, ok := phpFormatToGoLayout(phpFormat, false)
-	if !ok {
-		return false
-	}
-	t, err := time.Parse(layout, value)
-	if err != nil || t.Year() == 0 {
-		return false
-	}
-	return t.Format(layout) == value
-}
-
-func allParseStrict(samples []string, phpFormat string) bool {
-	for _, sample := range samples {
-		if !parsesStrictRoundTrip(sample, phpFormat) {
-			return false
-		}
-	}
-	return true
-}
-
-func anyHasFirstPartOver12(samples []string) bool {
-	for _, sample := range samples {
-		if m := firstPartDigitsPattern.FindStringSubmatch(sample); len(m) == 2 {
-			if n, err := strconv.Atoi(m[1]); err == nil && n > 12 {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // phpFormatToGoLayout translates PHP date() tokens used in ColumnMapping into a

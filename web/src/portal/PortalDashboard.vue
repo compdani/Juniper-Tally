@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { formatCents } from '@/accounting/api'
 import UiIcon from '@/components/ui/UiIcon.vue'
-import { createPortalApi, type PortalApi, type PortalInvoice, type PortalInvoiceListResponse } from './api'
+import { createPortalApi, type PortalApi, type PortalBalance, type PortalInvoice, type PortalInvoiceListResponse } from './api'
 import PortalPDFButton from './PortalPDFButton.vue'
 import { formatDate } from '@/format'
 
@@ -25,6 +25,18 @@ let generation = 0
 const invoices = computed<PortalInvoice[]>(() => {
   if (!state.value) return []
   return filter.value === 'open' ? state.value.items.filter((invoice) => invoice.open) : state.value.items
+})
+
+const totals = computed<PortalBalance[]>(() => {
+  if (!state.value) return []
+  return state.value.totals?.length
+    ? state.value.totals
+    : [{
+        currency_code: state.value.company.currency_code,
+        open_cents: state.value.total_due_cents,
+        credit_cents: 0,
+        total_due_cents: state.value.total_due_cents,
+      }]
 })
 
 const emptyText = computed(() =>
@@ -94,10 +106,17 @@ watch(() => props.slug, load)
       <div class="ui-card flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
           <p class="text-sm text-muted-foreground">{{ t('portalTotalDue') }}</p>
-          <p class="mt-1 font-mono text-2xl font-semibold tabular-nums" data-testid="portal-total-due">
-            {{ formatCents(state.total_due_cents) }}
-            <span class="text-base font-normal text-muted-foreground">{{ state.company.currency_code }}</span>
-          </p>
+          <div data-testid="portal-total-due">
+            <div v-for="total in totals" :key="total.currency_code" class="mt-1">
+              <p class="font-mono text-2xl font-semibold tabular-nums">
+                {{ formatCents(total.total_due_cents) }}
+                <span class="text-base font-normal text-muted-foreground">{{ total.currency_code }}</span>
+              </p>
+              <p v-if="total.credit_cents > 0" class="text-sm text-muted-foreground" data-testid="portal-credit">
+                {{ t('portalCreditOnAccount', { amount: formatCents(total.credit_cents), currency: total.currency_code }) }}
+              </p>
+            </div>
+          </div>
         </div>
         <RouterLink
           v-if="state.payments_enabled && (state.payable_cents ?? 0) > 0"

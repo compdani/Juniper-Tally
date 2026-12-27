@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"database/sql"
 	"errors"
+	"maps"
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,13 +45,25 @@ type portalCustomerView struct {
 }
 
 type portalInvoiceList struct {
-	Customer            portalCustomerView   `json:"customer"`
-	Company             portalCompanyView    `json:"company"`
-	Items               []portalInvoiceEntry `json:"items"`
-	TotalDueCents       int64                `json:"total_due_cents"`
-	PayableCents        int64                `json:"payable_cents"`
-	PaymentInstructions string               `json:"payment_instructions"`
-	PaymentsEnabled     bool                 `json:"payments_enabled"`
+	Customer portalCustomerView   `json:"customer"`
+	Company  portalCompanyView    `json:"company"`
+	Items    []portalInvoiceEntry `json:"items"`
+	// Totals has one row per currency owed or in credit, company currency
+	// first. TotalDueCents repeats the company currency's row.
+	Totals              []portalBalance `json:"totals"`
+	TotalDueCents       int64           `json:"total_due_cents"`
+	PayableCents        int64           `json:"payable_cents"`
+	PaymentInstructions string          `json:"payment_instructions"`
+	PaymentsEnabled     bool            `json:"payments_enabled"`
+}
+
+// portalBalance is what a customer owes in one currency: open invoices less
+// the credit on their account.
+type portalBalance struct {
+	CurrencyCode  string `json:"currency_code"`
+	OpenCents     int64  `json:"open_cents"`
+	CreditCents   int64  `json:"credit_cents"`
+	TotalDueCents int64  `json:"total_due_cents"`
 }
 
 type portalInvoiceEntry struct {
@@ -210,29 +224,67 @@ func portalCustomerInvoices(e *core.RequestEvent, policy *access.Access, payment
 		return e.InternalServerError("Couldn't load invoices.", err)
 	}
 	items := make([]portalInvoiceEntry, 0, len(records))
-	var totalDue, payable int64
+	var payable int64
+	open := map[string]int64{}
 	for _, record := range records {
 		entry := portalInvoiceProjection(record, tenant.Company)
 		if !slicesContains(portalInvoiceStatuses, entry.Status) {
 			continue
 		}
 		if entry.Open {
-			totalDue += entry.BalanceCents
+			open[strings.ToUpper(entry.CurrencyCode)] += entry.BalanceCents
 			if entry.CurrencyCode == "USD" {
 				payable += entry.BalanceCents
 			}
 		}
 		items = append(items, entry)
 	}
+	totals, err := portalBalances(e, tenant.Company, contact.Id, open)
+	if err != nil {
+		return e.InternalServerError("Couldn't load your balance.", err)
+	}
 	return e.JSON(http.StatusOK, portalInvoiceList{
 		Customer:            portalCustomerProjection(contact),
 		Company:             portalCompanyProjection(tenant.Company),
 		Items:               items,
-		TotalDueCents:       totalDue,
+		Totals:              totals,
+		TotalDueCents:       totals[0].TotalDueCents,
 		PaymentsEnabled:     payments.PaymentsEnabled(e.App, tenant.Company),
 		PayableCents:        payable,
 		PaymentInstructions: portalPaymentInstructions(tenant.Company),
 	})
+}
+
+// portalBalances nets open invoices against the contact's receivable balance.
+// The ledger holds every unapplied payment and credit memo; whatever it is
+// below the open invoices is credit the customer hasn't used.
+func portalBalances(e *core.RequestEvent, company *core.Record, contact string, open map[string]int64) ([]portalBalance, error) {
+	owed, err := ledger.ControlBalances(e.Request.Context(), e.App, company, ledger.AgingReceivable, contact, "9999-12-31")
+	if err != nil {
+		return nil, err
+	}
+	home := strings.ToUpper(strings.TrimSpace(company.GetString("currency_code")))
+	if home == "" {
+		home = "USD"
+	}
+	codes := map[string]bool{home: true}
+	for code := range open {
+		codes[code] = true
+	}
+	for key, cents := range owed {
+		if cents < 0 {
+			codes[key.Currency] = true
+		}
+	}
+	delete(codes, home)
+	totals := make([]portalBalance, 0, len(codes)+1)
+	for _, code := range append([]string{home}, slices.Sorted(maps.Keys(codes))...) {
+		balance := portalBalance{CurrencyCode: code, OpenCents: open[code]}
+		balance.CreditCents = max(0, open[code]-owed[ledger.ContactCurrency{Contact: contact, Currency: code}])
+		balance.TotalDueCents = max(0, balance.OpenCents-balance.CreditCents)
+		totals = append(totals, balance)
+	}
+	return totals, nil
 }
 
 func portalCustomerInvoice(e *core.RequestEvent, policy *access.Access, payments *stripe.Service) error {

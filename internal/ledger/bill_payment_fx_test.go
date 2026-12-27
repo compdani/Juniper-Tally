@@ -577,6 +577,9 @@ func TestForeignBillPaymentRefusesMixedCurrencyApplications(t *testing.T) {
 
 	usdBill := f.postUSDBill("MIX-USD-1", "2026-03-01", "1.30", 10000)
 
+	// Books from before the currency guard can hold a bill in another currency.
+	f.vendorUSD.Set("currency_code", "")
+	f.env.save(f.vendorUSD, "vendor without a currency")
 	eurDraft, err := f.svc.SaveBill(ctx, f.env.actor, f.company.Id, ledger.BillInput{
 		ContactID: vendorUSDID, BillNo: "MIX-EUR-1", BillDate: "2026-03-01", DueDate: "2026-03-31",
 		CurrencyCode: "EUR", FXRate: "1.45",
@@ -589,6 +592,9 @@ func TestForeignBillPaymentRefusesMixedCurrencyApplications(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PostBill EUR: %v", err)
 	}
+
+	f.vendorUSD.Set("currency_code", "USD")
+	f.env.save(f.vendorUSD, "vendor currency")
 
 	cadDraft, err := f.svc.SaveBill(ctx, f.env.actor, f.company.Id, ledger.BillInput{
 		ContactID: vendorCADID, BillNo: "MIX-CAD-1", BillDate: "2026-03-01", DueDate: "2026-03-31",

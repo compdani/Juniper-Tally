@@ -748,6 +748,8 @@ func mapV1JournalError(err error, op string) error {
 		return &clientError{http.StatusUnprocessableEntity, "The journal entry does not balance."}
 	case errors.Is(err, ledger.ErrPeriodLocked):
 		return &clientError{http.StatusUnprocessableEntity, "The accounting period for this date is locked; posting is blocked."}
+	case errors.Is(err, ledger.ErrTaxPeriodFiled):
+		return &clientError{http.StatusUnprocessableEntity, "A sales tax return covering this date is already filed; posting is blocked."}
 	case errors.Is(err, ledger.ErrV1ReconciledLocked):
 		return &clientError{http.StatusUnprocessableEntity, "This transaction includes a reconciled bank line. Undo that reconciliation to change or void it, or post a separate adjusting entry."}
 	case errors.Is(err, ledger.ErrJournalConflict):

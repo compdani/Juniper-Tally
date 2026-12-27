@@ -344,6 +344,37 @@ describe('BankStatementImportsView', () => {
     expect(wrapper.text()).not.toContain('Import & reconcile')
   })
 
+  it('fills in the detected columns when only the date order is unclear', async () => {
+    const fake = makeFake()
+    const detected = needsMapping({
+      mapping: {
+        amountMode: 'single', dateColumn: 'Booked', descriptionColumns: ['Label'], amountColumn: 'Total',
+        debitColumn: '', creditColumn: '', balanceColumn: '', checkNumberColumn: '',
+        dateFormat: 'm/d/y', decimalSeparator: '.', flipSign: true,
+      },
+    })
+    fake.preview.mockResolvedValue(detected)
+    fake.get.mockResolvedValue(detected)
+    const { wrapper } = await mountView(fake)
+    await chooseFile(wrapper, 'statement-file', new File(['x'], 'bank.csv', { type: 'text/csv' }))
+    await wrapper.get('[data-testid="statement-upload-form"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="mapping-ambiguous-dates"]').exists()).toBe(true)
+    expect((wrapper.get('[data-testid="map-amount"]').element as HTMLSelectElement).value).toBe('Total')
+    const format = wrapper.get('[data-testid="map-date-format"]')
+    expect((format.element as HTMLSelectElement).value).toBe('m/d/y')
+    await format.setValue('d/m/y')
+    await wrapper.get('[data-testid="statement-mapping"]').trigger('submit')
+    await flushPromises()
+    expect(fake.applyMapping).toHaveBeenCalledWith(
+      'acme', 9, expect.any(File),
+      expect.objectContaining({ mapping: expect.objectContaining({ dateFormat: 'd/m/y', flipSign: true }) }),
+      expect.any(String),
+    )
+  })
+
   it('stages a csv upload and resupplies the retained file with the mapping', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)

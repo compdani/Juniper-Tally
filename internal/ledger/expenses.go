@@ -924,6 +924,7 @@ func postExpenseInTx(
 		descriptions []string
 		class        string
 		location     string
+		fund         string
 	}
 	expenseLegOrder := make([]string, 0, len(lineRecs))
 	expenseLegsByAcc := make(map[string]*groupedExpenseLeg, len(lineRecs))
@@ -1066,11 +1067,11 @@ func postExpenseInTx(
 		if err != nil {
 			return postedExpenseResult{}, err
 		}
-		grp, exists := expenseLegsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")]
+		grp, exists := expenseLegsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")+":"+lr.GetString("fund")]
 		if !exists {
-			grp = &groupedExpenseLeg{account: acc, class: lr.GetString("class"), location: lr.GetString("location")}
-			expenseLegsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")] = grp
-			expenseLegOrder = append(expenseLegOrder, acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location"))
+			grp = &groupedExpenseLeg{account: acc, class: lr.GetString("class"), location: lr.GetString("location"), fund: lr.GetString("fund")}
+			expenseLegsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")+":"+lr.GetString("fund")] = grp
+			expenseLegOrder = append(expenseLegOrder, acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")+":"+lr.GetString("fund"))
 		}
 		grp.cents, err = grp.cents.Add(legCents)
 		if err != nil {
@@ -1090,6 +1091,7 @@ func postExpenseInTx(
 		memo     string
 		class    string
 		location string
+		fund     string
 	}
 	legs := make([]expensePostingLeg, 0, len(expenseLegOrder)+len(taxPayableOrder))
 	for _, legKey := range expenseLegOrder {
@@ -1103,6 +1105,7 @@ func postExpenseInTx(
 			memo:     joinLineDescriptions(grp.descriptions),
 			class:    grp.class,
 			location: grp.location,
+			fund:     grp.fund,
 		})
 	}
 	for _, payableAccID := range taxPayableOrder {
@@ -1186,6 +1189,7 @@ func postExpenseInTx(
 			contact:  payeeContactID,
 			class:    leg.class,
 			location: leg.location,
+			fund:     leg.fund,
 		})
 		if isForeign {
 			var fDebit, fCredit int64

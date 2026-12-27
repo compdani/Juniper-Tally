@@ -446,14 +446,21 @@ func (s *Service) PostAssetDepreciation(ctx context.Context, actor *access.Princ
 		salvage := int64(asset.GetFloat("salvage_value_cents"))
 		accum := int64(asset.GetFloat("accumulated_depreciation_cents"))
 		life := int64(asset.GetInt("useful_life_months"))
-		remaining := (cost - salvage) - accum
+		coverage, err := loadDepreciationCoverage(txApp, tenant.Company.Id, asset.Id)
+		if err != nil {
+			return err
+		}
+		// Generated drafts are recorded on their own rows, not on the asset.
+		charged := accum
+		for _, amount := range coverage.generated[asset.Id] {
+			charged += amount
+		}
+		remaining := (cost - salvage) - charged
 		if remaining <= 0 || life <= 0 {
 			return fmt.Errorf("%w: asset %s is already fully depreciated", ErrDocumentConflict, asset.GetString("asset_no"))
 		}
 
-		// Exact half-up monthly straight-line depreciation capped at remaining depreciable base.
-		depreciable := cost - salvage
-		monthly := (depreciable + life/2) / life
+		monthly := monthlyDepreciation(asset, coverage, cost-salvage, remaining, life, monthStart)
 		if monthly > remaining {
 			monthly = remaining
 		}
@@ -509,6 +516,44 @@ func (s *Service) PostAssetDepreciation(ctx context.Context, actor *access.Princ
 		return AssetDepreciationResult{}, txErr
 	}
 	return out, nil
+}
+
+// monthlyDepreciation is the half-up straight-line charge for one month. Once
+// the recorded months stop matching it, because the cost, salvage value or life
+// changed, what remains is spread over the months that are left.
+func monthlyDepreciation(asset *core.Record, coverage depreciationCoverage, depreciable, remaining, life int64, month time.Time) int64 {
+	monthly := (depreciable + life/2) / life
+	recorded, opening := coverage.recordedDepreciation(asset)
+	left := life - int64(len(recorded))
+	if opening > 0 {
+		started := asset.GetString("in_service_date")
+		if started == "" {
+			started = asset.GetString("acquired_date")
+		}
+		start, err := time.Parse(time.DateOnly, started)
+		if err != nil {
+			return monthly
+		}
+		left = life - int64((month.Year()-start.Year())*12+int(month.Month()-start.Month()))
+		if left <= 0 {
+			return monthly
+		}
+	} else {
+		changed := false
+		for _, amount := range recorded {
+			// Drafts round down and page postings round half up.
+			if amount < monthly-1 || amount > monthly+1 {
+				changed = true
+			}
+		}
+		if !changed {
+			return monthly
+		}
+	}
+	if left <= 1 {
+		return remaining
+	}
+	return (remaining + left/2) / left
 }
 
 // DisposeAsset disposes a fixed asset, removing its cost & accumulated

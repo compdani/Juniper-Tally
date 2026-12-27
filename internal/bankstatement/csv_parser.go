@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -124,11 +125,11 @@ func statementFromTabular(detector ColumnMappingDetector, data tabularData, form
 		skipped     int
 		beginDate   string
 		endDate     string
-		endBalance  *int64
 	)
 
+	signs := columnSigns(data.Rows, mapping)
 	for _, row := range data.Rows {
-		txn, diag, ok := csvRowToTransaction(row, mapping)
+		txn, diag, ok := csvRowToTransaction(row, mapping, signs)
 		if !ok {
 			skipped++
 			if diag != nil {
@@ -146,14 +147,9 @@ func statementFromTabular(detector ColumnMappingDetector, data tabularData, form
 		if beginDate == "" || txn.Date < beginDate {
 			beginDate = txn.Date
 		}
-		// Latest date wins for the closing balance; ties resolve to file order.
-		if endDate == "" || txn.Date >= endDate {
-			endDate = txn.Date
-			if txn.BalanceCents != nil {
-				endBalance = int64Ptr(*txn.BalanceCents)
-			}
-		}
+		endDate = max(endDate, txn.Date)
 	}
+	endBalance := closingBalance(transactions)
 
 	meta := ParseMeta{
 		Parser:              "tabular",
@@ -182,10 +178,61 @@ func statementFromTabular(detector ColumnMappingDetector, data tabularData, form
 		EndDate:         endDate,
 		EndBalanceCents: endBalance,
 		Meta:            meta,
+		Mapping:         &mapping,
 	}, nil
 }
 
-func csvRowToTransaction(row tabularRow, mapping ColumnMapping) (ParsedTransaction, *Diagnostic, bool) {
+// closingBalance returns the balance after the last transaction of the latest
+// date that has one. Banks list rows in either direction.
+func closingBalance(transactions []ParsedTransaction) *int64 {
+	points := make([]balancePoint, len(transactions))
+	for i, txn := range transactions {
+		points[i] = balancePoint{date: txn.Date, amount: txn.AmountCents}
+		if txn.BalanceCents != nil {
+			points[i].balance, points[i].hasBalance = *txn.BalanceCents, true
+		}
+	}
+	if newestFirst(points) {
+		slices.Reverse(points)
+	}
+	var closing *balancePoint
+	for i := range points {
+		if points[i].hasBalance && (closing == nil || points[i].date >= closing.date) {
+			closing = &points[i]
+		}
+	}
+	if closing == nil {
+		return nil
+	}
+	return int64Ptr(closing.balance)
+}
+
+// sideSigns is the sign each side of a debit/credit file normally carries.
+type sideSigns struct{ debit, credit int64 }
+
+// columnSigns finds that sign: some banks write withdrawals as negative numbers.
+// A value with the other sign is a reversal.
+func columnSigns(rows []tabularRow, mapping ColumnMapping) sideSigns {
+	sign := func(column string) int64 {
+		balance := 0
+		for _, row := range rows {
+			if value, ok, err := ParseAmount(row.Cells[column], mapping.DecimalSeparator); ok && err == nil {
+				if value > 0 {
+					balance++
+				} else if value < 0 {
+					balance--
+				}
+			}
+		}
+		if balance < 0 {
+			return -1
+		}
+		return 1
+	}
+	return sideSigns{debit: sign(mapping.DebitColumn), credit: sign(mapping.CreditColumn)}
+}
+
+func csvRowToTransaction(row tabularRow, mapping ColumnMapping, signs sideSigns) (ParsedTransaction, *Diagnostic, bool) {
 	rawDate := row.Cells[mapping.DateColumn]
 	isoDate, ok := ParseDate(rawDate, mapping.DateFormat)
 	if !ok {
@@ -197,7 +244,7 @@ func csvRowToTransaction(row tabularRow, mapping ColumnMapping) (ParsedTransacti
 		}, false
 	}
 
-	amountCents, amtDiag, amtOK := csvRowAmount(row, mapping)
+	amountCents, amtDiag, amtOK := csvRowAmount(row, mapping, signs)
 	if !amtOK {
 		return ParsedTransaction{}, amtDiag, false
 	}
@@ -232,7 +279,7 @@ func csvRowToTransaction(row tabularRow, mapping ColumnMapping) (ParsedTransacti
 	}, nil, true
 }
 
-func csvRowAmount(row tabularRow, mapping ColumnMapping) (int64, *Diagnostic, bool) {
+func csvRowAmount(row tabularRow, mapping ColumnMapping, signs sideSigns) (int64, *Diagnostic, bool) {
 	if mapping.AmountMode == AmountModeDebitCredit {
 		var (
 			outVal int64
@@ -266,9 +313,7 @@ func csvRowAmount(row tabularRow, mapping ColumnMapping) (int64, *Diagnostic, bo
 
 		// Statement "credit"/"deposit" = money in = positive book delta;
 		// "debit"/"withdrawal" = money out = negative book delta.
-		inAbs := absInt64(inVal)
-		outAbs := absInt64(outVal)
-		net := inAbs - outAbs
+		net := inVal*signs.credit - outVal*signs.debit
 		if net < -MaxSafeCents || net > MaxSafeCents {
 			return 0, &Diagnostic{
 				Row:     row.Number,

@@ -718,6 +718,7 @@ func buildBillPostingPlanInTx(
 		descriptions []string
 		class        string
 		location     string
+		fund         string
 	}
 	legOrder := make([]string, 0, len(lineRecs))
 	legsByAcc := make(map[string]*groupedExpenseLeg, len(lineRecs))
@@ -784,11 +785,11 @@ func buildBillPostingPlanInTx(
 			return billPostingPlan{}, err
 		}
 
-		grp, ok := legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")]
+		grp, ok := legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")+":"+lr.GetString("fund")]
 		if !ok {
-			grp = &groupedExpenseLeg{account: acc, class: lr.GetString("class"), location: lr.GetString("location")}
-			legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")] = grp
-			legOrder = append(legOrder, acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location"))
+			grp = &groupedExpenseLeg{account: acc, class: lr.GetString("class"), location: lr.GetString("location"), fund: lr.GetString("fund")}
+			legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")+":"+lr.GetString("fund")] = grp
+			legOrder = append(legOrder, acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")+":"+lr.GetString("fund"))
 		}
 		gross, err := lineSub.Add(grossUp)
 		if err != nil {
@@ -817,6 +818,7 @@ func buildBillPostingPlanInTx(
 		agency   string
 		class    string
 		location string
+		fund     string
 	}
 	legs := make([]billPostingLeg, 0, len(legOrder)+len(taxLegs))
 	for _, legKey := range legOrder {
@@ -830,6 +832,7 @@ func buildBillPostingPlanInTx(
 			memo:     joinLineDescriptions(grp.descriptions),
 			class:    grp.class,
 			location: grp.location,
+			fund:     grp.fund,
 		})
 	}
 	for _, tax := range taxLegs {
@@ -910,6 +913,7 @@ func buildBillPostingPlanInTx(
 			memo:      leg.memo,
 			class:     leg.class,
 			location:  leg.location,
+			fund:      leg.fund,
 		})
 		if isForeign {
 			var fDebit, fCredit int64

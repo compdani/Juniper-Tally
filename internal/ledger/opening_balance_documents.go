@@ -374,7 +374,7 @@ func repostOpeningContactDocument(ctx context.Context, tx core.App, tenant *acce
 	case openingInvoice:
 		err = repostInvoiceRecordInTx(ctx, tx, tenant, doc)
 	case openingBill:
-		err = repostPostedBillInTx(ctx, tx, tenant, doc)
+		err = repostPostedBillInTx(ctx, tx, tenant, doc, nil)
 	case openingMemo:
 		err = repostCreditMemoRecordInTx(ctx, tx, tenant, doc)
 	default:

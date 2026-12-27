@@ -338,7 +338,9 @@ func TestBankStatementImportCSVMappingPriority(t *testing.T) {
 		t.Fatalf("explicit mapping should not bump saved profile usage_count, got %d", reloadedProfA.UsageCount)
 	}
 
-	// 4. Debit/Credit CSV fixture auto-detects cleanly (no balance column -> nil closing balance).
+	// 4. Debit/Credit CSV fixture: every date reads both ways, so the import asks
+	// with the detected columns filled in, and parses once the order is confirmed
+	// (no balance column -> nil closing balance).
 	dcCSV := readBankStatementFixture(t, "debit_credit.csv")
 	dcRes, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
 		AccountID:        9201,
@@ -347,6 +349,19 @@ func TestBankStatementImportCSVMappingPriority(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("debit/credit CSV preview: %v", err)
+	}
+	if dcRes.Status != ledger.BankStatementImportStatusNeedsMapping || !dcRes.ParseMeta.DateFormatAmbiguous || dcRes.LineCount != 0 ||
+		dcRes.Mapping == nil || dcRes.Mapping.DebitColumn != "Withdrawals" || dcRes.Mapping.DateFormat != "m/d/Y" {
+		t.Fatalf("ambiguous dates: status=%q mapping=%+v meta=%+v", dcRes.Status, dcRes.Mapping, dcRes.ParseMeta)
+	}
+	dcRes, err = svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
+		AccountID:        9201,
+		OriginalFilename: "dc.csv",
+		Data:             dcCSV,
+		Mapping:          dcRes.Mapping,
+	})
+	if err != nil {
+		t.Fatalf("confirmed debit/credit CSV preview: %v", err)
 	}
 	if dcRes.Status != ledger.BankStatementImportStatusParsed || dcRes.StatementEndBalanceCents != nil || dcRes.LineCount != 3 {
 		t.Fatalf("unexpected debit/credit preview: status=%q endBal=%v lines=%d", dcRes.Status, dcRes.StatementEndBalanceCents, dcRes.LineCount)
