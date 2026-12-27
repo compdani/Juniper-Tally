@@ -17,6 +17,7 @@ import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import {
@@ -414,6 +415,35 @@ function closeForm(): void {
   }
 }
 
+const assetDrawerOpen = computed(
+  () => formOpen.value || showMode.value || Boolean(depreciationAsset.value) || Boolean(disposalAsset.value),
+)
+
+const assetDrawerTitle = computed(() => {
+  if (disposalAsset.value) return t('assetsDisposeHeading', { name: disposalAsset.value.name })
+  if (depreciationAsset.value) return t('assetsDepreciateHeading', { name: depreciationAsset.value.name })
+  if (formOpen.value) return editingAsset.value ? 'Edit asset' : t('assetsNew')
+  return detail.value?.name || t('assetsTitle')
+})
+
+function closeAssetDrawer(): void {
+  if (disposalAsset.value) {
+    closeDisposal()
+    return
+  }
+  if (depreciationAsset.value) {
+    closeDepreciation()
+    return
+  }
+  if (formOpen.value) {
+    closeForm()
+    return
+  }
+  if (showMode.value) {
+    void router.push({ name: 'accounting-assets', params: { company: slug.value } })
+  }
+}
+
 function buildPayload(): AssetWritePayload | null {
   formError.value = ''
   if (!formName.value.trim()) {
@@ -683,6 +713,32 @@ watch(
   },
 )
 
+watch(
+  [() => route.name, () => route.params.id],
+  async () => {
+    if (showMode.value || formMode.value) {
+      const id = Number(route.params.id)
+      if (Number.isSafeInteger(id) && id > 0) {
+        try {
+          const record = await api.getAsset(slug.value, id)
+          detail.value = record
+          if (formMode.value) populateForm(record)
+          else formOpen.value = false
+        } catch (err) {
+          errorText.value = describe(err)
+        }
+      } else if (mode.value === 'accounting-assets-create') {
+        openCreate()
+        await prefillAssetFromSource()
+      }
+    } else {
+      formOpen.value = false
+      editingAsset.value = null
+      detail.value = null
+    }
+  },
+)
+
 onMounted(loadInitial)
 </script>
 
@@ -691,11 +747,10 @@ onMounted(loadInitial)
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ detail && mode === 'accounting-assets-show' ? detail.name : formOpen ? (editingAsset ? 'Edit asset' : t('assetsNew')) : t('assetsTitle') }}</h1>
-        <p v-if="!formOpen && mode !== 'accounting-assets-show'" class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('assetsIntro') }}</p>
+        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('assetsTitle') }}</h1>
+        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('assetsIntro') }}</p>
       </div>
       <button
-        v-if="!formOpen && mode !== 'accounting-assets-show'"
         type="button"
         data-testid="new-asset"
         class="ui-button ui-button-primary"
@@ -708,10 +763,10 @@ onMounted(loadInitial)
 
     <div class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />
-      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="errorText && !assetDrawerOpen" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
       <div
-        v-if="lock.blocked.value || lock.state.value === 'lost'"
+        v-if="!assetDrawerOpen && (lock.blocked.value || lock.state.value === 'lost')"
         class="rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm text-warning-foreground"
         data-testid="asset-lock-banner"
       >
@@ -729,481 +784,7 @@ onMounted(loadInitial)
       </div>
     </div>
 
-    <form
-      v-if="formOpen"
-      class="mt-6 space-y-6"
-      data-testid="asset-form"
-      @submit.prevent="saveAsset"
-    >
-      <p v-if="formSource?.source_type && formSource.source_id" class="mt-2 text-sm">
-        Source <RouterLink class="underline" :to="sourceLink(formSource.source_type, formSource.source_id)">{{ sourceName(formSource.source_type) }} #{{ formSource.source_id }}</RouterLink>
-      </p>
-      <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
-      <fieldset class="border-t border-border pt-3">
-        <legend class="pr-3 text-sm font-semibold">Identification</legend>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label class="text-sm font-medium" for="asset-number">{{ t('assetsNumber') }}</label>
-              <input
-                id="asset-number"
-                v-model="formNumber"
-                data-testid="asset-number"
-                class="ui-field mt-1 px-3 py-2"
-                type="text"
-                autocomplete="off"
-                :placeholder="t('assetsNumberHint')"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="asset-name">{{ t('assetsName') }}</label>
-              <input
-                id="asset-name"
-                v-model="formName"
-                data-testid="asset-name"
-                class="ui-field mt-1 px-3 py-2"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="asset-category">{{ t('assetsCategory') }}</label>
-              <select
-                id="asset-category"
-                v-model.number="formCategory"
-                @change="applyCategoryDefaults"
-                data-testid="asset-category"
-                class="ui-field mt-1 px-3 py-2"
-              >
-                <option :value="null">{{ t('assetsCategoryNone') }}</option>
-                <option v-for="category in categories" :key="category.id" :value="category.id">
-                  {{ category.name }}
-                </option>
-              </select>
-            </div>
-            <div class="sm:col-span-2">
-              <label class="text-sm font-medium" for="asset-description">{{ t('assetsDescription') }}</label>
-              <input
-                id="asset-description"
-                v-model="formDescription"
-                data-testid="asset-description"
-                class="ui-field mt-1 px-3 py-2"
-                type="text"
-              />
-            </div>
-        </div>
-      </fieldset>
-      <fieldset class="border-t border-border pt-3">
-        <legend class="pr-3 text-sm font-semibold">Acquisition</legend>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label class="text-sm font-medium" for="asset-acquired">{{ t('assetsAcquiredDate') }}</label>
-              <input
-                id="asset-acquired"
-                v-model="formAcquired"
-                data-testid="asset-acquired"
-                class="ui-field mt-1 px-3 py-2"
-                type="date"
-                min="1900-01-01"
-                max="9999-12-31"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="asset-in-service">{{ t('assetsInServiceDate') }}</label>
-              <input
-                id="asset-in-service"
-                v-model="formInService"
-                data-testid="asset-in-service"
-                class="ui-field mt-1 px-3 py-2"
-                type="date"
-                min="1900-01-01"
-                max="9999-12-31"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="asset-cost">{{ t('assetsCost') }}</label>
-              <input
-                id="asset-cost"
-                v-model="formCost"
-                data-testid="asset-cost"
-                class="ui-field mt-1 px-3 py-2 text-right font-mono"
-                type="text"
-                inputmode="decimal"
-              />
-            </div>
-        </div>
-      </fieldset>
-      <fieldset class="border-t border-border pt-3">
-        <legend class="pr-3 text-sm font-semibold">GL accounts</legend>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label class="text-sm font-medium" for="asset-account">{{ t('assetsAssetAccount') }}</label>
-              <select
-                id="asset-account"
-                v-model.number="formAssetAccount"
-                data-testid="asset-account"
-                class="ui-field mt-1 px-3 py-2"
-              >
-                <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
-                <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
-                  {{ accountOptionLabel(account) }}
-                </option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="asset-accum-account">{{ t('assetsAccumAccount') }}</label>
-              <select
-                id="asset-accum-account"
-                v-model.number="formAccumAccount"
-                data-testid="asset-accum-account"
-                class="ui-field mt-1 px-3 py-2"
-              >
-                <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
-                <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
-                  {{ accountOptionLabel(account) }}
-                </option>
-              </select>
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="asset-expense-account">{{ t('assetsExpenseAccount') }}</label>
-              <select
-                id="asset-expense-account"
-                v-model.number="formExpenseAccount"
-                data-testid="asset-expense-account"
-                class="ui-field mt-1 px-3 py-2"
-              >
-                <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
-                <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
-                  {{ accountOptionLabel(account) }}
-                </option>
-              </select>
-            </div>
-        </div>
-      </fieldset>
-      <fieldset class="border-t border-border pt-3">
-        <legend class="pr-3 text-sm font-semibold">Details</legend>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label class="text-sm font-medium" for="asset-serial">{{ t('assetsSerial') }}</label>
-              <input
-                id="asset-serial"
-                v-model="formSerial"
-                data-testid="asset-serial"
-                class="ui-field mt-1 px-3 py-2"
-                type="text"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="asset-location">{{ t('assetsLocation') }}</label>
-              <input
-                id="asset-location"
-                v-model="formLocation"
-                data-testid="asset-location"
-                class="ui-field mt-1 px-3 py-2"
-                type="text"
-              />
-            </div>
-            <div class="sm:col-span-2">
-              <label class="text-sm font-medium" for="asset-notes">{{ t('assetsNotes') }}</label>
-              <input
-                id="asset-notes"
-                v-model="formNotes"
-                data-testid="asset-notes"
-                class="ui-field mt-1 px-3 py-2"
-                type="text"
-              />
-            </div>
-        </div>
-      </fieldset>
-      <fieldset class="border-t border-border pt-3">
-        <legend class="pr-3 text-sm font-semibold">Depreciation</legend>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label class="text-sm font-medium" for="asset-life">{{ t('assetsUsefulLife') }}</label>
-              <input
-                id="asset-life"
-                v-model="formLife"
-                data-testid="asset-life"
-                class="ui-field mt-1 px-3 py-2"
-                type="number"
-                min="1"
-                max="1200"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="asset-salvage">{{ t('assetsSalvage') }}</label>
-              <input
-                id="asset-salvage"
-                v-model="formSalvage"
-                data-testid="asset-salvage"
-                class="ui-field mt-1 px-3 py-2 text-right font-mono"
-                type="text"
-                inputmode="decimal"
-              />
-            </div>
-            <label class="flex items-center gap-2 text-sm font-medium">
-              <input v-model="formAuto" type="checkbox" data-testid="asset-auto" />
-              {{ t('assetsAutoDepreciate') }}
-            </label>
-        </div>
-      </fieldset>
-      <fieldset class="border-t border-border pt-3">
-        <legend class="pr-3 text-sm font-semibold">Status</legend>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label class="text-sm font-medium" for="asset-status">{{ t('assetsStatus') }}</label>
-              <select
-                id="asset-status"
-                v-model="formStatus"
-                data-testid="asset-status"
-                class="ui-field mt-1 px-3 py-2"
-              >
-                <option value="disposed">{{ t('assetsStatusDisposed') }}</option>
-                <option value="sold">{{ t('assetsStatusSold') }}</option>
-                <option value="lost">{{ t('assetsStatusLost') }}</option>
-                <option value="in-service">{{ t('assetsStatusInService') }}</option>
-              </select>
-            </div>
-            <div v-if="formStatus !== 'in-service' || formDisposedAt || formDisposalNotes">
-              <label class="text-sm font-medium" for="asset-disposed-at">{{ t('assetsDisposedAt') }}</label>
-              <input
-                id="asset-disposed-at"
-                v-model="formDisposedAt"
-                data-testid="asset-disposed-at"
-                class="ui-field mt-1 px-3 py-2"
-                type="date"
-                min="1900-01-01"
-                max="9999-12-31"
-              />
-            </div>
-            <div v-if="formStatus !== 'in-service' || formDisposedAt || formDisposalNotes" class="sm:col-span-2">
-              <label class="text-sm font-medium" for="asset-disposal-notes">{{ t('assetsDisposalNotes') }}</label>
-              <input
-                id="asset-disposal-notes"
-                v-model="formDisposalNotes"
-                data-testid="asset-disposal-notes"
-                class="ui-field mt-1 px-3 py-2"
-                type="text"
-              />
-            </div>
-            <label class="flex items-center gap-2 text-sm font-medium">
-              <input v-model="formActive" type="checkbox" data-testid="asset-active" />
-              {{ t('assetsActive') }}
-            </label>
-        </div>
-      </fieldset>
-      <div class="flex flex-wrap justify-end gap-2">
-        <button
-          type="submit"
-          data-testid="save-asset"
-          class="ui-button ui-button-primary"
-          :disabled="busy"
-        >
-          {{ t('assetsSave') }}
-        </button>
-        <button
-          type="button"
-          data-testid="cancel-asset"
-          class="ui-button ui-button-outline"
-          @click="closeForm"
-        >
-          {{ t('assetsCancel') }}
-        </button>
-      </div>
-    </form>
-
-    <form
-      v-if="depreciationAsset"
-      class="ui-card mt-6 bg-card p-5"
-      data-testid="depreciation-form"
-      @submit.prevent="postDepreciation"
-    >
-      <h2 class="text-lg font-semibold">
-        {{ t('assetsDepreciateHeading', { name: depreciationAsset.name }) }}
-      </h2>
-      <p class="mt-1 text-sm text-muted-foreground">
-        {{ t('assetsCost') }}:
-        <span class="font-mono tabular-nums">{{ formatCents(depreciationAsset.cost_cents) }}</span>
-        · {{ t('assetsColAccumDep') }}:
-        <span class="font-mono tabular-nums">
-          {{ formatCents(depreciationAsset.accumulated_depreciation_cents) }}
-        </span>
-      </p>
-      <Notice v-if="depreciationError" kind="error" :message="depreciationError" class="mt-3" />
-      <div class="mt-4 max-w-xs">
-        <label class="text-sm font-medium" for="depreciation-period">{{ t('assetsPeriod') }}</label>
-        <input
-          id="depreciation-period"
-          v-model="depreciationPeriod"
-          data-testid="depreciation-period"
-          class="ui-field mt-1 px-3 py-2"
-          type="month"
-        />
-      </div>
-      <div class="mt-5 flex flex-wrap gap-2">
-        <button
-          type="submit"
-          data-testid="post-depreciation"
-          class="ui-button ui-button-primary"
-          :disabled="busy"
-        >
-          {{ t('assetsPostDepreciation') }}
-        </button>
-        <button
-          type="button"
-          data-testid="cancel-depreciation"
-          class="ui-button ui-button-outline"
-          @click="closeDepreciation"
-        >
-          {{ t('assetsCancel') }}
-        </button>
-      </div>
-    </form>
-
-    <form
-      v-if="disposalAsset"
-      class="mt-6 rounded-lg border border-destructive bg-card p-5"
-      data-testid="disposal-form"
-      @submit.prevent="submitDisposal"
-    >
-      <h2 class="text-lg font-semibold">
-        {{ t('assetsDisposeHeading', { name: disposalAsset.name }) }}
-      </h2>
-      <p class="mt-1 text-sm text-muted-foreground">
-        {{ t('assetsColNbv') }}:
-        <span class="font-mono tabular-nums">{{ formatCents(netBookValue(disposalAsset)) }}</span>
-      </p>
-      <Notice v-if="disposalError" kind="error" :message="disposalError" class="mt-3" />
-      <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div>
-          <label class="text-sm font-medium" for="disposal-date">{{ t('assetsDisposalDate') }}</label>
-          <input
-            id="disposal-date"
-            v-model="disposalDate"
-            data-testid="disposal-date"
-            class="ui-field mt-1 px-3 py-2"
-            type="date"
-            min="1900-01-01"
-            max="9999-12-31"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="disposal-proceeds">{{ t('assetsProceeds') }}</label>
-          <input
-            id="disposal-proceeds"
-            v-model="disposalProceeds"
-            data-testid="disposal-proceeds"
-            class="ui-field mt-1 px-3 py-2 text-right font-mono"
-            type="text"
-            inputmode="decimal"
-          />
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="disposal-proceeds-account">
-            {{ t('assetsProceedsAccount') }}
-          </label>
-          <select
-            id="disposal-proceeds-account"
-            v-model.number="disposalProceedsAccount"
-            data-testid="disposal-proceeds-account"
-            class="ui-field mt-1 px-3 py-2"
-          >
-            <option :value="null">{{ t('assetsProceedsAccountNone') }}</option>
-            <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
-              {{ accountOptionLabel(account) }}
-            </option>
-          </select>
-        </div>
-        <div>
-          <label class="text-sm font-medium" for="disposal-gainloss-account">
-            {{ t('assetsGainLossAccount') }}
-          </label>
-          <select
-            id="disposal-gainloss-account"
-            v-model.number="disposalGainLossAccount"
-            data-testid="disposal-gainloss-account"
-            class="ui-field mt-1 px-3 py-2"
-          >
-            <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
-            <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
-              {{ accountOptionLabel(account) }}
-            </option>
-          </select>
-        </div>
-        <div class="sm:col-span-2">
-          <label class="text-sm font-medium" for="disposal-memo">{{ t('assetsDisposalMemo') }}</label>
-          <input
-            id="disposal-memo"
-            v-model="disposalMemo"
-            data-testid="disposal-memo"
-            class="ui-field mt-1 px-3 py-2"
-            type="text"
-            autocomplete="off"
-          />
-        </div>
-      </div>
-      <div class="mt-5 flex flex-wrap gap-2">
-        <button
-          type="submit"
-          data-testid="confirm-disposal"
-          class="ui-button ui-button-danger"
-          :disabled="busy"
-        >
-          {{ t('assetsDispose') }}
-        </button>
-        <button
-          type="button"
-          data-testid="cancel-disposal"
-          class="ui-button ui-button-outline"
-          @click="closeDisposal"
-        >
-          {{ t('assetsCancel') }}
-        </button>
-      </div>
-    </form>
-
-    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('assetsLoading') }}</p>
-
-    <section v-if="!loading && showMode && detail" class="mt-6 space-y-4" data-testid="asset-detail">
-      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
-        <div><dt class="text-muted-foreground">{{ t('assetsNumber') }}</dt><dd class="font-mono">{{ detail.asset_no }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('assetsAcquiredDate') }}</dt><dd>{{ formatDate(detail.acquired_date) }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('assetsInServiceDate') }}</dt><dd>{{ formatDate(detail.in_service_date) }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('assetsStatus') }}</dt><dd>{{ statusLabel(detail.status) }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('assetsCost') }}</dt><dd class="font-mono">{{ formatCents(detail.cost_cents) }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('assetsSalvage') }}</dt><dd class="font-mono">{{ formatCents(detail.salvage_value_cents) }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('assetsColAccumDep') }}</dt><dd class="font-mono">{{ formatCents(detail.accumulated_depreciation_cents) }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('assetsColNbv') }}</dt><dd class="font-mono">{{ formatCents(detail.cost_cents - detail.accumulated_depreciation_cents) }}</dd></div>
-      </dl>
-      <p v-if="detail.source_type && detail.source_id" class="text-sm">
-        Source <RouterLink class="underline" :to="sourceLink(detail.source_type, detail.source_id)">{{ sourceName(detail.source_type) }} #{{ detail.source_id }}</RouterLink>
-      </p>
-      <p v-if="detail.description" class="text-sm">{{ detail.description }}</p>
-      <p v-if="detail.notes" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ detail.notes }}</p>
-      <div class="flex flex-wrap gap-2">
-        <RouterLink
-          :to="{ name: 'accounting-assets-edit', params: { company: slug, id: String(detail.id) } }"
-          class="ui-button ui-button-outline"
-          data-testid="edit-asset"
-        >
-          {{ t('assetsEdit') }}
-        </RouterLink>
-        <button type="button" :class="buttonClass" :disabled="busy" @click="openDepreciation(detail as unknown as AssetSummary)">{{ t('assetsDepreciate') }}</button>
-        <button
-          v-if="['active', 'in-service'].includes(detail.status) || detail.status === 'fully_depreciated'"
-          type="button"
-          :class="buttonClass"
-          :disabled="busy"
-          @click="openDisposal(detail as unknown as AssetSummary)"
-        >
-          {{ t('assetsDispose') }}
-        </button>
-        <button type="button" :class="buttonClass" :disabled="busy" data-testid="archive-asset" @click="changeAssetLifecycle(detail.is_active ? 'archive' : 'restore')">
-          {{ detail.is_active ? 'Archive' : 'Restore' }}
-        </button>
-        <button type="button" :class="buttonClass" :disabled="busy" data-testid="delete-asset" @click="changeAssetLifecycle('delete')">Delete</button>
-      </div>
-      <AttachmentsPanel :slug="slug" document-type="asset" :document-id="detail.id" />
-    </section>
+    <p v-if="loading && !assets.length" class="mt-6 text-sm text-muted-foreground">{{ t('assetsLoading') }}</p>
 
     <section v-if="!loading && depreciationDrafts.length" class="ui-card mt-6 p-4" data-testid="depreciation-drafts">
       <h2 class="text-lg font-semibold">{{ t('assetsDraftsHeading') }}</h2>
@@ -1233,7 +814,7 @@ onMounted(loadInitial)
       </div>
     </section>
 
-    <template v-if="!loading && !showMode && !formMode">
+    <template v-if="!loading">
       <div class="mt-6 flex flex-wrap items-end gap-3" data-testid="asset-filters">
         <input
           v-model="search"
@@ -1384,5 +965,509 @@ onMounted(loadInitial)
         </button>
       </div>
     </template>
+
+    <UiRecordDrawer
+      :open="assetDrawerOpen"
+      :default-wide="formOpen"
+      :label="assetDrawerTitle"
+      :title="assetDrawerTitle"
+      test-id="asset-drawer"
+      @close="closeAssetDrawer"
+    >
+      <div class="mb-4 space-y-3">
+        <Notice v-if="errorText" kind="error" :message="errorText" />
+        <div
+          v-if="lock.blocked.value || lock.state.value === 'lost'"
+          class="rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm text-warning-foreground"
+          data-testid="asset-lock-banner"
+        >
+          <p class="font-medium">{{ t('editLockHeldTitle') }}</p>
+          <p class="mt-1">{{ lock.message.value || t('editLockExpired') }}</p>
+          <button
+            v-if="lock.blocked.value"
+            type="button"
+            class="mt-3 inline-flex h-9 items-center rounded-md border border-warning px-3 text-sm font-medium"
+            data-testid="asset-take-over"
+            @click="takeOverAssetLock"
+          >
+            {{ t('editLockTakeOver') }}
+          </button>
+        </div>
+      </div>
+
+      <form
+        v-if="formOpen"
+        class="space-y-6"
+        data-testid="asset-form"
+        @submit.prevent="saveAsset"
+      >
+        <p v-if="formSource?.source_type && formSource.source_id" class="mt-2 text-sm">
+          Source <RouterLink class="underline" :to="sourceLink(formSource.source_type, formSource.source_id)">{{ sourceName(formSource.source_type) }} #{{ formSource.source_id }}</RouterLink>
+        </p>
+        <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
+        <fieldset class="border-t border-border pt-3">
+          <legend class="pr-3 text-sm font-semibold">Identification</legend>
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label class="text-sm font-medium" for="asset-number">{{ t('assetsNumber') }}</label>
+                <input
+                  id="asset-number"
+                  v-model="formNumber"
+                  data-testid="asset-number"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                  autocomplete="off"
+                  :placeholder="t('assetsNumberHint')"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="asset-name">{{ t('assetsName') }}</label>
+                <input
+                  id="asset-name"
+                  v-model="formName"
+                  data-testid="asset-name"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="asset-category">{{ t('assetsCategory') }}</label>
+                <select
+                  id="asset-category"
+                  v-model.number="formCategory"
+                  @change="applyCategoryDefaults"
+                  data-testid="asset-category"
+                  class="ui-field mt-1 px-3 py-2"
+                >
+                  <option :value="null">{{ t('assetsCategoryNone') }}</option>
+                  <option v-for="category in categories" :key="category.id" :value="category.id">
+                    {{ category.name }}
+                  </option>
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="text-sm font-medium" for="asset-description">{{ t('assetsDescription') }}</label>
+                <input
+                  id="asset-description"
+                  v-model="formDescription"
+                  data-testid="asset-description"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                />
+              </div>
+          </div>
+        </fieldset>
+        <fieldset class="border-t border-border pt-3">
+          <legend class="pr-3 text-sm font-semibold">Acquisition</legend>
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label class="text-sm font-medium" for="asset-acquired">{{ t('assetsAcquiredDate') }}</label>
+                <input
+                  id="asset-acquired"
+                  v-model="formAcquired"
+                  data-testid="asset-acquired"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="asset-in-service">{{ t('assetsInServiceDate') }}</label>
+                <input
+                  id="asset-in-service"
+                  v-model="formInService"
+                  data-testid="asset-in-service"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="asset-cost">{{ t('assetsCost') }}</label>
+                <input
+                  id="asset-cost"
+                  v-model="formCost"
+                  data-testid="asset-cost"
+                  class="ui-field mt-1 px-3 py-2 text-right font-mono"
+                  type="text"
+                  inputmode="decimal"
+                />
+              </div>
+          </div>
+        </fieldset>
+        <fieldset class="border-t border-border pt-3">
+          <legend class="pr-3 text-sm font-semibold">GL accounts</legend>
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label class="text-sm font-medium" for="asset-account">{{ t('assetsAssetAccount') }}</label>
+                <select
+                  id="asset-account"
+                  v-model.number="formAssetAccount"
+                  data-testid="asset-account"
+                  class="ui-field mt-1 px-3 py-2"
+                >
+                  <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
+                  <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
+                    {{ accountOptionLabel(account) }}
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="asset-accum-account">{{ t('assetsAccumAccount') }}</label>
+                <select
+                  id="asset-accum-account"
+                  v-model.number="formAccumAccount"
+                  data-testid="asset-accum-account"
+                  class="ui-field mt-1 px-3 py-2"
+                >
+                  <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
+                  <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
+                    {{ accountOptionLabel(account) }}
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="asset-expense-account">{{ t('assetsExpenseAccount') }}</label>
+                <select
+                  id="asset-expense-account"
+                  v-model.number="formExpenseAccount"
+                  data-testid="asset-expense-account"
+                  class="ui-field mt-1 px-3 py-2"
+                >
+                  <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
+                  <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
+                    {{ accountOptionLabel(account) }}
+                  </option>
+                </select>
+              </div>
+          </div>
+        </fieldset>
+        <fieldset class="border-t border-border pt-3">
+          <legend class="pr-3 text-sm font-semibold">Details</legend>
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label class="text-sm font-medium" for="asset-serial">{{ t('assetsSerial') }}</label>
+                <input
+                  id="asset-serial"
+                  v-model="formSerial"
+                  data-testid="asset-serial"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="asset-location">{{ t('assetsLocation') }}</label>
+                <input
+                  id="asset-location"
+                  v-model="formLocation"
+                  data-testid="asset-location"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="text-sm font-medium" for="asset-notes">{{ t('assetsNotes') }}</label>
+                <input
+                  id="asset-notes"
+                  v-model="formNotes"
+                  data-testid="asset-notes"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                />
+              </div>
+          </div>
+        </fieldset>
+        <fieldset class="border-t border-border pt-3">
+          <legend class="pr-3 text-sm font-semibold">Depreciation</legend>
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label class="text-sm font-medium" for="asset-life">{{ t('assetsUsefulLife') }}</label>
+                <input
+                  id="asset-life"
+                  v-model="formLife"
+                  data-testid="asset-life"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="number"
+                  min="1"
+                  max="1200"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="asset-salvage">{{ t('assetsSalvage') }}</label>
+                <input
+                  id="asset-salvage"
+                  v-model="formSalvage"
+                  data-testid="asset-salvage"
+                  class="ui-field mt-1 px-3 py-2 text-right font-mono"
+                  type="text"
+                  inputmode="decimal"
+                />
+              </div>
+              <label class="flex items-center gap-2 text-sm font-medium">
+                <input v-model="formAuto" type="checkbox" data-testid="asset-auto" />
+                {{ t('assetsAutoDepreciate') }}
+              </label>
+          </div>
+        </fieldset>
+        <fieldset class="border-t border-border pt-3">
+          <legend class="pr-3 text-sm font-semibold">Status</legend>
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label class="text-sm font-medium" for="asset-status">{{ t('assetsStatus') }}</label>
+                <select
+                  id="asset-status"
+                  v-model="formStatus"
+                  data-testid="asset-status"
+                  class="ui-field mt-1 px-3 py-2"
+                >
+                  <option value="disposed">{{ t('assetsStatusDisposed') }}</option>
+                  <option value="sold">{{ t('assetsStatusSold') }}</option>
+                  <option value="lost">{{ t('assetsStatusLost') }}</option>
+                  <option value="in-service">{{ t('assetsStatusInService') }}</option>
+                </select>
+              </div>
+              <div v-if="formStatus !== 'in-service' || formDisposedAt || formDisposalNotes">
+                <label class="text-sm font-medium" for="asset-disposed-at">{{ t('assetsDisposedAt') }}</label>
+                <input
+                  id="asset-disposed-at"
+                  v-model="formDisposedAt"
+                  data-testid="asset-disposed-at"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
+                />
+              </div>
+              <div v-if="formStatus !== 'in-service' || formDisposedAt || formDisposalNotes" class="sm:col-span-2">
+                <label class="text-sm font-medium" for="asset-disposal-notes">{{ t('assetsDisposalNotes') }}</label>
+                <input
+                  id="asset-disposal-notes"
+                  v-model="formDisposalNotes"
+                  data-testid="asset-disposal-notes"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                />
+              </div>
+              <label class="flex items-center gap-2 text-sm font-medium">
+                <input v-model="formActive" type="checkbox" data-testid="asset-active" />
+                {{ t('assetsActive') }}
+              </label>
+          </div>
+        </fieldset>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button
+            type="submit"
+            data-testid="save-asset"
+            class="ui-button ui-button-primary"
+            :disabled="busy"
+          >
+            {{ t('assetsSave') }}
+          </button>
+          <button
+            type="button"
+            data-testid="cancel-asset"
+            class="ui-button ui-button-outline"
+            @click="closeForm"
+          >
+            {{ t('assetsCancel') }}
+          </button>
+        </div>
+      </form>
+
+      <form
+        v-if="depreciationAsset"
+        class="ui-card mt-4 bg-card p-5"
+        data-testid="depreciation-form"
+        @submit.prevent="postDepreciation"
+      >
+        <h2 class="text-lg font-semibold">
+          {{ t('assetsDepreciateHeading', { name: depreciationAsset.name }) }}
+        </h2>
+        <p class="mt-1 text-sm text-muted-foreground">
+          {{ t('assetsCost') }}:
+          <span class="font-mono tabular-nums">{{ formatCents(depreciationAsset.cost_cents) }}</span>
+          · {{ t('assetsColAccumDep') }}:
+          <span class="font-mono tabular-nums">
+            {{ formatCents(depreciationAsset.accumulated_depreciation_cents) }}
+          </span>
+        </p>
+        <Notice v-if="depreciationError" kind="error" :message="depreciationError" class="mt-3" />
+        <div class="mt-4 max-w-xs">
+          <label class="text-sm font-medium" for="depreciation-period">{{ t('assetsPeriod') }}</label>
+          <input
+            id="depreciation-period"
+            v-model="depreciationPeriod"
+            data-testid="depreciation-period"
+            class="ui-field mt-1 px-3 py-2"
+            type="month"
+          />
+        </div>
+        <div class="mt-5 flex flex-wrap gap-2">
+          <button
+            type="submit"
+            data-testid="post-depreciation"
+            class="ui-button ui-button-primary"
+            :disabled="busy"
+          >
+            {{ t('assetsPostDepreciation') }}
+          </button>
+          <button
+            type="button"
+            data-testid="cancel-depreciation"
+            class="ui-button ui-button-outline"
+            @click="closeDepreciation"
+          >
+            {{ t('assetsCancel') }}
+          </button>
+        </div>
+      </form>
+
+      <form
+        v-if="disposalAsset"
+        class="mt-4 rounded-lg border border-destructive bg-card p-5"
+        data-testid="disposal-form"
+        @submit.prevent="submitDisposal"
+      >
+        <h2 class="text-lg font-semibold">
+          {{ t('assetsDisposeHeading', { name: disposalAsset.name }) }}
+        </h2>
+        <p class="mt-1 text-sm text-muted-foreground">
+          {{ t('assetsColNbv') }}:
+          <span class="font-mono tabular-nums">{{ formatCents(netBookValue(disposalAsset)) }}</span>
+        </p>
+        <Notice v-if="disposalError" kind="error" :message="disposalError" class="mt-3" />
+        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <label class="text-sm font-medium" for="disposal-date">{{ t('assetsDisposalDate') }}</label>
+            <input
+              id="disposal-date"
+              v-model="disposalDate"
+              data-testid="disposal-date"
+              class="ui-field mt-1 px-3 py-2"
+              type="date"
+              min="1900-01-01"
+              max="9999-12-31"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="disposal-proceeds">{{ t('assetsProceeds') }}</label>
+            <input
+              id="disposal-proceeds"
+              v-model="disposalProceeds"
+              data-testid="disposal-proceeds"
+              class="ui-field mt-1 px-3 py-2 text-right font-mono"
+              type="text"
+              inputmode="decimal"
+            />
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="disposal-proceeds-account">
+              {{ t('assetsProceedsAccount') }}
+            </label>
+            <select
+              id="disposal-proceeds-account"
+              v-model.number="disposalProceedsAccount"
+              data-testid="disposal-proceeds-account"
+              class="ui-field mt-1 px-3 py-2"
+            >
+              <option :value="null">{{ t('assetsProceedsAccountNone') }}</option>
+              <option v-for="account in assetAccounts" :key="account.id" :value="account.id">
+                {{ accountOptionLabel(account) }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="text-sm font-medium" for="disposal-gainloss-account">
+              {{ t('assetsGainLossAccount') }}
+            </label>
+            <select
+              id="disposal-gainloss-account"
+              v-model.number="disposalGainLossAccount"
+              data-testid="disposal-gainloss-account"
+              class="ui-field mt-1 px-3 py-2"
+            >
+              <option :value="null">{{ t('assetsAccountPlaceholder') }}</option>
+              <option v-for="account in expenseAccounts" :key="account.id" :value="account.id">
+                {{ accountOptionLabel(account) }}
+              </option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="text-sm font-medium" for="disposal-memo">{{ t('assetsDisposalMemo') }}</label>
+            <input
+              id="disposal-memo"
+              v-model="disposalMemo"
+              data-testid="disposal-memo"
+              class="ui-field mt-1 px-3 py-2"
+              type="text"
+              autocomplete="off"
+            />
+          </div>
+        </div>
+        <div class="mt-5 flex flex-wrap gap-2">
+          <button
+            type="submit"
+            data-testid="confirm-disposal"
+            class="ui-button ui-button-danger"
+            :disabled="busy"
+          >
+            {{ t('assetsDispose') }}
+          </button>
+          <button
+            type="button"
+            data-testid="cancel-disposal"
+            class="ui-button ui-button-outline"
+            @click="closeDisposal"
+          >
+            {{ t('assetsCancel') }}
+          </button>
+        </div>
+      </form>
+
+      <section v-if="!loading && showMode && detail && !formOpen" class="space-y-4" data-testid="asset-detail">
+        <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-4">
+          <div><dt class="text-muted-foreground">{{ t('assetsNumber') }}</dt><dd class="font-mono">{{ detail.asset_no }}</dd></div>
+          <div><dt class="text-muted-foreground">{{ t('assetsAcquiredDate') }}</dt><dd>{{ formatDate(detail.acquired_date) }}</dd></div>
+          <div><dt class="text-muted-foreground">{{ t('assetsInServiceDate') }}</dt><dd>{{ formatDate(detail.in_service_date) }}</dd></div>
+          <div><dt class="text-muted-foreground">{{ t('assetsStatus') }}</dt><dd>{{ statusLabel(detail.status) }}</dd></div>
+          <div><dt class="text-muted-foreground">{{ t('assetsCost') }}</dt><dd class="font-mono">{{ formatCents(detail.cost_cents) }}</dd></div>
+          <div><dt class="text-muted-foreground">{{ t('assetsSalvage') }}</dt><dd class="font-mono">{{ formatCents(detail.salvage_value_cents) }}</dd></div>
+          <div><dt class="text-muted-foreground">{{ t('assetsColAccumDep') }}</dt><dd class="font-mono">{{ formatCents(detail.accumulated_depreciation_cents) }}</dd></div>
+          <div><dt class="text-muted-foreground">{{ t('assetsColNbv') }}</dt><dd class="font-mono">{{ formatCents(detail.cost_cents - detail.accumulated_depreciation_cents) }}</dd></div>
+        </dl>
+        <p v-if="detail.source_type && detail.source_id" class="text-sm">
+          Source <RouterLink class="underline" :to="sourceLink(detail.source_type, detail.source_id)">{{ sourceName(detail.source_type) }} #{{ detail.source_id }}</RouterLink>
+        </p>
+        <p v-if="detail.description" class="text-sm">{{ detail.description }}</p>
+        <p v-if="detail.notes" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ detail.notes }}</p>
+        <div class="flex flex-wrap gap-2">
+          <RouterLink
+            :to="{ name: 'accounting-assets-edit', params: { company: slug, id: String(detail.id) } }"
+            class="ui-button ui-button-outline"
+            data-testid="edit-asset"
+          >
+            {{ t('assetsEdit') }}
+          </RouterLink>
+          <button type="button" :class="buttonClass" :disabled="busy" @click="openDepreciation(detail as unknown as AssetSummary)">{{ t('assetsDepreciate') }}</button>
+          <button
+            v-if="['active', 'in-service'].includes(detail.status) || detail.status === 'fully_depreciated'"
+            type="button"
+            :class="buttonClass"
+            :disabled="busy"
+            @click="openDisposal(detail as unknown as AssetSummary)"
+          >
+            {{ t('assetsDispose') }}
+          </button>
+          <button type="button" :class="buttonClass" :disabled="busy" data-testid="archive-asset" @click="changeAssetLifecycle(detail.is_active ? 'archive' : 'restore')">
+            {{ detail.is_active ? 'Archive' : 'Restore' }}
+          </button>
+          <button type="button" :class="buttonClass" :disabled="busy" data-testid="delete-asset" @click="changeAssetLifecycle('delete')">Delete</button>
+        </div>
+        <AttachmentsPanel :slug="slug" document-type="asset" :document-id="detail.id" />
+      </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

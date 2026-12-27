@@ -15,6 +15,7 @@ import { cachedMe } from '@/auth/session'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import AppShell from '@/components/AppShell.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import Notice from '@/components/Notice.vue'
 import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
@@ -40,7 +41,6 @@ const route = useRoute()
 const router = useRouter()
 
 const slug = computed(() => (typeof route.params.company === 'string' ? route.params.company : ''))
-const buttonClass = 'rounded-md border border-border bg-card px-3 py-2 text-sm font-medium disabled:opacity-60'
 const me = computed(() => cachedMe('staff'))
 const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) : undefined))
 
@@ -75,6 +75,18 @@ const showMode = computed(() => mode.value === 'banking-transfers-show')
 const formMode = computed(
   () => mode.value === 'banking-transfers-create' || mode.value === 'banking-transfers-edit',
 )
+const drawerOpen = computed(() => formOpen.value || showMode.value)
+const drawerTitle = computed(() => {
+  if (formOpen.value) return editing.value ? `Edit transfer ${editing.value.transfer_no}` : t('transfersNew')
+  if (showMode.value && detail.value) return `Transfer ${detail.value.transfer_no}`
+  return t('transfersTitle')
+})
+const drawerSubtitle = computed(() => {
+  if (!formOpen.value && showMode.value && detail.value) {
+    return `${formatDate(detail.value.transfer_date)} · ${savedAccountLabel(detail.value.from_account_id, detail.value.from_account_label)} → ${savedAccountLabel(detail.value.to_account_id, detail.value.to_account_label)}`
+  }
+  return t('transfersTitle')
+})
 
 const lock = useServerEditLock({
   locks: props.locks,
@@ -247,7 +259,18 @@ async function closeForm(): Promise<void> {
   formOpen.value = false
   editing.value = null
   await lock.release()
-  if (formMode.value) {
+  if (formMode.value || showMode.value) {
+    await router.push({ name: 'banking-transfers', params: { company: slug.value } })
+  }
+}
+
+async function closeDrawer(): Promise<void> {
+  if (formOpen.value) {
+    await closeForm()
+    return
+  }
+  if (showMode.value) {
+    detail.value = null
     await router.push({ name: 'banking-transfers', params: { company: slug.value } })
   }
 }
@@ -355,20 +378,19 @@ onMounted(load)
 
 <template>
   <AppShell>
-    <RouterLink v-if="showMode || formMode" :to="{ name: 'banking-transfers', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" /> Transfers</RouterLink>
-    <p v-else-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
+    <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
     <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ showMode && detail ? 'Transfer ' + detail.transfer_no : formMode ? (editing ? 'Edit transfer' : t('transfersNew')) : t('transfersTitle') }}</h1>
-        <p v-if="!formMode && !showMode" class="text-sm text-muted-foreground">Move money between bank and cash accounts.</p>
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('transfersTitle') }}</h1>
+        <p class="text-sm text-muted-foreground">Move money between bank and cash accounts.</p>
       </div>
       <button
-        v-if="!formMode && !showMode"
         type="button"
         data-testid="new-transfer"
         class="ui-button ui-button-primary"
         @click="openCreate"
       >
+        <UiIcon name="plus" class="size-4" />
         {{ t('transfersNew') }}
       </button>
     </div>
@@ -377,178 +399,19 @@ onMounted(load)
     <Notice v-if="errorText" kind="error" :message="errorText" class="mt-4" />
     <Notice v-if="statusText" kind="status" :message="statusText" class="mt-4" />
     <Notice
-      v-if="lock.blocked.value"
+      v-if="lock.blocked.value && !drawerOpen"
       kind="error"
       :message="lock.message.value || t('editLockExpired')"
       class="mt-4"
     />
 
-    <form
-      v-if="formOpen"
-      class="mt-6 space-y-5"
-      data-testid="transfer-form"
-      @submit.prevent="save(false)"
-    >
-
-      <div class="mt-4 grid gap-3 sm:grid-cols-2">
-        <label class="text-sm font-medium">
-          {{ t('transfersFrom') }}
-          <select
-            v-model.number="formFrom"
-            data-testid="transfer-from"
-            class="ui-field mt-1 px-3 py-2"
-          >
-            <option v-for="account in transferAccounts" :key="account.id" :value="account.id">
-              {{ accountLabel(account) }}
-            </option>
-          </select>
-        </label>
-        <label class="text-sm font-medium">
-          {{ t('transfersTo') }}
-          <select
-            v-model.number="formTo"
-            data-testid="transfer-to"
-            class="ui-field mt-1 px-3 py-2"
-          >
-            <option v-for="account in transferAccounts" :key="account.id" :value="account.id">
-              {{ accountLabel(account) }}
-            </option>
-          </select>
-        </label>
-        <label class="text-sm font-medium">
-          {{ t('transfersDate') }}
-          <input
-            v-model="formDate"
-            data-testid="transfer-date"
-            class="ui-field mt-1 px-3 py-2"
-            type="date"
-            min="1900-01-01"
-            max="9999-12-31"
-          />
-        </label>
-        <label class="text-sm font-medium">
-          {{ t('transfersNumber') }}
-          <input
-            v-model="formNumber"
-            data-testid="transfer-number"
-            class="ui-field mt-1 px-3 py-2"
-            type="text"
-          />
-        </label>
-      </div>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <label class="text-sm font-medium">
-          {{ isCrossCurrency ? `Amount sent (${fromCurrency})` : t('transfersAmount') }}
-          <input
-            v-amount
-            v-model="formAmount"
-            data-testid="transfer-amount"
-            class="ui-field mt-1 px-3 py-2 text-right font-mono"
-            type="text"
-            inputmode="decimal"
-          />
-        </label>
-        <label v-if="isCrossCurrency" class="text-sm font-medium">
-          Amount received ({{ toCurrency }})
-          <input
-            v-amount
-            v-model="formToAmount"
-            data-testid="transfer-to-amount"
-            class="ui-field mt-1 px-3 py-2 text-right font-mono"
-            type="text"
-            inputmode="decimal"
-          />
-        </label>
-      </div>
-      <p v-if="isCrossCurrency" class="ui-card bg-muted p-3 text-sm text-muted-foreground">
-        This is a cross-currency transfer. Any difference in home-currency value posts to Exchange Gain or Loss.
-      </p>
-      <label class="block text-sm font-medium">
-        {{ t('transfersMemo') }}
-        <input
-          v-model="formMemo"
-          data-testid="transfer-memo"
-          class="ui-field mt-1 px-3 py-2"
-          type="text"
-        />
-      </label>
-      <p v-if="formError" class="mt-3 text-sm text-destructive" data-testid="transfer-form-error">{{ formError }}</p>
-      <div class="flex flex-wrap justify-end gap-2">
-        <button
-          type="submit"
-          data-testid="save-transfer"
-          class="ui-button ui-button-outline"
-          :disabled="busy || lock.blocked.value"
-        >
-          {{ t('transfersSave') }}
-        </button>
-        <button
-          type="button"
-          data-testid="post-transfer-submit"
-          class="ui-button ui-button-primary"
-          :disabled="busy || lock.blocked.value"
-          @click="save(true)"
-        >
-          {{ t('transfersPost') }}
-        </button>
-        <button
-          type="button"
-          class="ui-button ui-button-outline"
-          @click="closeForm"
-        >
-          {{ t('bankingCancel') }}
-        </button>
-      </div>
+    <p v-if="loading && !transfers.length" class="mt-6 text-sm text-muted-foreground">{{ t('transfersLoading') }}</p>
+    <form class="mt-6 flex flex-col gap-2 sm:flex-row" @submit.prevent="applyTransferSearch">
+      <input v-model="search" type="search" data-testid="transfer-search" placeholder="Search transfer #…" class="ui-field max-w-md px-3 py-2 text-sm" />
+      <button type="submit" class="ui-button ui-button-outline">Search</button>
     </form>
 
-    <section v-if="!loading && showMode && detail" class="mt-6 space-y-4" data-testid="transfer-detail">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p class="text-sm text-muted-foreground">{{ formatDate(detail.transfer_date) }} · {{ savedAccountLabel(detail.from_account_id, detail.from_account_label) }} → {{ savedAccountLabel(detail.to_account_id, detail.to_account_label) }}</p>
-          <div class="mt-2 flex items-center gap-2">
-            <UiBadge :tone="detail.status === 'posted' ? 'positive' : detail.status === 'draft' ? 'warning' : 'neutral'">{{ documentStatusLabel(detail.status) }}</UiBadge>
-            <RouterLink v-if="detail.journal_entry_id" :to="`/${slug}/accounting/journal-entries/${detail.journal_entry_id}`" class="text-sm underline">GL entry</RouterLink>
-          </div>
-        </div>
-        <div class="flex flex-wrap justify-end gap-2">
-          <button v-if="detail.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="openEdit(detail)">{{ t('transfersEdit') }}</button>
-          <button v-if="detail.status === 'draft'" type="button" :class="buttonClass" :disabled="busy" @click="postTransfer(detail)">{{ t('transfersPost') }}</button>
-          <button v-if="detail.status === 'posted'" type="button" :class="buttonClass" :disabled="busy" @click="voidTransfer(detail)">{{ t('transfersVoid') }}</button>
-        </div>
-      </div>
-      <div class="ui-card overflow-x-auto">
-        <table class="ui-table" aria-label="Transfer amounts">
-          <tbody>
-            <tr>
-              <th scope="row" class="text-muted-foreground">{{ t('transfersFrom') }}</th>
-              <td class="text-right wrap-break-word">{{ savedAccountLabel(detail.from_account_id, detail.from_account_label) }}</td>
-              <td class="text-right font-mono whitespace-nowrap">{{ savedAmount(detail.from_amount_cents, detail.from_currency_code) }}</td>
-            </tr>
-            <tr>
-              <th scope="row" class="text-muted-foreground">{{ t('transfersTo') }}</th>
-              <td class="text-right wrap-break-word">{{ savedAccountLabel(detail.to_account_id, detail.to_account_label) }}</td>
-              <td class="text-right font-mono whitespace-nowrap">{{ savedAmount(detail.to_amount_cents, detail.to_currency_code) }}</td>
-            </tr>
-            <tr v-if="detail.has_home_amount_cents && detail.from_currency_code !== detail.to_currency_code">
-              <th scope="row" class="text-muted-foreground">Home value</th>
-              <td></td>
-              <td class="text-right font-mono whitespace-nowrap">{{ savedAmount(detail.home_amount_cents ?? 0, detail.home_currency_code) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p v-if="detail.memo" class="text-sm text-muted-foreground">{{ detail.memo }}</p>
-    </section>
-
-    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('transfersLoading') }}</p>
-    <template v-if="!showMode && !formMode">
-      <form class="mt-6 flex flex-col gap-2 sm:flex-row" @submit.prevent="applyTransferSearch">
-        <input v-model="search" type="search" data-testid="transfer-search" placeholder="Search transfer #…" class="ui-field max-w-md px-3 py-2 text-sm" />
-        <button type="submit" class="ui-button ui-button-outline">Search</button>
-      </form>
-    </template>
-
-    <div v-if="!showMode && !formMode && transfers.length" class="mt-4 space-y-3 lg:hidden">
+    <div v-if="transfers.length" class="mt-4 space-y-3 lg:hidden">
       <RouterLink
         v-for="transfer in transfers"
         :key="transfer.id"
@@ -566,7 +429,7 @@ onMounted(load)
         </div>
       </RouterLink>
     </div>
-    <div v-if="!showMode && !formMode" class="ui-card mt-4 min-w-0 overflow-x-auto" :class="{ 'hidden lg:block': transfers.length }" data-testid="transfer-table">
+    <div class="ui-card mt-4 min-w-0 overflow-x-auto" :class="{ 'hidden lg:block': transfers.length }" data-testid="transfer-table">
       <table class="ui-table">
         <thead class="bg-muted">
           <tr>
@@ -583,7 +446,12 @@ onMounted(load)
           <tr v-if="!transfers.length">
             <td colspan="7" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('transfersEmpty') }}</td>
           </tr>
-          <tr v-for="transfer in transfers" :key="transfer.id" class="border-t border-border">
+          <tr
+            v-for="transfer in transfers"
+            :key="transfer.id"
+            class="border-t border-border"
+            :class="{ 'bg-muted/60': showMode && detail?.id === transfer.id }"
+          >
             <td class="whitespace-nowrap">{{ formatDate(transfer.transfer_date) }}</td>
             <td class="px-3 py-2 font-mono wrap-break-word">
               <RouterLink :to="{ name: 'banking-transfers-show', params: { company: slug, id: String(transfer.id) } }" class="text-primary hover:underline inline-block max-w-40 truncate align-bottom" :title="transfer.transfer_no">
@@ -635,10 +503,177 @@ onMounted(load)
       </table>
     </div>
 
-    <div v-if="!showMode && !formMode && listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
+    <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm">
       <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page <= 1 || loading" @click="changeTransferPage(listMeta.page - 1)">Previous</button>
       <span class="text-muted-foreground">Page {{ listMeta.page }} of {{ listMeta.total_pages }}</span>
       <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeTransferPage(listMeta.page + 1)">Next</button>
     </div>
+
+    <UiRecordDrawer
+      :open="drawerOpen"
+      :label="drawerTitle"
+      :title="drawerTitle"
+      :subtitle="drawerSubtitle"
+      :test-id="!formOpen && showMode && detail ? 'transfer-detail' : 'transfer-drawer'"
+      @close="closeDrawer"
+    >
+      <template v-if="!formOpen && showMode && detail" #status>
+        <UiBadge :tone="detail.status === 'posted' ? 'positive' : detail.status === 'draft' ? 'warning' : 'neutral'">{{ documentStatusLabel(detail.status) }}</UiBadge>
+      </template>
+
+      <template v-if="!formOpen && showMode && detail && !loading" #toolbar>
+        <div class="flex flex-wrap items-center gap-2">
+          <button v-if="detail.status === 'draft'" type="button" class="ui-button ui-button-primary ui-button-sm" :disabled="busy" @click="openEdit(detail)">{{ t('transfersEdit') }}</button>
+          <button v-if="detail.status === 'draft'" type="button" class="ui-button ui-button-outline ui-button-sm" :disabled="busy" @click="postTransfer(detail)">{{ t('transfersPost') }}</button>
+          <button v-if="detail.status === 'posted'" type="button" class="inline-flex min-h-8 items-center justify-center rounded-md border border-destructive px-3 text-sm font-medium text-destructive hover:bg-danger-bg disabled:opacity-60" :disabled="busy" @click="voidTransfer(detail)">{{ t('transfersVoid') }}</button>
+        </div>
+        <RouterLink v-if="detail.journal_entry_id" :to="`/${slug}/accounting/journal-entries/${detail.journal_entry_id}`" class="text-xs text-primary hover:underline">GL entry</RouterLink>
+      </template>
+
+      <Notice v-if="lock.blocked.value" kind="error" :message="lock.message.value || t('editLockExpired')" class="mb-4" />
+      <p v-if="loading && !formOpen" class="text-sm text-muted-foreground">{{ t('transfersLoading') }}</p>
+
+      <form
+        v-if="formOpen"
+        class="space-y-5"
+        data-testid="transfer-form"
+        @submit.prevent="save(false)"
+      >
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="text-sm font-medium">
+            {{ t('transfersFrom') }}
+            <select
+              v-model.number="formFrom"
+              data-testid="transfer-from"
+              class="ui-field mt-1 px-3 py-2"
+            >
+              <option v-for="account in transferAccounts" :key="account.id" :value="account.id">
+                {{ accountLabel(account) }}
+              </option>
+            </select>
+          </label>
+          <label class="text-sm font-medium">
+            {{ t('transfersTo') }}
+            <select
+              v-model.number="formTo"
+              data-testid="transfer-to"
+              class="ui-field mt-1 px-3 py-2"
+            >
+              <option v-for="account in transferAccounts" :key="account.id" :value="account.id">
+                {{ accountLabel(account) }}
+              </option>
+            </select>
+          </label>
+          <label class="text-sm font-medium">
+            {{ t('transfersDate') }}
+            <input
+              v-model="formDate"
+              data-testid="transfer-date"
+              class="ui-field mt-1 px-3 py-2"
+              type="date"
+              min="1900-01-01"
+              max="9999-12-31"
+            />
+          </label>
+          <label class="text-sm font-medium">
+            {{ t('transfersNumber') }}
+            <input
+              v-model="formNumber"
+              data-testid="transfer-number"
+              class="ui-field mt-1 px-3 py-2"
+              type="text"
+            />
+          </label>
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="text-sm font-medium">
+            {{ isCrossCurrency ? `Amount sent (${fromCurrency})` : t('transfersAmount') }}
+            <input
+              v-amount
+              v-model="formAmount"
+              data-testid="transfer-amount"
+              class="ui-field mt-1 px-3 py-2 text-right font-mono"
+              type="text"
+              inputmode="decimal"
+            />
+          </label>
+          <label v-if="isCrossCurrency" class="text-sm font-medium">
+            Amount received ({{ toCurrency }})
+            <input
+              v-amount
+              v-model="formToAmount"
+              data-testid="transfer-to-amount"
+              class="ui-field mt-1 px-3 py-2 text-right font-mono"
+              type="text"
+              inputmode="decimal"
+            />
+          </label>
+        </div>
+        <p v-if="isCrossCurrency" class="ui-card bg-muted p-3 text-sm text-muted-foreground">
+          This is a cross-currency transfer. Any difference in home-currency value posts to Exchange Gain or Loss.
+        </p>
+        <label class="block text-sm font-medium">
+          {{ t('transfersMemo') }}
+          <input
+            v-model="formMemo"
+            data-testid="transfer-memo"
+            class="ui-field mt-1 px-3 py-2"
+            type="text"
+          />
+        </label>
+        <p v-if="formError" class="mt-3 text-sm text-destructive" data-testid="transfer-form-error">{{ formError }}</p>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button
+            type="submit"
+            data-testid="save-transfer"
+            class="ui-button ui-button-outline"
+            :disabled="busy || lock.blocked.value"
+          >
+            {{ t('transfersSave') }}
+          </button>
+          <button
+            type="button"
+            data-testid="post-transfer-submit"
+            class="ui-button ui-button-primary"
+            :disabled="busy || lock.blocked.value"
+            @click="save(true)"
+          >
+            {{ t('transfersPost') }}
+          </button>
+          <button
+            type="button"
+            class="ui-button ui-button-outline"
+            @click="closeForm"
+          >
+            {{ t('bankingCancel') }}
+          </button>
+        </div>
+      </form>
+
+      <section v-else-if="!loading && showMode && detail" class="space-y-4">
+        <div class="ui-card overflow-x-auto">
+          <table class="ui-table" aria-label="Transfer amounts">
+            <tbody>
+              <tr>
+                <th scope="row" class="text-muted-foreground">{{ t('transfersFrom') }}</th>
+                <td class="text-right wrap-break-word">{{ savedAccountLabel(detail.from_account_id, detail.from_account_label) }}</td>
+                <td class="text-right font-mono whitespace-nowrap">{{ savedAmount(detail.from_amount_cents, detail.from_currency_code) }}</td>
+              </tr>
+              <tr>
+                <th scope="row" class="text-muted-foreground">{{ t('transfersTo') }}</th>
+                <td class="text-right wrap-break-word">{{ savedAccountLabel(detail.to_account_id, detail.to_account_label) }}</td>
+                <td class="text-right font-mono whitespace-nowrap">{{ savedAmount(detail.to_amount_cents, detail.to_currency_code) }}</td>
+              </tr>
+              <tr v-if="detail.has_home_amount_cents && detail.from_currency_code !== detail.to_currency_code">
+                <th scope="row" class="text-muted-foreground">Home value</th>
+                <td></td>
+                <td class="text-right font-mono whitespace-nowrap">{{ savedAmount(detail.home_amount_cents ?? 0, detail.home_currency_code) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-if="detail.memo" class="text-sm text-muted-foreground">{{ detail.memo }}</p>
+      </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

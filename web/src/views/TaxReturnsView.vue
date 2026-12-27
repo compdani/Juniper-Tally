@@ -14,6 +14,7 @@ import {
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import UiBadge from '@/components/ui/UiBadge.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
 import { vAmount } from '@/components/ui/amountInput'
@@ -745,6 +746,17 @@ watch(
   },
 )
 
+function closeTaxDrawer(): void {
+  if ((isPaymentForm.value || isPaymentShow.value) && detail.value) {
+    void router.push({
+      name: 'tax-returns-show',
+      params: { company: slug.value, id: String(detail.value.return.id) },
+    })
+    return
+  }
+  void router.push({ name: 'tax-returns', params: { company: slug.value } })
+}
+
 watch(
   () => route.fullPath,
   () => {
@@ -760,14 +772,12 @@ onMounted(loadInitial)
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ pageTitle }}</h1>
-        <p v-if="isIndex" class="mt-1 max-w-prose text-sm text-muted-foreground">Filed sales tax and other tax returns. Each filing is a frozen audit-ready snapshot of the transactions that contributed to the return.</p>
-        <p v-else-if="isShow && detail" class="mt-1 text-sm text-muted-foreground">{{ agencyName }} · {{ formatDate(detail.return.period_start) }} → {{ formatDate(detail.return.period_end) }}</p>
-        <p v-else-if="isForm" class="mt-1 text-sm text-muted-foreground">Pick a tax agency and period, check the figures and adjustments, and reconcile them to the ledger before filing.</p>
+        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('taxReturnsTitle') }}</h1>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">Filed sales tax and other tax returns. Each filing is a frozen audit-ready snapshot of the transactions that contributed to the return.</p>
       </div>
       <RouterLink
-        v-if="isIndex && tab === 'returns'"
-        :to="{ name: 'tax-returns-create', params: { company: slug } }"
+        v-if="tab === 'returns'"
+        :to="`/${slug}/tax-returns/create`"
         class="ui-button ui-button-primary"
         data-testid="new-tax-return"
       >
@@ -776,178 +786,191 @@ onMounted(loadInitial)
     </div>
 
     <div class="mt-4 space-y-3">
-      <Notice v-if="loadError" kind="error" :message="loadError" />
-      <Notice v-if="errorText" kind="error" :message="errorText" />
-      <Notice v-if="statusText" kind="status" :message="statusText" />
-      <Notice
-        v-if="lock.blocked.value"
-        kind="error"
-        :message="lock.message.value || t('editLockExpired')"
-      />
+      <Notice v-if="loadError && isIndex" kind="error" :message="loadError" />
+      <Notice v-if="errorText && isIndex" kind="error" :message="errorText" />
+      <Notice v-if="statusText && isIndex" kind="status" :message="statusText" />
     </div>
 
-    <template v-if="isIndex">
-      <div class="mt-4 flex gap-2">
-        <button
-          type="button"
-          class="rounded-md px-3 py-2 text-sm font-medium"
-          :class="tab === 'returns' ? 'bg-primary text-primary-foreground' : 'border border-border'"
-          @click="tab = 'returns'"
-        >
-          {{ t('taxTitle') }}
-        </button>
-        <button
-          type="button"
-          class="rounded-md px-3 py-2 text-sm font-medium"
-          :class="tab === 'agencies' ? 'bg-primary text-primary-foreground' : 'border border-border'"
-          data-testid="tab-agencies"
-          @click="tab = 'agencies'"
-        >
-          {{ t('taxAgency') }}
-        </button>
+    <div class="mt-4 flex gap-2">
+      <button
+        type="button"
+        class="rounded-md px-3 py-2 text-sm font-medium"
+        :class="tab === 'returns' ? 'bg-primary text-primary-foreground' : 'border border-border'"
+        @click="tab = 'returns'"
+      >
+        {{ t('taxTitle') }}
+      </button>
+      <button
+        type="button"
+        class="rounded-md px-3 py-2 text-sm font-medium"
+        :class="tab === 'agencies' ? 'bg-primary text-primary-foreground' : 'border border-border'"
+        data-testid="tab-agencies"
+        @click="tab = 'agencies'"
+      >
+        {{ t('taxAgency') }}
+      </button>
+    </div>
+
+    <p v-if="loading && isIndex && !returns.length" class="mt-6 text-sm text-muted-foreground">{{ t('billPaymentsLoading') }}</p>
+
+    <div v-else-if="tab === 'returns'">
+      <form class="mt-4 flex flex-col gap-2 sm:flex-row" data-testid="tax-return-filters" @submit.prevent="applyTaxReturnFilters">
+      <input v-model="search" type="search" data-testid="tax-return-search" :placeholder="t('taxReturnSearchPlaceholder')" class="ui-field max-w-md px-3 py-2 text-sm" />
+      <select v-model="statusFilter" data-testid="tax-return-status-filter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" @change="applyTaxReturnFilters">
+        <option value="">{{ t('taxAllStatuses') }}</option>
+        <option value="draft">{{ t('taxStatusDraft') }}</option>
+        <option value="filed">{{ t('taxStatusFiled') }}</option>
+        <option value="void">{{ t('taxStatusVoid') }}</option>
+      </select>
+        <button type="submit" class="ui-button ui-button-outline">Search</button>
+      </form>
+
+      <div class="ui-card mt-4 overflow-x-auto min-w-0" data-testid="tax-return-table">
+      <table class="ui-table min-w-[42rem]">
+        <thead class="bg-muted">
+          <tr>
+            <th class="px-3 py-2">{{ t('taxPeriodEnd') }}</th>
+            <th class="px-3 py-2">{{ t('taxReturnNo') }}</th>
+            <th class="px-3 py-2">{{ t('taxAgency') }}</th>
+            <th class="px-3 py-2">Period</th>
+            <th class="px-3 py-2 text-right">{{ t('taxCollected') }}</th>
+            <th class="px-3 py-2 text-right">{{ t('taxPaid') }}</th>
+            <th class="px-3 py-2 text-right">{{ t('taxNet') }}</th>
+            <th class="px-3 py-2">{{ t('billPaymentsStatus') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-if="!returns.length">
+            <td colspan="8" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('billPaymentsEmpty') }}</td>
+          </tr>
+          <tr v-for="item in returns" :key="item.id" class="border-t border-border">
+            <td class="whitespace-nowrap">{{ formatDate(item.period_end) }}</td>
+            <td class="px-3 py-2 font-mono wrap-break-word">
+              <RouterLink :to="{ name: 'tax-returns-show', params: { company: slug, id: String(item.id) } }" class="text-primary hover:underline">
+                {{ item.tax_return_no || `#${item.id}` }}
+              </RouterLink>
+            </td>
+            <td class="px-3 py-2 wrap-break-word">
+              {{ agencies.find((agency) => agency.id === item.tax_agency_id)?.name || item.tax_agency_id }}
+            </td>
+            <td class="whitespace-nowrap">{{ formatDate(item.period_start) }} → {{ formatDate(item.period_end) }}</td>
+            <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(item.sales_tax_cents) }}</td>
+            <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(item.input_tax_cents) }}</td>
+            <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(item.net_tax_cents) }}</td>
+            <td class="px-3 py-2 wrap-break-word">
+              <UiBadge :tone="item.status === 'filed' ? 'positive' : ['prepared', 'draft'].includes(item.status) ? 'warning' : 'neutral'">
+                {{ statusLabel(item.status) }}
+              </UiBadge>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div v-if="tab === 'returns' && listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="tax-return-pagination">
+      <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page <= 1 || loading" @click="changeTaxReturnPage(listMeta.page - 1)">{{ t('taxPrevious') }}</button>
+      <span class="text-muted-foreground">{{ t('taxPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+      <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeTaxReturnPage(listMeta.page + 1)">{{ t('taxNext') }}</button>
       </div>
+    </div>
 
-      <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('billPaymentsLoading') }}</p>
-
-      <div v-else-if="tab === 'returns'">
-        <form class="mt-4 flex flex-col gap-2 sm:flex-row" data-testid="tax-return-filters" @submit.prevent="applyTaxReturnFilters">
-        <input v-model="search" type="search" data-testid="tax-return-search" :placeholder="t('taxReturnSearchPlaceholder')" class="ui-field max-w-md px-3 py-2 text-sm" />
-        <select v-model="statusFilter" data-testid="tax-return-status-filter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" @change="applyTaxReturnFilters">
-          <option value="">{{ t('taxAllStatuses') }}</option>
-          <option value="draft">{{ t('taxStatusDraft') }}</option>
-          <option value="filed">{{ t('taxStatusFiled') }}</option>
-          <option value="void">{{ t('taxStatusVoid') }}</option>
-        </select>
-          <button type="submit" class="ui-button ui-button-outline">Search</button>
+    <section v-else class="mt-6" data-testid="agencies-panel">
+      <div class="grid gap-6 lg:grid-cols-2">
+        <form class="ui-card bg-card p-5" data-testid="agency-form" @submit.prevent="saveAgency">
+          <h2 class="text-lg font-semibold">{{ t('taxAgenciesHeading') }}</h2>
+          <Notice v-if="agencyFormError" kind="error" :message="agencyFormError" class="mt-3" />
+          <div class="mt-4 space-y-3">
+            <label class="text-sm font-medium">{{ t('taxAgencyName') }}<input v-model="agencyNameInput" data-testid="agency-name" class="ui-field mt-1 px-3 py-2" /></label>
+            <label class="text-sm font-medium">{{ t('taxRegistrationNumber') }}<input v-model="agencyRegistration" data-testid="agency-registration" class="ui-field mt-1 px-3 py-2" /></label>
+            <label class="text-sm font-medium">{{ t('taxLiabilityAccount') }}<select v-model.number="agencyLiability" data-testid="agency-liability" class="ui-field mt-1 px-3 py-2"><option :value="null">{{ t('taxAccountPlaceholder') }}</option><option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">{{ accountLabel(account) }}</option></select></label>
+            <label class="inline-flex items-center gap-2 text-sm"><input v-model="agencyActive" data-testid="agency-active" type="checkbox" />{{ t('taxActive') }}</label>
+          </div>
+          <button type="submit" data-testid="save-agency" class="ui-button ui-button-primary mt-5" :disabled="busy">{{ t('taxSaveAgency') }}</button>
         </form>
-
-        <div class="ui-card mt-4 overflow-x-auto min-w-0" data-testid="tax-return-table">
-        <table class="ui-table min-w-[42rem]">
-          <thead class="bg-muted">
-            <tr>
-              <th class="px-3 py-2">{{ t('taxPeriodEnd') }}</th>
-              <th class="px-3 py-2">{{ t('taxReturnNo') }}</th>
-              <th class="px-3 py-2">{{ t('taxAgency') }}</th>
-              <th class="px-3 py-2">Period</th>
-              <th class="px-3 py-2 text-right">{{ t('taxCollected') }}</th>
-              <th class="px-3 py-2 text-right">{{ t('taxPaid') }}</th>
-              <th class="px-3 py-2 text-right">{{ t('taxNet') }}</th>
-              <th class="px-3 py-2">{{ t('billPaymentsStatus') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-if="!returns.length">
-              <td colspan="8" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('billPaymentsEmpty') }}</td>
-            </tr>
-            <tr v-for="item in returns" :key="item.id" class="border-t border-border">
-              <td class="whitespace-nowrap">{{ formatDate(item.period_end) }}</td>
-              <td class="px-3 py-2 font-mono wrap-break-word">
-                <RouterLink :to="{ name: 'tax-returns-show', params: { company: slug, id: String(item.id) } }" class="text-primary hover:underline">
-                  {{ item.tax_return_no || `#${item.id}` }}
-                </RouterLink>
-              </td>
-              <td class="px-3 py-2 wrap-break-word">
-                {{ agencies.find((agency) => agency.id === item.tax_agency_id)?.name || item.tax_agency_id }}
-              </td>
-              <td class="whitespace-nowrap">{{ formatDate(item.period_start) }} → {{ formatDate(item.period_end) }}</td>
-              <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(item.sales_tax_cents) }}</td>
-              <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(item.input_tax_cents) }}</td>
-              <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(item.net_tax_cents) }}</td>
-              <td class="px-3 py-2 wrap-break-word">
-                <UiBadge :tone="item.status === 'filed' ? 'positive' : ['prepared', 'draft'].includes(item.status) ? 'warning' : 'neutral'">
-                  {{ statusLabel(item.status) }}
-                </UiBadge>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div v-if="tab === 'returns' && listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="tax-return-pagination">
-        <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page <= 1 || loading" @click="changeTaxReturnPage(listMeta.page - 1)">{{ t('taxPrevious') }}</button>
-        <span class="text-muted-foreground">{{ t('taxPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
-        <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page >= listMeta.total_pages || loading" @click="changeTaxReturnPage(listMeta.page + 1)">{{ t('taxNext') }}</button>
+        <div>
+          <h2 class="text-lg font-semibold">{{ t('taxAgenciesListHeading') }}</h2>
+          <div class="ui-card mt-3 overflow-x-auto bg-card min-w-0">
+            <table class="ui-table" data-testid="agency-table">
+              <thead class="bg-muted"><tr><th class="px-3 py-2">{{ t('taxColAgencyName') }}</th><th class="px-3 py-2">{{ t('taxColRegistration') }}</th><th class="px-3 py-2">{{ t('taxColLiabilityAccount') }}</th><th class="px-3 py-2">{{ t('taxColActive') }}</th></tr></thead>
+              <tbody>
+                <tr v-if="!agencies.length"><td colspan="4" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('taxAgenciesEmpty') }}</td></tr>
+                <tr v-for="agency in agencies" :key="agency.id" class="border-t border-border" :data-testid="`agency-row-${agency.id}`">
+                  <td class="px-3 py-2 font-medium wrap-break-word">{{ agency.name }}</td>
+                  <td class="px-3 py-2 wrap-break-word">{{ agency.registration_number || '—' }}</td>
+                  <td class="px-3 py-2 font-mono tabular-nums wrap-break-word">{{ agency.liability_account_id }}</td>
+                  <td class="px-3 py-2 wrap-break-word">{{ agency.is_active ? t('taxActiveYes') : t('taxActiveNo') }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
-      <section v-else class="mt-6" data-testid="agencies-panel">
-        <div class="grid gap-6 lg:grid-cols-2">
-          <form class="ui-card bg-card p-5" data-testid="agency-form" @submit.prevent="saveAgency">
-            <h2 class="text-lg font-semibold">{{ t('taxAgenciesHeading') }}</h2>
-            <Notice v-if="agencyFormError" kind="error" :message="agencyFormError" class="mt-3" />
-            <div class="mt-4 space-y-3">
-              <label class="text-sm font-medium">{{ t('taxAgencyName') }}<input v-model="agencyNameInput" data-testid="agency-name" class="ui-field mt-1 px-3 py-2" /></label>
-              <label class="text-sm font-medium">{{ t('taxRegistrationNumber') }}<input v-model="agencyRegistration" data-testid="agency-registration" class="ui-field mt-1 px-3 py-2" /></label>
-              <label class="text-sm font-medium">{{ t('taxLiabilityAccount') }}<select v-model.number="agencyLiability" data-testid="agency-liability" class="ui-field mt-1 px-3 py-2"><option :value="null">{{ t('taxAccountPlaceholder') }}</option><option v-for="account in liabilityAccounts" :key="account.id" :value="account.id">{{ accountLabel(account) }}</option></select></label>
-              <label class="inline-flex items-center gap-2 text-sm"><input v-model="agencyActive" data-testid="agency-active" type="checkbox" />{{ t('taxActive') }}</label>
+      <div class="mt-8 grid gap-6 lg:grid-cols-2">
+        <form class="ui-card bg-card p-5" data-testid="tax-code-form" @submit.prevent="saveCode">
+          <h2 class="text-lg font-semibold">{{ t('taxCodesHeading') }}</h2>
+          <Notice v-if="codeFormError" kind="error" :message="codeFormError" class="mt-3" />
+          <div class="mt-4 space-y-3">
+            <label class="text-sm font-medium">{{ t('taxCodeAgency') }}<select v-model.number="codeAgency" data-testid="code-agency" class="ui-field mt-1 px-3 py-2"><option :value="null">{{ t('taxAgencyPlaceholder') }}</option><option v-for="agency in agencies" :key="agency.id" :value="agency.id">{{ agency.name }}</option></select></label>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="text-sm font-medium">{{ t('taxCodeCode') }}<input v-model="codeCode" data-testid="code-code" class="ui-field mt-1 px-3 py-2" /></label>
+              <label class="text-sm font-medium">{{ t('taxCodeName') }}<input v-model="codeName" data-testid="code-name" class="ui-field mt-1 px-3 py-2" /></label>
             </div>
-            <button type="submit" data-testid="save-agency" class="ui-button ui-button-primary mt-5" :disabled="busy">{{ t('taxSaveAgency') }}</button>
-          </form>
-          <div>
-            <h2 class="text-lg font-semibold">{{ t('taxAgenciesListHeading') }}</h2>
-            <div class="ui-card mt-3 overflow-x-auto bg-card min-w-0">
-              <table class="ui-table" data-testid="agency-table">
-                <thead class="bg-muted"><tr><th class="px-3 py-2">{{ t('taxColAgencyName') }}</th><th class="px-3 py-2">{{ t('taxColRegistration') }}</th><th class="px-3 py-2">{{ t('taxColLiabilityAccount') }}</th><th class="px-3 py-2">{{ t('taxColActive') }}</th></tr></thead>
-                <tbody>
-                  <tr v-if="!agencies.length"><td colspan="4" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('taxAgenciesEmpty') }}</td></tr>
-                  <tr v-for="agency in agencies" :key="agency.id" class="border-t border-border" :data-testid="`agency-row-${agency.id}`">
-                    <td class="px-3 py-2 font-medium wrap-break-word">{{ agency.name }}</td>
-                    <td class="px-3 py-2 wrap-break-word">{{ agency.registration_number || '—' }}</td>
-                    <td class="px-3 py-2 font-mono tabular-nums wrap-break-word">{{ agency.liability_account_id }}</td>
-                    <td class="px-3 py-2 wrap-break-word">{{ agency.is_active ? t('taxActiveYes') : t('taxActiveNo') }}</td>
-                  </tr>
-                </tbody>
-              </table>
+            <label class="text-sm font-medium">{{ t('taxCodeRate') }}<input v-model="codeRate" data-testid="code-rate" class="ui-field mt-1 px-3 py-2 text-right font-mono" inputmode="decimal" /></label>
+            <div class="flex flex-wrap gap-5">
+              <label class="inline-flex items-center gap-2 text-sm"><input v-model="codeRecoverable" data-testid="code-recoverable" type="checkbox" />{{ t('taxCodeRecoverable') }}</label>
+              <label class="inline-flex items-center gap-2 text-sm"><input v-model="codeActive" data-testid="code-active" type="checkbox" />{{ t('taxActive') }}</label>
             </div>
           </div>
-        </div>
-
-        <div class="mt-8 grid gap-6 lg:grid-cols-2">
-          <form class="ui-card bg-card p-5" data-testid="tax-code-form" @submit.prevent="saveCode">
-            <h2 class="text-lg font-semibold">{{ t('taxCodesHeading') }}</h2>
-            <Notice v-if="codeFormError" kind="error" :message="codeFormError" class="mt-3" />
-            <div class="mt-4 space-y-3">
-              <label class="text-sm font-medium">{{ t('taxCodeAgency') }}<select v-model.number="codeAgency" data-testid="code-agency" class="ui-field mt-1 px-3 py-2"><option :value="null">{{ t('taxAgencyPlaceholder') }}</option><option v-for="agency in agencies" :key="agency.id" :value="agency.id">{{ agency.name }}</option></select></label>
-              <div class="grid gap-3 sm:grid-cols-2">
-                <label class="text-sm font-medium">{{ t('taxCodeCode') }}<input v-model="codeCode" data-testid="code-code" class="ui-field mt-1 px-3 py-2" /></label>
-                <label class="text-sm font-medium">{{ t('taxCodeName') }}<input v-model="codeName" data-testid="code-name" class="ui-field mt-1 px-3 py-2" /></label>
-              </div>
-              <label class="text-sm font-medium">{{ t('taxCodeRate') }}<input v-model="codeRate" data-testid="code-rate" class="ui-field mt-1 px-3 py-2 text-right font-mono" inputmode="decimal" /></label>
-              <div class="flex flex-wrap gap-5">
-                <label class="inline-flex items-center gap-2 text-sm"><input v-model="codeRecoverable" data-testid="code-recoverable" type="checkbox" />{{ t('taxCodeRecoverable') }}</label>
-                <label class="inline-flex items-center gap-2 text-sm"><input v-model="codeActive" data-testid="code-active" type="checkbox" />{{ t('taxActive') }}</label>
-              </div>
-            </div>
-            <button type="submit" data-testid="save-tax-code" class="ui-button ui-button-primary mt-5" :disabled="busy">{{ t('taxSaveCode') }}</button>
-          </form>
-          <div>
-            <h2 class="text-lg font-semibold">{{ t('taxCodesListHeading') }}</h2>
-            <div class="ui-card mt-3 overflow-x-auto bg-card min-w-0">
-              <table class="ui-table" data-testid="tax-code-table">
-                <thead class="bg-muted"><tr><th class="px-3 py-2">{{ t('taxColCode') }}</th><th class="px-3 py-2">{{ t('taxColCodeName') }}</th><th class="px-3 py-2">{{ t('taxColAgencyName') }}</th><th class="px-3 py-2 text-right">{{ t('taxColRate') }}</th><th class="px-3 py-2">{{ t('taxColRecoverable') }}</th></tr></thead>
-                <tbody>
-                  <tr v-if="!codes.length"><td colspan="5" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('taxCodesEmpty') }}</td></tr>
-                  <tr v-for="code in codes" :key="code.id" class="border-t border-border" :data-testid="`code-row-${code.id}`">
-                    <td class="px-3 py-2 font-medium wrap-break-word">{{ code.code }}</td>
-                    <td class="px-3 py-2 wrap-break-word">{{ code.name }}</td>
-                    <td class="px-3 py-2 wrap-break-word">{{ agencies.find((agency) => agency.id === code.tax_agency_id)?.name || code.tax_agency_id }}</td>
-                    <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{{ code.rate }}%</td>
-                    <td class="px-3 py-2 wrap-break-word">{{ code.is_recoverable ? t('taxActiveYes') : t('taxActiveNo') }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+          <button type="submit" data-testid="save-tax-code" class="ui-button ui-button-primary mt-5" :disabled="busy">{{ t('taxSaveCode') }}</button>
+        </form>
+        <div>
+          <h2 class="text-lg font-semibold">{{ t('taxCodesListHeading') }}</h2>
+          <div class="ui-card mt-3 overflow-x-auto bg-card min-w-0">
+            <table class="ui-table" data-testid="tax-code-table">
+              <thead class="bg-muted"><tr><th class="px-3 py-2">{{ t('taxColCode') }}</th><th class="px-3 py-2">{{ t('taxColCodeName') }}</th><th class="px-3 py-2">{{ t('taxColAgencyName') }}</th><th class="px-3 py-2 text-right">{{ t('taxColRate') }}</th><th class="px-3 py-2">{{ t('taxColRecoverable') }}</th></tr></thead>
+              <tbody>
+                <tr v-if="!codes.length"><td colspan="5" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('taxCodesEmpty') }}</td></tr>
+                <tr v-for="code in codes" :key="code.id" class="border-t border-border" :data-testid="`code-row-${code.id}`">
+                  <td class="px-3 py-2 font-medium wrap-break-word">{{ code.code }}</td>
+                  <td class="px-3 py-2 wrap-break-word">{{ code.name }}</td>
+                  <td class="px-3 py-2 wrap-break-word">{{ agencies.find((agency) => agency.id === code.tax_agency_id)?.name || code.tax_agency_id }}</td>
+                  <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{{ code.rate }}%</td>
+                  <td class="px-3 py-2 wrap-break-word">{{ code.is_recoverable ? t('taxActiveYes') : t('taxActiveNo') }}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
-      </section>
-    </template>
+      </div>
+    </section>
 
-    <form
-      v-else-if="isForm"
-      class="mt-6 space-y-5"
-      data-testid="tax-return-form"
-      @submit.prevent="saveDraft"
+    <UiRecordDrawer
+      :open="!isIndex"
+      :default-wide="isForm || isShow"
+      :label="pageTitle"
+      :title="pageTitle"
+      :subtitle="isShow && detail ? `${agencyName} · ${formatDate(detail.return.period_start)} → ${formatDate(detail.return.period_end)}` : isForm ? 'Pick a tax agency and period, check the figures and adjustments, and reconcile them to the ledger before filing.' : undefined"
+      test-id="tax-return-drawer"
+      @close="closeTaxDrawer"
     >
+      <div class="mb-4 space-y-3">
+        <Notice v-if="loadError" kind="error" :message="loadError" />
+        <Notice v-if="errorText" kind="error" :message="errorText" />
+        <Notice v-if="statusText" kind="status" :message="statusText" />
+        <Notice
+          v-if="lock.blocked.value"
+          kind="error"
+          :message="lock.message.value || t('editLockExpired')"
+        />
+      </div>
+
+      <form
+        v-if="isForm"
+        class="space-y-5"
+        data-testid="tax-return-form"
+        @submit.prevent="saveDraft"
+      >
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label class="text-sm font-medium">
           {{ t('taxAgency') }}
@@ -1305,5 +1328,6 @@ onMounted(loadInitial)
         <button v-if="selectedPayment.status !== 'voided'" type="button" class="inline-flex h-10 items-center rounded-md border border-destructive px-4 text-sm font-medium text-destructive" @click="deletePayment(selectedPayment)">{{ t('taxPaymentDelete') }}</button>
       </div>
     </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

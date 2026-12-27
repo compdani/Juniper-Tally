@@ -7,6 +7,7 @@ import SalesLineHeading from '@/documents/SalesLineHeading.vue'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
 import UiModal from '@/components/ui/UiModal.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiPageHeader from '@/components/ui/UiPageHeader.vue'
 import "@/styles/sales.css"
@@ -900,47 +901,19 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
 
 <template>
   <AppShell>
-    <RouterLink v-if="!listing" :to="{ name: 'sales-invoices', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
-      <UiIcon name="chevron-left" /> Invoices
-    </RouterLink>
-    <UiPageHeader :title="listing ? 'Invoices' : editing ? 'Edit invoice' : form ? 'New invoice' : (invoice ? `Invoice ${invoice.invoice_no}` : 'Invoice')" :description="listing ? 'Customer invoices.' : !form && invoice ? [invoice.contact_name, formatDate(invoice.invoice_date)].filter(Boolean).join(' · ') : undefined">
-      <SalesFieldMenu v-if="form && options" prefix="invoice" :options="fieldOptions" :visible="showField"
-        :disabled="busy || lock.blocked.value" :read-only="!fieldWrite.canWrite.value || fieldWrite.saving.value" @change="toggleField" />
-      <div v-if="listing || (invoice && !form)" class="flex flex-wrap items-center gap-2">
-        <RouterLink v-if="listing" :to="`/${slug}/reminders`" data-testid="reminders-link" class="ui-button ui-button-ghost"><UiIcon name="bell-alert" />Reminders</RouterLink>
-        <RouterLink v-if="listing" :to="{ name: 'sales-invoices-create', params }" data-testid="new-invoice" :class="primary">
+    <UiPageHeader title="Invoices" description="Customer invoices.">
+      <div class="flex flex-wrap items-center gap-2">
+        <RouterLink :to="`/${slug}/reminders`" data-testid="reminders-link" class="ui-button ui-button-ghost"><UiIcon name="bell-alert" />Reminders</RouterLink>
+        <RouterLink :to="{ name: 'sales-invoices-create', params }" data-testid="new-invoice" :class="primary">
           <UiIcon name="plus" /> New invoice
         </RouterLink>
-        <DocumentPrintButton :company="slug" :path="`invoices/${invoice.id}/print`" v-if="invoice && !form" />
-      </div>
-      <div v-if="invoice && !form" class="flex flex-wrap items-center gap-2">
-        <button v-if="invoice.status !== 'voided' && invoice.status !== 'draft' && balanceOf(invoice) > 0 && invoice.status !== 'paid'"
-          type="button" :class="primary" :disabled="busy" @click="openPayment">Receive payment</button>
-        <button v-if="invoice.overpayments?.length" type="button" data-testid="refund-invoice" :class="primary" :disabled="busy" @click="openRefund">Refund to client</button>
-        <UiRowActions label="Actions" text="Actions" testid="invoice-actions-menu">
-          <button v-if="invoice.status !== 'voided'" type="button" data-testid="edit-invoice-button" class="ui-menu-item"
-          @click="router.push({ name: 'sales-invoices-edit', params: { ...params, id: invoice.id } })">
-          Edit
-        </button>
-          <button v-if="invoice.status !== 'voided' && invoice.status !== 'draft'" type="button" data-testid="send-invoice-email"
-          class="ui-menu-item" :disabled="busy" @click="openSend">Send invoice</button>
-          <button v-if="(invoice.status === 'posted' || invoice.status === 'partial') && balanceOf(invoice) > 0"
-          type="button" class="ui-menu-item" :disabled="busy" @click="reconcile">Close settled balance</button>
-          <button v-if="invoice.status !== 'voided' && invoice.status !== 'draft' && balanceOf(invoice) > 0 && invoice.status !== 'paid'"
-          type="button" class="ui-menu-item" :disabled="busy" @click="router.push({ name: 'credit-memos-create', params, query: { invoice: String(invoice.id) } })">
-          Credit memo
-        </button>
-          <button v-if="invoice.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy" @click="act('post')">Post</button>
-          <button v-if="invoice.status !== 'voided' && invoice.status !== 'draft'" type="button" data-testid="void-invoice-button"
-          class="ui-menu-item" :disabled="busy" @click="confirming = 'void'">Void</button>
-        </UiRowActions>
       </div>
     </UiPageHeader>
-    <Notice kind="error" class="mt-4" :message="error" />
-    <Notice kind="status" class="mt-4" :message="notice" />
-    <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">Loading invoices…</p>
+    <Notice v-if="listing" kind="error" class="mt-4" :message="error" />
+    <Notice v-if="listing" kind="status" class="mt-4" :message="notice" />
+    <p v-if="loading && listing" class="mt-5 text-sm text-muted-foreground" role="status">Loading invoices…</p>
 
-    <section v-else-if="listing" class="mt-5">
+    <section v-if="!loading || !listing" class="mt-5">
       <div class="mb-4 flex flex-wrap gap-3">
         <input v-model="search" type="search" aria-label="Search invoices" placeholder="Search invoice # or customer…" :class="field" class="max-w-sm" @input="scheduleSearch">
         <select v-model="status" aria-label="Filter by status" :class="field" class="max-w-40" @change="applyInvoiceFilters">
@@ -1003,7 +976,55 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
       />
     </section>
 
-    <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="invoice-form" @submit.prevent="save(false)">
+    <UiRecordDrawer
+      :open="!listing"
+      :default-wide="form"
+      :label="editing ? 'Edit invoice' : form ? 'New invoice' : (invoice ? `Invoice ${invoice.invoice_no}` : 'Invoice')"
+      :title="editing ? 'Edit invoice' : form ? 'New invoice' : (invoice ? `Invoice ${invoice.invoice_no}` : 'Invoice')"
+      :subtitle="!form && invoice ? [invoice.contact_name, formatDate(invoice.invoice_date)].filter(Boolean).join(' · ') : 'Invoices'"
+      test-id="invoice-drawer"
+      @close="router.push({ name: 'sales-invoices', params })"
+    >
+      <template v-if="invoice && !form" #status>
+        <UiBadge :tone="invoice.status === 'draft' ? 'warning' : invoice.status === 'posted' ? 'info' : invoice.status === 'partial' ? 'indigo' : invoice.status === 'paid' ? 'positive' : 'neutral'">{{ statusText(invoice.status) }}</UiBadge>
+      </template>
+
+      <template v-if="form && options" #header-actions>
+        <SalesFieldMenu prefix="invoice" :options="fieldOptions" :visible="showField"
+          :disabled="busy || lock.blocked.value" :read-only="!fieldWrite.canWrite.value || fieldWrite.saving.value" @change="toggleField" />
+      </template>
+
+      <template v-if="invoice && !form && !loading" #toolbar>
+        <div class="flex flex-wrap items-center gap-2">
+          <button v-if="invoice.status !== 'voided' && invoice.status !== 'draft' && balanceOf(invoice) > 0 && invoice.status !== 'paid'"
+            type="button" :class="primary" :disabled="busy" @click="openPayment">Receive payment</button>
+          <button v-if="invoice.overpayments?.length" type="button" data-testid="refund-invoice" :class="primary" :disabled="busy" @click="openRefund">Refund to client</button>
+          <DocumentPrintButton :company="slug" :path="`invoices/${invoice.id}/print`" />
+          <UiRowActions label="Actions" text="Actions" testid="invoice-actions-menu">
+            <button v-if="invoice.status !== 'voided'" type="button" data-testid="edit-invoice-button" class="ui-menu-item"
+              @click="router.push({ name: 'sales-invoices-edit', params: { ...params, id: invoice.id } })">
+              Edit
+            </button>
+            <button v-if="invoice.status !== 'voided' && invoice.status !== 'draft'" type="button" data-testid="send-invoice-email"
+              class="ui-menu-item" :disabled="busy" @click="openSend">Send invoice</button>
+            <button v-if="(invoice.status === 'posted' || invoice.status === 'partial') && balanceOf(invoice) > 0"
+              type="button" class="ui-menu-item" :disabled="busy" @click="reconcile">Close settled balance</button>
+            <button v-if="invoice.status !== 'voided' && invoice.status !== 'draft' && balanceOf(invoice) > 0 && invoice.status !== 'paid'"
+              type="button" class="ui-menu-item" :disabled="busy" @click="router.push({ name: 'credit-memos-create', params, query: { invoice: String(invoice.id) } })">
+              Credit memo
+            </button>
+            <button v-if="invoice.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy" @click="act('post')">Post</button>
+            <button v-if="invoice.status !== 'voided' && invoice.status !== 'draft'" type="button" data-testid="void-invoice-button"
+              class="ui-menu-item" :disabled="busy" @click="confirming = 'void'">Void</button>
+          </UiRowActions>
+        </div>
+      </template>
+
+      <Notice kind="error" class="mb-4" :message="error" />
+      <Notice kind="status" class="mb-4" :message="notice" />
+      <p v-if="loading" class="text-sm text-muted-foreground" role="status">Loading invoices…</p>
+
+      <form v-else-if="form && options" class="space-y-5" data-testid="invoice-form" @submit.prevent="save(false)">
       <Notice kind="status" :message="lock.message.value" />
       <fieldset :disabled="busy || lock.blocked.value" class="min-w-0 space-y-5">
         <div class="grid gap-4 md:grid-cols-2">
@@ -1467,5 +1488,6 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
 
       <AttachmentsPanel :slug="slug" document-type="invoice" :document-id="invoice.id" />
     </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

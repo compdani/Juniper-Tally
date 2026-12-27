@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import UiModal from '@/components/ui/UiModal.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import UiRowActions from '@/components/ui/UiActionMenu.vue'
 import UiDocumentListCard from '@/components/ui/UiDocumentListCard.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
@@ -456,37 +457,21 @@ onMounted(loadInitial)
 
 <template>
   <AppShell>
-    <RouterLink v-if="!isIndex" :to="`/${slug}/purchases/bill-payments`" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
-      <UiIcon name="chevron-left" /> {{ t('billPaymentsTitle') }}
-    </RouterLink>
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-
-        <h1 class="text-2xl leading-tight font-semibold tracking-tight">
-          {{ isForm ? t('billPaymentsFormHeading') : isBatch ? t('billPaymentsBatchHeading') : isShow && detail ? `Payment ${detail.payment_no}` : t('billPaymentsTitle') }}
-        </h1>
-        <p v-if="isIndex || isBatch" class="mt-1 text-sm text-muted-foreground">{{ t(isBatch ? 'billPaymentsBatchIntro' : 'billPaymentsIntro') }}</p>
-        <template v-if="isShow && detail">
-          <p class="mt-1 text-sm text-muted-foreground">{{ detail.contact_name }} · {{ formatDate(detail.payment_date) }} · From {{ detail.paid_from_account_name }}</p>
-          <div class="mt-2 flex flex-wrap items-center gap-2">
-            <UiBadge :tone="detail.status === 'draft' ? 'warning' : detail.status === 'posted' ? 'positive' : 'neutral'">{{ statusLabel(detail.status) }}</UiBadge>
-            <UiBadge>{{ detail.payment_type === 'employee_reimbursement' ? 'Reimbursement' : 'Bill' }}</UiBadge>
-            <UiBadge v-if="detail.journal_entry_id">
-              <RouterLink :to="`/${slug}/accounting/journal-entries/${detail.journal_entry_id}`" class="underline">GL entry #{{ detail.journal_entry_id }}</RouterLink>
-            </UiBadge>
-          </div>
-        </template>
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('billPaymentsTitle') }}</h1>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('billPaymentsIntro') }}</p>
       </div>
-      <div v-if="isIndex" class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap gap-2">
         <RouterLink
-          :to="{ name: 'purchases-bill-payments-batch', params: { company: slug } }"
+          :to="`/${slug}/purchases/bill-payments/batch`"
           class="ui-button ui-button-outline"
           data-testid="bill-payments-batch-link"
         >
           {{ t('billPaymentsBatch') }}
         </RouterLink>
         <RouterLink
-          :to="{ name: 'purchases-bill-payments-create', params: { company: slug } }"
+          :to="`/${slug}/purchases/bill-payments/create`"
           class="ui-button ui-button-primary"
           data-testid="new-bill-payment"
         >
@@ -494,42 +479,15 @@ onMounted(loadInitial)
         {{ t('billPaymentsNew') }}
         </RouterLink>
       </div>
-      <UiRowActions v-if="isShow && detail" label="Payment actions" caption="Actions" data-testid="payment-actions-menu" v-slot="{ close }">
-        <DocumentPrintButton :company="slug" :path="`bill-payments/${detail.id}/print`" :label="t('billPaymentsPrint')" />
-        <DocumentPrintButton
-          v-if="detail.is_cheque && detail.reference"
-          :company="slug"
-          :path="`bill-payments/${detail.id}/print-cheque`"
-          :label="t('billPaymentsPrintCheque')"
-        />
-        <RouterLink
-          v-if="detail.status !== 'voided'"
-          :to="{ name: 'purchases-bill-payments-edit', params: { company: slug, id: String(detail.id) } }"
-          class="ui-menu-item"
-          data-testid="edit-bill-payment"
-        >
-          {{ t('billPaymentsEdit') }}
-        </RouterLink>
-        <button
-          v-if="detail.status === 'posted'"
-          type="button"
-          class="ui-menu-item text-destructive disabled:opacity-50"
-          :disabled="busy"
-          data-testid="void-bill-payment"
-          @click="close(); voidTarget = detail"
-        >
-          {{ t('billPaymentsVoid') }}
-        </button>
-      </UiRowActions>
     </div>
 
-    <div class="mt-4 space-y-3">
+    <div v-if="isIndex" class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />
       <Notice v-if="errorText && !voidTarget" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
     </div>
 
-    <template v-if="isIndex">
+    <template v-if="true">
       <input
         v-model="search"
         type="search"
@@ -596,9 +554,64 @@ onMounted(loadInitial)
       </div>
     </template>
 
+    <UiRecordDrawer
+      :open="!isIndex"
+      :default-wide="isBatch"
+      :label="isForm ? t('billPaymentsFormHeading') : isBatch ? t('billPaymentsBatchHeading') : (detail ? `Payment ${detail.payment_no}` : t('billPaymentsTitle'))"
+      :title="isForm ? t('billPaymentsFormHeading') : isBatch ? t('billPaymentsBatchHeading') : (detail ? `Payment ${detail.payment_no}` : t('billPaymentsTitle'))"
+      :subtitle="isShow && detail ? `${detail.contact_name} · ${formatDate(detail.payment_date)} · From ${detail.paid_from_account_name}` : (isBatch ? t('billPaymentsBatchIntro') : t('billPaymentsTitle'))"
+      test-id="bill-payment-drawer"
+      @close="router.push(`/${slug}/purchases/bill-payments`)"
+    >
+      <template v-if="isShow && detail" #status>
+        <UiBadge :tone="detail.status === 'draft' ? 'warning' : detail.status === 'posted' ? 'positive' : 'neutral'">{{ statusLabel(detail.status) }}</UiBadge>
+        <UiBadge>{{ detail.payment_type === 'employee_reimbursement' ? 'Reimbursement' : 'Bill' }}</UiBadge>
+      </template>
+
+      <template v-if="isShow && detail" #toolbar>
+        <div class="flex flex-wrap items-center gap-2">
+          <UiRowActions label="Payment actions" caption="Actions" data-testid="payment-actions-menu" v-slot="{ close }">
+            <DocumentPrintButton :company="slug" :path="`bill-payments/${detail.id}/print`" :label="t('billPaymentsPrint')" />
+            <DocumentPrintButton
+              v-if="detail.is_cheque && detail.reference"
+              :company="slug"
+              :path="`bill-payments/${detail.id}/print-cheque`"
+              :label="t('billPaymentsPrintCheque')"
+            />
+            <RouterLink
+              v-if="detail.status !== 'voided'"
+              :to="{ name: 'purchases-bill-payments-edit', params: { company: slug, id: String(detail.id) } }"
+              class="ui-menu-item"
+              data-testid="edit-bill-payment"
+            >
+              {{ t('billPaymentsEdit') }}
+            </RouterLink>
+            <button
+              v-if="detail.status === 'posted'"
+              type="button"
+              class="ui-menu-item text-destructive disabled:opacity-50"
+              :disabled="busy"
+              data-testid="void-bill-payment"
+              @click="close(); voidTarget = detail"
+            >
+              {{ t('billPaymentsVoid') }}
+            </button>
+          </UiRowActions>
+        </div>
+        <UiBadge v-if="detail.journal_entry_id">
+          <RouterLink :to="`/${slug}/accounting/journal-entries/${detail.journal_entry_id}`" class="underline">GL entry #{{ detail.journal_entry_id }}</RouterLink>
+        </UiBadge>
+      </template>
+
+      <div class="mb-4 space-y-3">
+        <Notice v-if="loadError" kind="error" :message="loadError" />
+        <Notice v-if="errorText && !voidTarget" kind="error" :message="errorText" />
+        <Notice v-if="statusText" kind="status" :message="statusText" />
+      </div>
+
     <form
-      v-else-if="isForm"
-      class="mt-4 space-y-5"
+      v-if="isForm"
+      class="space-y-5"
       data-testid="bill-payment-form"
       @submit.prevent="save(false)"
     >
@@ -916,5 +929,6 @@ onMounted(loadInitial)
         <span class="text-sm text-muted-foreground">{{ t('billPaymentsTotal') }}: {{ formatCents(batchTotal) }}</span>
       </div>
     </form>
+    </UiRecordDrawer>
   </AppShell>
 </template>

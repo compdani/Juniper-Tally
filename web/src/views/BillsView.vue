@@ -4,6 +4,7 @@ import { tabToAddLine } from '@/documents/lineEditor'
 import PurchaseTotals from '@/documents/PurchaseTotals.vue'
 import { useLiveSearch } from '@/documents/liveSearch'
 import UiModal from '@/components/ui/UiModal.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import UiRowActions from '@/components/ui/UiActionMenu.vue'
 import { billStatusTone, trimQuantity, formatDate } from '@/format'
 import UiDocumentListCard from '@/components/ui/UiDocumentListCard.vue'
@@ -860,17 +861,12 @@ onMounted(loadInitial)
 
 <template>
   <AppShell>
-    <RouterLink v-if="formMode || detail" :to="`/${slug}/purchases/bills`" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
-      <UiIcon name="chevron-left" /> {{ t('billsTitle') }}
-    </RouterLink>
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-
-        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ formMode ? (mode === 'purchases-bills-edit' ? 'Edit bill' : t('billsNew')) : detail ? 'Bill ' : t('billsTitle') }}<span v-if="detail && !formMode" class="whitespace-nowrap">{{ billRecord?.bill_no }}</span></h1>
-        <p v-if="!formMode && !detail" class="mt-1 max-w-prose text-sm text-muted-foreground">{{ t('billsIntro') }}</p>
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('billsTitle') }}</h1>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">{{ t('billsIntro') }}</p>
       </div>
       <button
-        v-if="!formMode && !detail"
         type="button"
         data-testid="new-bill"
         class="ui-button ui-button-primary"
@@ -880,66 +876,88 @@ onMounted(loadInitial)
         <UiIcon name="plus" />
         {{ t('billsNew') }}
       </button>
-      <div v-if="detail && billRecord && !formMode" class="flex flex-wrap items-center gap-2">
-        <button
-          v-if="billRecord.status === 'posted' || billRecord.status === 'partial'"
-          type="button"
-          class="ui-button ui-button-primary"
-          :disabled="busy"
-          @click="openPayment(billRecord)"
-        >{{ t('billsPay') }}</button>
-        <UiRowActions label="Bill actions" caption="Actions" data-testid="bill-detail-actions" v-slot="{ close }">
-          <DocumentPrintButton menu-item :company="slug" :path="`bills/${billRecord.id}/print`" />
-          <RouterLink
-            v-if="billRecord.status !== 'voided'"
-            class="ui-menu-item"
-            data-testid="edit-bill"
-            :to="{ name: 'purchases-bills-edit', params: { company: slug, id: billRecord.id } }"
-            @click="close"
-          >{{ t('billsEdit') }}</RouterLink>
-          <button
-            v-if="billRecord.status !== 'voided'"
-            type="button"
-            class="ui-menu-item"
-            :disabled="busy"
-            data-testid="duplicate-bill"
-            @click="close(); duplicateBill()"
-          >{{ t('billsDuplicate') }}</button>
-          <button
-            v-if="billRecord.status === 'draft'"
-            type="button"
-            class="ui-menu-item"
-            :disabled="busy"
-            data-testid="post-bill-detail"
-            @click="close(); postBill(billRecord)"
-          >{{ t('billsPost') }}</button>
-          <template v-if="billRecord.status === 'posted' || billRecord.status === 'partial'">
-            <button
-              v-if="billRecord.bill_type !== 'employee_reimbursement'"
-              type="button"
-              class="ui-menu-item"
-              :disabled="busy"
-              data-testid="reconcile-bill-detail"
-              @click="close(); reconcile(billRecord.id)"
-            >Close settled balance</button>
-            <button type="button" class="ui-menu-item text-destructive" :disabled="busy" data-testid="void-bill-detail" @click="close(); requestVoid(billRecord)">
-              {{ t('billsVoid') }}
-            </button>
-          </template>
-        </UiRowActions>
-      </div>
     </div>
 
-    <div class="mt-4 space-y-3">
+    <div v-if="!formMode && !detail" class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />
       <Notice v-if="errorText" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
       <DocumentPrintButton v-if="lastPayment?.company === slug" :company="slug" :path="`bill-payments/${lastPayment.id}/print`" label="Print payment" />
     </div>
 
+    <UiRecordDrawer
+      :open="formOpen || (detail && !formMode)"
+      :default-wide="formOpen"
+      :label="formMode ? (mode === 'purchases-bills-edit' ? 'Edit bill' : t('billsNew')) : (billRecord ? `Bill ${billRecord.bill_no}` : t('billsTitle'))"
+      :title="formMode ? (mode === 'purchases-bills-edit' ? 'Edit bill' : t('billsNew')) : (billRecord ? `Bill ${billRecord.bill_no}` : t('billsTitle'))"
+      :subtitle="!formMode && billRecord ? (vendors.find((v) => v.id === billRecord?.contact_id)?.display_name || t('billsTitle')) : t('billsTitle')"
+      test-id="bill-drawer"
+      @close="formOpen ? closeForm() : router.push({ name: 'purchases-bills', params: { company: slug } })"
+    >
+      <template v-if="detail && billRecord && !formMode" #status>
+        <UiBadge :tone="billStatusTone(billRecord.status)">{{ statusLabel(billRecord.status) }}</UiBadge>
+      </template>
+
+      <template v-if="detail && billRecord && !formMode && !loading" #toolbar>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            v-if="billRecord.status === 'posted' || billRecord.status === 'partial'"
+            type="button"
+            class="ui-button ui-button-primary"
+            :disabled="busy"
+            @click="openPayment(billRecord)"
+          >{{ t('billsPay') }}</button>
+          <UiRowActions label="Bill actions" caption="Actions" data-testid="bill-detail-actions" v-slot="{ close }">
+            <DocumentPrintButton menu-item :company="slug" :path="`bills/${billRecord.id}/print`" />
+            <RouterLink
+              v-if="billRecord.status !== 'voided'"
+              class="ui-menu-item"
+              data-testid="edit-bill"
+              :to="{ name: 'purchases-bills-edit', params: { company: slug, id: billRecord.id } }"
+              @click="close"
+            >{{ t('billsEdit') }}</RouterLink>
+            <button
+              v-if="billRecord.status !== 'voided'"
+              type="button"
+              class="ui-menu-item"
+              :disabled="busy"
+              data-testid="duplicate-bill"
+              @click="close(); duplicateBill()"
+            >{{ t('billsDuplicate') }}</button>
+            <button
+              v-if="billRecord.status === 'draft'"
+              type="button"
+              class="ui-menu-item"
+              :disabled="busy"
+              data-testid="post-bill-detail"
+              @click="close(); postBill(billRecord)"
+            >{{ t('billsPost') }}</button>
+            <template v-if="billRecord.status === 'posted' || billRecord.status === 'partial'">
+              <button
+                v-if="billRecord.bill_type !== 'employee_reimbursement'"
+                type="button"
+                class="ui-menu-item"
+                :disabled="busy"
+                data-testid="reconcile-bill-detail"
+                @click="close(); reconcile(billRecord.id)"
+              >Close settled balance</button>
+              <button type="button" class="ui-menu-item text-destructive" :disabled="busy" data-testid="void-bill-detail" @click="close(); requestVoid(billRecord)">
+                {{ t('billsVoid') }}
+              </button>
+            </template>
+          </UiRowActions>
+        </div>
+      </template>
+
+      <div class="mb-4 space-y-3">
+        <Notice v-if="loadError" kind="error" :message="loadError" />
+        <Notice v-if="errorText" kind="error" :message="errorText" />
+        <Notice v-if="statusText" kind="status" :message="statusText" />
+        <DocumentPrintButton v-if="lastPayment?.company === slug" :company="slug" :path="`bill-payments/${lastPayment.id}/print`" label="Print payment" />
+      </div>
+
     <form
       v-if="formOpen"
-      class="mt-4"
       data-testid="bill-form"
       @submit.prevent="postBillForm"
     >
@@ -1335,6 +1353,63 @@ onMounted(loadInitial)
       </div>
     </form>
 
+    <p v-if="loading && !formOpen" class="text-sm text-muted-foreground">{{ t('billsLoading') }}</p>
+
+    <section v-else-if="detail && billRecord && !formMode" class="space-y-4">
+      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm wrap-anywhere sm:grid-cols-4">
+        <div><dt class="text-muted-foreground">Vendor</dt><dd>{{ vendors.find((v) => v.id === billRecord?.contact_id)?.display_name || billRecord.contact_id }}</dd></div>
+        <div><dt class="text-muted-foreground">Date</dt><dd>{{ formatDate(billRecord.bill_date) }}</dd></div>
+        <div><dt class="text-muted-foreground">Due</dt><dd>{{ formatDate(billRecord.due_date) }}</dd></div>
+        <div><dt class="text-muted-foreground">Status</dt><dd><UiBadge :tone="billStatusTone(billRecord.status)">{{ statusLabel(billRecord.status) }}</UiBadge></dd></div>
+      </dl>
+      <div class="ui-card overflow-x-auto">
+        <table class="ui-table">
+          <thead class="bg-muted"><tr>
+            <th class="p-3">Description</th><th class="p-3">Account</th>
+            <th class="p-3 text-right">Qty</th><th class="p-3 text-right">Unit</th>
+            <th class="p-3 text-right">Tax</th><th class="p-3 text-right">Total</th>
+          </tr></thead>
+          <tbody>
+            <tr v-for="line in billRecord.lines" :key="line.id" class="border-t border-border">
+              <td class="p-3">{{ line.description }} <RouterLink v-if="accounts.some((account) => account.id === line.account_id && account.subtype === 'fixed_asset')" :to="{ name: 'accounting-assets-create', params: { company: slug }, query: { source_type: 'bill_line', source_id: line.id } }" class="hover:underline ml-2 text-primary">Create asset record</RouterLink></td>
+              <td class="p-3">{{ accounts.find((a) => a.id === line.account_id)?.name || line.account_id }}</td>
+              <td class="p-3 text-right">{{ trimQuantity(line.quantity) }}</td>
+              <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.unit_price_cents) }}</td>
+              <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.line_tax_cents + (line.secondary_tax_cents ?? 0)) }}</td>
+              <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.line_total_cents) }} {{ billRecord.currency_code }}</td>
+            </tr>
+          </tbody>
+          <tfoot class="bg-muted">
+            <tr><th scope="row" colspan="5" class="text-right">Subtotal</th><td class="text-right font-mono whitespace-nowrap">{{ formatCents(billRecord.subtotal_cents) }}</td></tr>
+            <tr><th scope="row" colspan="5" class="text-right">Tax</th><td class="text-right font-mono whitespace-nowrap">{{ formatCents(billRecord.tax_cents) }}</td></tr>
+            <tr><th scope="row" colspan="5" class="text-right">Total</th><td class="text-right font-mono font-semibold whitespace-nowrap">{{ formatCents(billRecord.total_cents) }} {{ billRecord.currency_code }}</td></tr>
+            <tr><th scope="row" colspan="5" class="text-right">Paid</th><td class="text-right font-mono whitespace-nowrap">{{ formatCents(billRecord.amount_paid_cents) }}</td></tr>
+            <tr><th scope="row" colspan="5" class="text-right">Balance due</th><td class="text-right font-mono font-semibold whitespace-nowrap">{{ formatCents(balanceOf(billRecord)) }}</td></tr>
+          </tfoot>
+        </table>
+      </div>
+      <section v-if="billRecord.applied_payments?.length" aria-label="Payments applied" data-testid="bill-payment-applications">
+        <h2 class="mb-2 font-semibold">Payments applied</h2>
+        <div class="ui-card overflow-x-auto">
+          <table class="ui-table">
+            <thead class="bg-muted">
+              <tr><th scope="col">Payment #</th><th scope="col">Date</th><th scope="col" class="text-right">Applied</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="(payment, index) in billRecord.applied_payments" :key="index" data-testid="bill-payment-application-row">
+                <td class="whitespace-nowrap font-mono"><RouterLink :to="`/${slug}/purchases/bill-payments/${payment.payment_id}`" class="text-primary hover:underline">{{ payment.payment_no }}</RouterLink></td>
+                <td class="whitespace-nowrap">{{ formatDate(payment.payment_date) }}</td>
+                <td class="whitespace-nowrap text-right font-mono tabular-nums">{{ formatCents(payment.amount_cents) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <p v-if="billRecord.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ billRecord.memo }}</p>
+      <AttachmentsPanel :slug="slug" document-type="bill" :document-id="billRecord.id" />
+    </section>
+    </UiRecordDrawer>
+
     <UiModal :open="!!pendingVoid" :label="'Void bill'" size="md" @close="pendingVoid = null">
       <div v-if="pendingVoid" class="p-5" data-testid="bill-void-confirm">
         <p class="text-sm font-medium">
@@ -1488,63 +1563,9 @@ onMounted(loadInitial)
       </form>
     </UiModal>
 
-    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('billsLoading') }}</p>
+    <p v-if="loading && !formMode && !detail" class="mt-6 text-sm text-muted-foreground">{{ t('billsLoading') }}</p>
 
-    <section v-else-if="detail && billRecord && !formMode" class="mt-6 space-y-4">
-      <dl class="grid grid-cols-2 gap-3 rounded-lg border border-border p-4 text-sm wrap-anywhere sm:grid-cols-4">
-        <div><dt class="text-muted-foreground">Vendor</dt><dd>{{ vendors.find((v) => v.id === billRecord?.contact_id)?.display_name || billRecord.contact_id }}</dd></div>
-        <div><dt class="text-muted-foreground">Date</dt><dd>{{ formatDate(billRecord.bill_date) }}</dd></div>
-        <div><dt class="text-muted-foreground">Due</dt><dd>{{ formatDate(billRecord.due_date) }}</dd></div>
-        <div><dt class="text-muted-foreground">Status</dt><dd><UiBadge :tone="billStatusTone(billRecord.status)">{{ statusLabel(billRecord.status) }}</UiBadge></dd></div>
-      </dl>
-      <div class="ui-card overflow-x-auto">
-        <table class="ui-table">
-          <thead class="bg-muted"><tr>
-            <th class="p-3">Description</th><th class="p-3">Account</th>
-            <th class="p-3 text-right">Qty</th><th class="p-3 text-right">Unit</th>
-            <th class="p-3 text-right">Tax</th><th class="p-3 text-right">Total</th>
-          </tr></thead>
-          <tbody>
-            <tr v-for="line in billRecord.lines" :key="line.id" class="border-t border-border">
-              <td class="p-3">{{ line.description }} <RouterLink v-if="accounts.some((account) => account.id === line.account_id && account.subtype === 'fixed_asset')" :to="{ name: 'accounting-assets-create', params: { company: slug }, query: { source_type: 'bill_line', source_id: line.id } }" class="hover:underline ml-2 text-primary">Create asset record</RouterLink></td>
-              <td class="p-3">{{ accounts.find((a) => a.id === line.account_id)?.name || line.account_id }}</td>
-              <td class="p-3 text-right">{{ trimQuantity(line.quantity) }}</td>
-              <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.unit_price_cents) }}</td>
-              <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.line_tax_cents + (line.secondary_tax_cents ?? 0)) }}</td>
-              <td class="p-3 text-right tabular-nums whitespace-nowrap">{{ formatCents(line.line_total_cents) }} {{ billRecord.currency_code }}</td>
-            </tr>
-          </tbody>
-          <tfoot class="bg-muted">
-            <tr><th scope="row" colspan="5" class="text-right">Subtotal</th><td class="text-right font-mono whitespace-nowrap">{{ formatCents(billRecord.subtotal_cents) }}</td></tr>
-            <tr><th scope="row" colspan="5" class="text-right">Tax</th><td class="text-right font-mono whitespace-nowrap">{{ formatCents(billRecord.tax_cents) }}</td></tr>
-            <tr><th scope="row" colspan="5" class="text-right">Total</th><td class="text-right font-mono font-semibold whitespace-nowrap">{{ formatCents(billRecord.total_cents) }} {{ billRecord.currency_code }}</td></tr>
-            <tr><th scope="row" colspan="5" class="text-right">Paid</th><td class="text-right font-mono whitespace-nowrap">{{ formatCents(billRecord.amount_paid_cents) }}</td></tr>
-            <tr><th scope="row" colspan="5" class="text-right">Balance due</th><td class="text-right font-mono font-semibold whitespace-nowrap">{{ formatCents(balanceOf(billRecord)) }}</td></tr>
-          </tfoot>
-        </table>
-      </div>
-      <section v-if="billRecord.applied_payments?.length" aria-label="Payments applied" data-testid="bill-payment-applications">
-        <h2 class="mb-2 font-semibold">Payments applied</h2>
-        <div class="ui-card overflow-x-auto">
-          <table class="ui-table">
-            <thead class="bg-muted">
-              <tr><th scope="col">Payment #</th><th scope="col">Date</th><th scope="col" class="text-right">Applied</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="(payment, index) in billRecord.applied_payments" :key="index" data-testid="bill-payment-application-row">
-                <td class="whitespace-nowrap font-mono"><RouterLink :to="`/${slug}/purchases/bill-payments/${payment.payment_id}`" class="text-primary hover:underline">{{ payment.payment_no }}</RouterLink></td>
-                <td class="whitespace-nowrap">{{ formatDate(payment.payment_date) }}</td>
-                <td class="whitespace-nowrap text-right font-mono tabular-nums">{{ formatCents(payment.amount_cents) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <p v-if="billRecord.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ billRecord.memo }}</p>
-      <AttachmentsPanel :slug="slug" document-type="bill" :document-id="billRecord.id" />
-    </section>
-
-    <template v-else-if="!formMode">
+    <template v-if="!loading || formMode || detail">
       <form class="mt-6 flex flex-col gap-2 sm:flex-row" @submit.prevent="applyBillFilters">
         <input v-model="search" type="search" data-testid="bill-search" @input="searchOnInput" :placeholder="t('billsSearchPlaceholder')" class="w-full max-w-md rounded-md border border-border bg-card px-3 py-2 text-sm" />
         <select v-model="statusFilter" data-testid="bill-status-filter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" @change="applyBillFilters">

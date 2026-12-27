@@ -269,6 +269,16 @@ body {
   }
 }
 
-body:has(#staff-sidebar[aria-modal='true']) {
+body:has(#staff-sidebar[aria-modal='true']),
+body:has(.ui-record-drawer) {
   overflow: hidden;
+}
+
+.ui-record-drawer {
+  transition: width 180ms cubic-bezier(0.2, 0.8, 0.2, 1), max-width 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ui-record-drawer.is-resizing {
+  transition: none;
+  user-select: none;
 }

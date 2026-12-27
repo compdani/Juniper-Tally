@@ -3,8 +3,8 @@ import { useSalesListSearch } from '@/documents/useSalesListSearch'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import { documentStatusLabel, formatDate } from '@/format'
 import UiBadge from '@/components/ui/UiBadge.vue'
-import UiIcon from '@/components/ui/UiIcon.vue'
 import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import UiContactCombo from '@/components/ui/UiContactCombo'
 import { comboOptions } from '@/components/ui/comboOptions'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -261,6 +261,10 @@ async function renew(): Promise<void> {
   }
 }
 
+function closeDrawer(): void {
+  void router.push({ name: 'members', params: { company: slug.value } })
+}
+
 watch(() => route.fullPath, () => void load())
 onMounted(load)
 onBeforeUnmount(() => void lock.release())
@@ -269,81 +273,91 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyMembersFilters)
 
 <template>
   <AppShell>
-    <RouterLink v-if="isForm || isShow" :to="{ name: 'members', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" />{{ t('membersSectionTitle') }}</RouterLink>
-    <UiPageHeader :title="isShow ? current?.contact_name || t('membersSectionTitle') : isEdit ? t('membersEditTitle') : isForm ? t('membersCreateTitle') : t('membersSectionTitle')" :description="!isForm && !isShow ? t('membersSectionIntro') : undefined">
+    <UiPageHeader :title="t('membersSectionTitle')" :description="t('membersSectionIntro')">
       <RouterLink
-        v-if="!isForm && !isShow"
-        :to="{ name: 'members-create', params: { company: slug } }"
+        :to="`/${slug}/members/create`"
         class="ui-button ui-button-primary"
         data-testid="member-new"
       >
         {{ t('membersNew') }}
       </RouterLink>
-      <div v-if="isShow && current" class="flex flex-wrap items-center gap-2">
-        <RouterLink :to="{ name: 'members-edit', params: { company: slug, member: current.id } }" class="ui-button ui-button-outline" data-testid="member-edit">{{ t('nonprofitEdit') }}</RouterLink>
-        <button type="button" class="ui-button ui-button-outline" :disabled="busy || lock.blocked.value" data-testid="member-renew" @click="renew">{{ t('membersRenew') }}</button>
-        <button type="button" class="ui-button ui-button-primary" :disabled="busy || lock.blocked.value" data-testid="member-bill-dues" @click="billDues">{{ t('membersBillDues') }}</button>
-      </div>
     </UiPageHeader>
 
     <div class="mt-4 space-y-3">
-      <Notice v-if="error" kind="error" :message="error" />
-      <Notice v-if="status" kind="status" :message="status" />
-      <Notice
-        v-if="lock.blocked.value || lock.state.value === 'lost'"
-        kind="error"
-        :message="lock.message.value || t('editLockExpired')"
-      />
+      <Notice v-if="error && !isForm && !isShow" kind="error" :message="error" />
+      <Notice v-if="status && !isForm && !isShow" kind="status" :message="status" />
     </div>
 
-    <template v-if="!isForm && !isShow">
-      <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="searchNow">
-        <label class="text-sm">
-          <span class="block font-medium">{{ t('nonprofitSearch') }}</span>
-          <input v-model="query" type="search" placeholder="Member # or name" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="member-search" @input="scheduleSearch" />
-        </label>
-        <label class="flex items-center gap-2 pb-2 text-sm">
-          <input v-model="showInactive" @change="searchNow" type="checkbox" data-testid="member-inactive" />
-          <span>{{ t('membersShowInactive') }}</span>
-        </label>
-        <button type="submit" class="h-10 rounded-md border border-border px-4 text-sm" data-testid="member-filter">{{ t('nonprofitApply') }}</button>
-      </form>
-      <div class="mt-4 ui-card overflow-x-auto">
-        <table class="ui-table">
-          <thead class="bg-muted">
-            <tr>
-              <th class="px-4 py-2 text-left">{{ t('membersNumber') }}</th>
-              <th class="px-4 py-2 text-left">{{ t('membersName') }}</th>
-              <th class="px-4 py-2 text-left">{{ t('membersLevel') }}</th>
-              <th class="px-4 py-2 text-left">{{ t('nonprofitStatus') }}</th>
-              <th class="px-4 py-2 text-left">{{ t('membersExpires') }}</th>
-              <th class="px-4 py-2 text-right">{{ t('membersOpenDues') }}</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border">
-            <tr v-for="row in items" :key="row.id" :class="{ 'opacity-50': !row.is_active }" data-testid="member-row">
-              <td class="px-4 py-2">
-                <RouterLink :to="{ name: 'members-show', params: { company: slug, member: row.id } }" class="text-primary hover:underline whitespace-nowrap">{{ row.member_no }}</RouterLink>
-              </td>
-              <td class="px-4 py-2">{{ row.contact_name }}</td>
-              <td class="px-4 py-2">{{ row.level_name || '—' }}</td>
-              <td class="px-4 py-2"><UiBadge :tone="row.effective_status === 'active' ? 'positive' : row.effective_status === 'lapsed' ? 'warning' : row.effective_status === 'expired' ? 'danger' : 'neutral'">{{ documentStatusLabel(row.effective_status) }}</UiBadge></td>
-              <td class="px-4 py-2">{{ formatDate(row.expires_on) }}</td>
-              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(row.open_dues_cents) }}</td>
-            </tr>
-            <tr v-if="!loading && items.length === 0">
-              <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ t('membersEmpty') }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
-        :page="listMeta.page" :pages="listMeta.total_pages" :disabled="loading"
-        @change="changeMembersPage"
-      />
-    </template>
+    <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="searchNow">
+      <label class="text-sm">
+        <span class="block font-medium">{{ t('nonprofitSearch') }}</span>
+        <input v-model="query" type="search" placeholder="Member # or name" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="member-search" @input="scheduleSearch" />
+      </label>
+      <label class="flex items-center gap-2 pb-2 text-sm">
+        <input v-model="showInactive" @change="searchNow" type="checkbox" data-testid="member-inactive" />
+        <span>{{ t('membersShowInactive') }}</span>
+      </label>
+      <button type="submit" class="h-10 rounded-md border border-border px-4 text-sm" data-testid="member-filter">{{ t('nonprofitApply') }}</button>
+    </form>
+    <div class="mt-4 ui-card overflow-x-auto">
+      <table class="ui-table">
+        <thead class="bg-muted">
+          <tr>
+            <th class="px-4 py-2 text-left">{{ t('membersNumber') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('membersName') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('membersLevel') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('nonprofitStatus') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('membersExpires') }}</th>
+            <th class="px-4 py-2 text-right">{{ t('membersOpenDues') }}</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          <tr v-for="row in items" :key="row.id" :class="{ 'opacity-50': !row.is_active }" data-testid="member-row">
+            <td class="px-4 py-2">
+              <RouterLink :to="{ name: 'members-show', params: { company: slug, member: row.id } }" class="text-primary hover:underline whitespace-nowrap">{{ row.member_no }}</RouterLink>
+            </td>
+            <td class="px-4 py-2">{{ row.contact_name }}</td>
+            <td class="px-4 py-2">{{ row.level_name || '—' }}</td>
+            <td class="px-4 py-2"><UiBadge :tone="row.effective_status === 'active' ? 'positive' : row.effective_status === 'lapsed' ? 'warning' : row.effective_status === 'expired' ? 'danger' : 'neutral'">{{ documentStatusLabel(row.effective_status) }}</UiBadge></td>
+            <td class="px-4 py-2">{{ formatDate(row.expires_on) }}</td>
+            <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(row.open_dues_cents) }}</td>
+          </tr>
+          <tr v-if="!loading && items.length === 0">
+            <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ t('membersEmpty') }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
+      :page="listMeta.page" :pages="listMeta.total_pages" :disabled="loading"
+      @change="changeMembersPage"
+    />
 
-    <form v-else-if="isForm" class="mt-6 max-w-2xl space-y-4" @submit.prevent="save" data-testid="member-form">
+    <UiRecordDrawer
+      :open="isForm || isShow"
+      :label="isShow ? current?.contact_name || t('membersSectionTitle') : isEdit ? t('membersEditTitle') : t('membersCreateTitle')"
+      :title="isShow ? current?.contact_name || t('membersSectionTitle') : isEdit ? t('membersEditTitle') : t('membersCreateTitle')"
+      :subtitle="isShow && current ? `${current.member_no} · ${current.level_name || t('membersNoLevel')}` : undefined"
+      test-id="member-drawer"
+      @close="closeDrawer"
+    >
+      <template v-if="isShow && current" #toolbar>
+        <RouterLink :to="{ name: 'members-edit', params: { company: slug, member: current.id } }" class="ui-button ui-button-outline ui-button-sm" data-testid="member-edit">{{ t('nonprofitEdit') }}</RouterLink>
+        <button type="button" class="ui-button ui-button-outline ui-button-sm" :disabled="busy || lock.blocked.value" data-testid="member-renew" @click="renew">{{ t('membersRenew') }}</button>
+        <button type="button" class="ui-button ui-button-primary ui-button-sm" :disabled="busy || lock.blocked.value" data-testid="member-bill-dues" @click="billDues">{{ t('membersBillDues') }}</button>
+      </template>
+
+      <div class="mb-4 space-y-3">
+        <Notice v-if="error" kind="error" :message="error" />
+        <Notice v-if="status" kind="status" :message="status" />
+        <Notice
+          v-if="lock.blocked.value || lock.state.value === 'lost'"
+          kind="error"
+          :message="lock.message.value || t('editLockExpired')"
+        />
+      </div>
+
+      <form v-if="isForm" class="space-y-4" @submit.prevent="save" data-testid="member-form">
       <template v-if="!isEdit">
         <div class="flex gap-4 text-sm">
           <label class="flex items-center gap-2"><input v-model="contactMode" type="radio" value="new" data-testid="member-contact-mode-new" />{{ t('membersNewContact') }}</label>
@@ -395,7 +409,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyMembersFilters)
       </div>
     </form>
 
-    <section v-else-if="current" class="mt-6 max-w-3xl space-y-4" data-testid="member-show">
+    <section v-else-if="current" class="space-y-4" data-testid="member-show">
       <div class="flex flex-wrap items-center gap-3">
         <span class="rounded-full border border-border px-2 py-1 text-xs" data-testid="member-status">{{ documentStatusLabel(current.effective_status) }}</span>
       </div>
@@ -438,8 +452,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyMembersFilters)
           </tbody>
         </table>
       </div>
-
-
     </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

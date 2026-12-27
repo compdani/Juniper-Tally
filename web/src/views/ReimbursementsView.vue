@@ -3,6 +3,7 @@ import { useLiveSearch } from '@/documents/liveSearch'
 import { tabToAddLine } from '@/documents/lineEditor'
 import PurchaseTotals from '@/documents/PurchaseTotals.vue'
 import UiModal from '@/components/ui/UiModal.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import { billStatusTone, trimQuantity, formatDate } from '@/format'
 import UiDocumentListCard from '@/components/ui/UiDocumentListCard.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
@@ -378,29 +379,19 @@ async function submitPay(): Promise<void> {
   <AppShell>
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <RouterLink v-if="!listing" :to="{ name: 'reimbursements', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
-          <UiIcon name="chevron-left" /> Employee reimbursements
-        </RouterLink>
-        <h1 class="text-2xl leading-tight font-semibold tracking-tight">
-          {{ listing ? 'Employee reimbursements' : editing ? 'Edit reimbursement' : form ? 'New reimbursement' : `Reimbursement ${reimbursement?.bill_no ?? ''}` }}
-        </h1>
-        <p v-if="listing" class="mt-1 text-sm text-muted-foreground">Expenses paid by employees that you owe back.</p>
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">Employee reimbursements</h1>
+        <p class="mt-1 text-sm text-muted-foreground">Expenses paid by employees that you owe back.</p>
       </div>
-      <RouterLink v-if="listing" :to="{ name: 'reimbursements-create', params }" :class="primary">
+      <RouterLink :to="`/${slug}/reimbursements/create`" :class="primary">
         <UiIcon name="plus" />
         New reimbursement
       </RouterLink>
-      <DocumentPrintButton :company="slug" :path="`reimbursements/${reimbursement.id}/print`" v-if="reimbursement && !form" />
-      <button v-if="reimbursement && !form && reimbursement.status !== 'voided'" type="button" :class="button"
-        @click="router.push({ name: 'reimbursements-edit', params: { ...params, id: reimbursement.id } })">
-        Edit
-      </button>
     </div>
-    <Notice kind="error" class="mt-4" :message="error" />
-    <Notice kind="status" class="mt-4" :message="notice" />
-    <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">Loading reimbursements…</p>
+    <Notice v-if="listing" kind="error" class="mt-4" :message="error" />
+    <Notice v-if="listing" kind="status" class="mt-4" :message="notice" />
+    <p v-if="loading && listing" class="mt-5 text-sm text-muted-foreground" role="status">Loading reimbursements…</p>
 
-    <section v-else-if="listing" class="mt-5">
+    <section v-if="!loading || !listing" class="mt-5">
       <div class="mb-4 flex flex-wrap gap-3">
         <input v-model="search" type="search" aria-label="Search reimbursements" placeholder="Search reimbursement # or employee…" :class="field" class="max-w-sm" @input="searchOnInput">
         <select v-model="status" aria-label="Filter by status" :class="field" class="max-w-40" @change="applyReimbursementFilters">
@@ -460,7 +451,34 @@ async function submitPay(): Promise<void> {
       </div>
     </section>
 
-    <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="reimbursement-form" @submit.prevent="save(false)">
+    <UiRecordDrawer
+      :open="!listing"
+      :default-wide="form"
+      :label="editing ? 'Edit reimbursement' : form ? 'New reimbursement' : `Reimbursement ${reimbursement?.bill_no ?? ''}`"
+      :title="editing ? 'Edit reimbursement' : form ? 'New reimbursement' : `Reimbursement ${reimbursement?.bill_no ?? ''}`"
+      :subtitle="!form && reimbursement ? reimbursement.contact_name : 'Employee reimbursements'"
+      test-id="reimbursement-drawer"
+      @close="router.push({ name: 'reimbursements', params })"
+    >
+      <template v-if="reimbursement && !form" #status>
+        <UiBadge :tone="billStatusTone(reimbursement.status)">{{ documentStatusLabel(reimbursement.status) }}</UiBadge>
+      </template>
+
+      <template v-if="reimbursement && !form && !loading" #toolbar>
+        <div class="flex flex-wrap items-center gap-2">
+          <button v-if="reimbursement.status !== 'voided'" type="button" :class="primary"
+            @click="router.push({ name: 'reimbursements-edit', params: { ...params, id: reimbursement.id } })">
+            Edit
+          </button>
+          <DocumentPrintButton :company="slug" :path="`reimbursements/${reimbursement.id}/print`" />
+        </div>
+      </template>
+
+      <Notice kind="error" class="mb-4" :message="error" />
+      <Notice kind="status" class="mb-4" :message="notice" />
+      <p v-if="loading" class="text-sm text-muted-foreground" role="status">Loading reimbursements…</p>
+
+    <form v-else-if="form && options" class="space-y-5" data-testid="reimbursement-form" @submit.prevent="save(false)">
       <Notice kind="status" :message="lock.message.value" />
       <fieldset :disabled="busy || lock.blocked.value" class="space-y-5">
         <div class="grid gap-4 md:grid-cols-2">
@@ -685,5 +703,6 @@ async function submitPay(): Promise<void> {
 
       <AttachmentsPanel :slug="slug" document-type="bill" :document-id="reimbursement.id" />
     </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

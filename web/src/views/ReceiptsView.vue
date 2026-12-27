@@ -3,6 +3,7 @@ import { useSalesListSearch } from '@/documents/useSalesListSearch'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
 import UiModal from '@/components/ui/UiModal.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiPageHeader from '@/components/ui/UiPageHeader.vue'
@@ -476,33 +477,14 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
 
 <template>
   <AppShell>
-    <RouterLink v-if="!listing" :to="{ name: 'receipts', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
-      <UiIcon name="chevron-left" /> Receipts
-    </RouterLink>
-    <UiPageHeader :title="listing ? 'Receipts' : form ? 'Receive payment' : (receipt ? `Receipt ${receipt.receipt_no}` : 'Receipt')" :description="listing ? 'Customer payments received.' : !form && receipt ? [receipt.contact_name, formatDate(receipt.receipt_date)].filter(Boolean).join(' · ') : undefined">
-      <RouterLink v-if="listing" :to="{ name: 'receipts-create', params }" :class="primary"><UiIcon name="plus" /> New receipt</RouterLink>
-      <DocumentPrintButton :company="slug" :path="`receipts/${receipt.id}/print`" v-if="receipt && !form" />
-      <button v-if="receipt && !form && receipt.status !== 'voided' && !receipt.credit_memo_id && !receipt.refunded_receipt_id"
-        type="button" :class="button" @click="router.push({ name: 'receipts-edit', params: { ...params, id: receipt.id } })">
-        Edit
-      </button>
-      <div v-if="receipt && !form" class="flex flex-wrap items-center gap-2">
-        <button v-if="!receipt.credit_memo_id && !receipt.refunded_receipt_id && (receipt.unapplied_cents ?? 0) > 0 && receipt.status === 'posted'"
-          type="button" data-testid="refund-receipt" :class="primary" :disabled="busy" @click="openRefund">Refund to client</button>
-        <UiRowActions label="Actions" text="Actions" testid="receipt-actions-menu">
-          <button v-if="receipt.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy" @click="act('post')">Post</button>
-          <button v-if="receipt.status === 'posted'" type="button" class="ui-menu-item" :disabled="busy"
-          @click="confirming = 'void'">Void</button>
-          <button v-if="receipt.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy"
-          @click="confirming = 'delete'">Delete draft</button>
-        </UiRowActions>
-      </div>
+    <UiPageHeader title="Receipts" description="Customer payments received.">
+      <RouterLink :to="{ name: 'receipts-create', params }" :class="primary"><UiIcon name="plus" /> New receipt</RouterLink>
     </UiPageHeader>
-    <Notice kind="error" class="mt-4" :message="error" />
-    <Notice kind="status" class="mt-4" :message="notice" />
-    <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">Loading receipts…</p>
+    <Notice v-if="listing" kind="error" class="mt-4" :message="error" />
+    <Notice v-if="listing" kind="status" class="mt-4" :message="notice" />
+    <p v-if="loading && listing" class="mt-5 text-sm text-muted-foreground" role="status">Loading receipts…</p>
 
-    <section v-else-if="listing" class="mt-5">
+    <section v-if="!loading || !listing" class="mt-5">
       <div class="mb-4 flex flex-wrap gap-3">
         <input v-model="search" type="search" aria-label="Search receipts" placeholder="Search receipt # or customer…" :class="field" class="max-w-sm" @input="scheduleSearch">
         <button type="button" :class="button" @click="applyReceiptSearch">Search</button>
@@ -538,7 +520,42 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
       />
     </section>
 
-    <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="receipt-form" @submit.prevent="save(false)">
+    <UiRecordDrawer
+      :open="!listing"
+      :label="form ? 'Receive payment' : (receipt ? `Receipt ${receipt.receipt_no}` : 'Receipt')"
+      :title="form ? 'Receive payment' : (receipt ? `Receipt ${receipt.receipt_no}` : 'Receipt')"
+      :subtitle="!form && receipt ? [receipt.contact_name, formatDate(receipt.receipt_date)].filter(Boolean).join(' · ') : 'Receipts'"
+      test-id="receipt-drawer"
+      @close="router.push({ name: 'receipts', params })"
+    >
+      <template v-if="receipt && !form" #status>
+        <UiBadge :tone="receipt.status === 'draft' ? 'warning' : receipt.status === 'posted' ? 'positive' : 'neutral'">{{ documentStatusLabel(receipt.status) }}</UiBadge>
+      </template>
+
+      <template v-if="receipt && !form && !loading" #toolbar>
+        <div class="flex flex-wrap items-center gap-2">
+          <button v-if="!receipt.credit_memo_id && !receipt.refunded_receipt_id && (receipt.unapplied_cents ?? 0) > 0 && receipt.status === 'posted'"
+            type="button" data-testid="refund-receipt" :class="primary" :disabled="busy" @click="openRefund">Refund to client</button>
+          <button v-if="receipt.status !== 'voided' && !receipt.credit_memo_id && !receipt.refunded_receipt_id"
+            type="button" :class="button" @click="router.push({ name: 'receipts-edit', params: { ...params, id: receipt.id } })">
+            Edit
+          </button>
+          <DocumentPrintButton :company="slug" :path="`receipts/${receipt.id}/print`" />
+          <UiRowActions label="Actions" text="Actions" testid="receipt-actions-menu">
+            <button v-if="receipt.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy" @click="act('post')">Post</button>
+            <button v-if="receipt.status === 'posted'" type="button" class="ui-menu-item" :disabled="busy"
+              @click="confirming = 'void'">Void</button>
+            <button v-if="receipt.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy"
+              @click="confirming = 'delete'">Delete draft</button>
+          </UiRowActions>
+        </div>
+      </template>
+
+      <Notice kind="error" class="mb-4" :message="error" />
+      <Notice kind="status" class="mb-4" :message="notice" />
+      <p v-if="loading" class="text-sm text-muted-foreground" role="status">Loading receipts…</p>
+
+    <form v-else-if="form && options" class="space-y-5" data-testid="receipt-form" @submit.prevent="save(false)">
       <Notice kind="status" :message="lock.message.value" />
       <fieldset :disabled="busy || lock.blocked.value" class="min-w-0 space-y-5">
         <label v-if="!editing && recentInvoices.length" class="block space-y-1 text-sm md:max-w-md">
@@ -743,5 +760,6 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
 
       <AttachmentsPanel :slug="slug" document-type="customer_receipt" :document-id="receipt.id" />
     </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

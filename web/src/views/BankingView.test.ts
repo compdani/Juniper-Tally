@@ -479,4 +479,94 @@ describe('BankingView', () => {
       '2026-02-28',
     )
   })
+
+  it('opens deposits, checks, and register entries in the record sidebar on click', async () => {
+    const fake = makeFake()
+    const getDeposit = vi.fn(async (_slug: string, id: number) => ({
+      id,
+      record_id: `rec_dep_${id}`,
+      deposit_no: 'DEP-000001',
+      deposit_date: '2026-05-01',
+      bank_account_id: 1,
+      bank_account_name: '1000 - Chequing',
+      amount_cents: 12500,
+      status: 'draft',
+      memo: 'May deposits',
+      updated: '2026-05-01 00:00:00.000Z',
+      lines: [{ id: 1, account_id: 4, description: 'Sales', amount_cents: 12500 }],
+    }))
+    const getCheque = vi.fn(async (_slug: string, id: number) => ({
+      id,
+      record_id: `rec_chq_${id}`,
+      cheque_no: 'CHQ-000008',
+      cheque_date: '2026-05-02',
+      bank_account_id: 1,
+      bank_account_name: '1000 - Chequing',
+      payee_name: 'Hydro One',
+      amount_cents: 5650,
+      status: 'draft',
+      memo: 'Power bill',
+      updated: '2026-05-02 00:00:00.000Z',
+      lines: [{ id: 2, account_id: 7, description: 'Utilities', amount_cents: 5650, tax_cents: 0, secondary_tax_cents: 0 }],
+    }))
+    fake.getAccountRegister.mockResolvedValueOnce({
+      ...REGISTER,
+      entries: [{ ...REGISTER.entries[0]!, source_kind: 'deposit', source_public_id: 1 }],
+    })
+    const banking = { getDeposit, getCheque } as unknown as import('@/banking/api').BankingApi
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/:company/banking', name: 'banking', component: BankingView },
+        { path: '/:company/banking/register', name: 'banking-register', component: BankingView },
+        { path: '/:company/banking/reconcile', name: 'banking-reconcile', component: { template: '<div />' } },
+        { path: '/:company/banking/review', name: 'banking-review', component: { template: '<div />' } },
+        { path: '/:company/banking/rules', name: 'banking-rules', component: { template: '<div />' } },
+        { path: '/:company/banking/imports', name: 'banking-statement-imports', component: { template: '<div />' } },
+        { path: '/:company/dashboard', name: 'staff-home', component: { template: '<div />' } },
+        { path: '/:company/accounting/assets/create', name: 'accounting-assets-create', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/acme/banking')
+    await router.isReady()
+    const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+    const wrapper = mount(BankingView, {
+      props: {
+        api: fake.api,
+        banking,
+        accounts: { listAllAccounts: async () => ACCOUNTS },
+      },
+      global: { plugins: [router, i18n] },
+    })
+    await flushPromises()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="deposit-open-1"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(getDeposit).toHaveBeenCalledWith('acme', 1)
+    expect(wrapper.find('[data-testid="deposit-drawer"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="deposit-drawer"] [data-testid="record-drawer-close"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="deposit-drawer"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="tab-cheques"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="cheque-open-8"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(getCheque).toHaveBeenCalledWith('acme', 8)
+    expect(wrapper.find('[data-testid="cheque-drawer"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="cheque-drawer"] [data-testid="record-drawer-close"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="tab-register"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="register-entry-0"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="deposit-drawer"]').exists()).toBe(true)
+  })
 })

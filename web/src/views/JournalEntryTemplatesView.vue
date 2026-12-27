@@ -8,6 +8,7 @@ import { accountingApi, parseDecimalToCents, type AccountingApi, type AccountSum
 import { companyBySlug } from '@/auth/me'
 import { cachedMe } from '@/auth/session'
 import AppShell from '@/components/AppShell.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
 import { vAmount } from '@/components/ui/amountInput'
@@ -370,11 +371,10 @@ watch(
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t(mode === 'edit' ? 'journalTemplatesEditTitle' : mode === 'create' ? 'journalTemplatesNewTitle' : 'journalTemplatesTitle') }}</h1>
-        <p v-if="mode === 'list'" class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('journalTemplatesIntro') }}</p>
+        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('journalTemplatesTitle') }}</h1>
+        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{{ t('journalTemplatesIntro') }}</p>
       </div>
       <button
-        v-if="mode === 'list'"
         type="button"
         class="ui-button ui-button-primary"
         data-testid="new-journal-template"
@@ -385,14 +385,104 @@ watch(
     </div>
 
     <div class="mt-4 space-y-3">
-      <Notice v-if="loadError" kind="error" :message="loadError" />
-      <Notice v-if="errorText" kind="error" :message="errorText" />
+      <Notice v-if="loadError && mode === 'list'" kind="error" :message="loadError" />
+      <Notice v-if="errorText && mode === 'list'" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
     </div>
 
-    <section v-if="mode !== 'list'" class="ui-card mt-6 bg-card p-5">
+    <p v-if="loading && mode === 'list' && !templates.length" class="mt-6 text-sm text-muted-foreground">{{ t('journalTemplatesLoading') }}</p>
+    <p
+      v-else-if="!templates.length"
+      class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
+      data-testid="journal-templates-empty"
+    >
+      {{ t('journalTemplatesEmpty') }}
+    </p>
+    <div v-else class="ui-card mt-6 overflow-x-auto bg-card min-w-0">
+      <table class="ui-table min-w-[31rem]" data-testid="journal-templates-table">
+        <thead class="border-b border-border bg-muted">
+          <tr>
+            <th class="px-3 py-2 font-medium">{{ t('journalTemplatesName') }}</th>
+            <th class="px-3 py-2 text-right font-medium">{{ t('journalTemplatesLines') }}</th>
+            <th class="px-3 py-2 font-medium">{{ t('listsColumnStatus') }}</th>
+            <th class="px-3 py-2 font-medium">{{ t('journalTemplatesDraftDate') }}</th>
+            <th class="px-3 py-2"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="template in templates"
+            :key="template.id"
+            class="border-t border-border"
+            data-testid="journal-template-row"
+          >
+            <td class="px-3 py-2 font-medium wrap-break-word">
+              <button type="button" class="text-primary hover:underline" @click="openEdit(template)">
+                {{ template.name }}
+              </button>
+            </td>
+            <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ template.line_count }}</td>
+            <td class="px-3 py-2 wrap-break-word">
+              <span class="rounded-full bg-muted px-2 py-0.5 text-xs">
+                {{ template.is_active ? t('listsActive') : t('listsInactive') }}
+              </span>
+            </td>
+            <td class="px-3 py-2 wrap-break-word">
+              <input
+                v-model="draftDate"
+                class="rounded-md border border-border bg-card px-2 py-1"
+                type="date"
+                min="1900-01-01"
+                max="9999-12-31"
+                :data-testid="`journal-template-draft-date-${template.id}`"
+              />
+            </td>
+            <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+              <div class="flex justify-end gap-2">
+                <button
+                  type="button"
+                  class="ui-button ui-button-outline ui-button-sm text-xs"
+                  :disabled="busy || !template.is_active"
+                  :data-testid="`journal-template-create-draft-${template.id}`"
+                  @click="createDraft(template)"
+                >
+                  {{ t('journalTemplatesCreateDraft') }}
+                </button>
+                <button
+                  type="button"
+                  class="ui-button ui-button-outline ui-button-sm text-xs"
+                  :data-testid="`journal-template-delete-${template.id}`"
+                  @click="remove(template)"
+                >
+                  {{ t('journalTemplatesDelete') }}
+                </button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="journal-template-pagination">
+      <button type="button" class="ui-button ui-button-outline" :disabled="listPage <= 1 || loading" data-testid="journal-template-previous" @click="changeTemplatePage(listMeta.page - 1)">{{ t('journalTemplatesPrevious') }}</button>
+      <span class="text-muted-foreground">{{ t('journalTemplatesPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
+      <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page >= listMeta.total_pages || loading" data-testid="journal-template-next" @click="changeTemplatePage(listMeta.page + 1)">{{ t('journalTemplatesNext') }}</button>
+    </div>
+
+    <UiRecordDrawer
+      :open="mode !== 'list'"
+      default-wide
+      :label="t(mode === 'edit' ? 'journalTemplatesEditTitle' : 'journalTemplatesNewTitle')"
+      :title="t(mode === 'edit' ? 'journalTemplatesEditTitle' : 'journalTemplatesNewTitle')"
+      test-id="journal-template-drawer"
+      @close="cancelForm"
+    >
+      <div class="mb-4 space-y-3">
+        <Notice v-if="loadError" kind="error" :message="loadError" />
+        <Notice v-if="errorText" kind="error" :message="errorText" />
+      </div>
       <form data-testid="journal-template-form" @submit.prevent="save">
-        <div class="mt-4 grid gap-4 sm:grid-cols-2">
+        <div class="grid gap-4 sm:grid-cols-2">
           <div>
             <label class="text-sm font-medium" for="template-name">{{ t('journalTemplatesName') }}</label>
             <input
@@ -549,87 +639,6 @@ watch(
           </div>
         </div>
       </form>
-    </section>
-
-    <template v-else>
-      <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('journalTemplatesLoading') }}</p>
-      <p
-        v-else-if="!templates.length"
-        class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
-        data-testid="journal-templates-empty"
-      >
-        {{ t('journalTemplatesEmpty') }}
-      </p>
-      <div v-else class="ui-card mt-6 overflow-x-auto bg-card min-w-0">
-        <table class="ui-table min-w-[31rem]" data-testid="journal-templates-table">
-          <thead class="border-b border-border bg-muted">
-            <tr>
-              <th class="px-3 py-2 font-medium">{{ t('journalTemplatesName') }}</th>
-              <th class="px-3 py-2 text-right font-medium">{{ t('journalTemplatesLines') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('listsColumnStatus') }}</th>
-              <th class="px-3 py-2 font-medium">{{ t('journalTemplatesDraftDate') }}</th>
-              <th class="px-3 py-2"></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="template in templates"
-              :key="template.id"
-              class="border-t border-border"
-              data-testid="journal-template-row"
-            >
-              <td class="px-3 py-2 font-medium wrap-break-word">
-                <button type="button" class="text-primary hover:underline" @click="openEdit(template)">
-                  {{ template.name }}
-                </button>
-              </td>
-              <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ template.line_count }}</td>
-              <td class="px-3 py-2 wrap-break-word">
-                <span class="rounded-full bg-muted px-2 py-0.5 text-xs">
-                  {{ template.is_active ? t('listsActive') : t('listsInactive') }}
-                </span>
-              </td>
-              <td class="px-3 py-2 wrap-break-word">
-                <input
-                  v-model="draftDate"
-                  class="rounded-md border border-border bg-card px-2 py-1"
-                  type="date"
-                  min="1900-01-01"
-                  max="9999-12-31"
-                  :data-testid="`journal-template-draft-date-${template.id}`"
-                />
-              </td>
-              <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                <div class="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    class="ui-button ui-button-outline ui-button-sm text-xs"
-                    :disabled="busy || !template.is_active"
-                    :data-testid="`journal-template-create-draft-${template.id}`"
-                    @click="createDraft(template)"
-                  >
-                    {{ t('journalTemplatesCreateDraft') }}
-                  </button>
-                  <button
-                    type="button"
-                    class="ui-button ui-button-outline ui-button-sm text-xs"
-                    :data-testid="`journal-template-delete-${template.id}`"
-                    @click="remove(template)"
-                  >
-                    {{ t('journalTemplatesDelete') }}
-                  </button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="journal-template-pagination">
-        <button type="button" class="ui-button ui-button-outline" :disabled="listPage <= 1 || loading" data-testid="journal-template-previous" @click="changeTemplatePage(listMeta.page - 1)">{{ t('journalTemplatesPrevious') }}</button>
-        <span class="text-muted-foreground">{{ t('journalTemplatesPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
-        <button type="button" class="ui-button ui-button-outline" :disabled="listMeta.page >= listMeta.total_pages || loading" data-testid="journal-template-next" @click="changeTemplatePage(listMeta.page + 1)">{{ t('journalTemplatesNext') }}</button>
-      </div>
-    </template>
+    </UiRecordDrawer>
   </AppShell>
 </template>

@@ -7,6 +7,7 @@ import SalesLineHeading from '@/documents/SalesLineHeading.vue'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import UiRowActions from '@/components/ui/UiRowActions.vue'
 import UiModal from '@/components/ui/UiModal.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiPageHeader from '@/components/ui/UiPageHeader.vue'
@@ -549,35 +550,14 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
 
 <template>
   <AppShell>
-    <RouterLink v-if="!listing" :to="{ name: 'credit-memos', params }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
-      <UiIcon name="chevron-left" /> Credit memos
-    </RouterLink>
-    <UiPageHeader :title="listing ? 'Credit memos' : editing ? 'Edit credit memo' : form ? 'New credit memo' : (memoRecord ? `Credit memo ${memoRecord.credit_memo_no}` : 'Credit memo')" :description="listing ? 'Customer credit memos.' : !form && memoRecord ? [memoRecord.contact_name, formatDate(memoRecord.credit_memo_date)].filter(Boolean).join(' · ') : undefined">
-      <SalesFieldMenu v-if="form && options" prefix="credit-memo" :options="fieldOptions" :visible="showField"
-        :disabled="busy || lock.blocked.value" :read-only="!fieldWrite.canWrite.value || fieldWrite.saving.value" @change="toggleField" />
-      <div v-if="listing || (memoRecord && !form)" class="flex flex-wrap items-center gap-2">
-        <RouterLink v-if="listing" :to="{ name: 'credit-memos-create', params }" :class="primary" data-testid="new-credit-memo"><UiIcon name="plus" /> New credit memo</RouterLink>
-        <DocumentPrintButton :company="slug" :path="`credit-memos/${memoRecord.id}/print`" v-if="memoRecord && !form" />
-        <button v-if="memoRecord && !form && memoRecord.status !== 'voided'" type="button" :class="button"
-          @click="router.push({ name: 'credit-memos-edit', params: { ...params, id: memoRecord.id } })">
-          Edit
-        </button>
-      </div>
-      <div v-if="memoRecord && !form" class="flex flex-wrap items-center gap-2">
-        <button v-if="memoRecord.status === 'posted' && memoRecord.total_cents - (memoRecord.refunded_cents ?? 0) > 0"
-          type="button" data-testid="refund-credit-memo" :class="primary" :disabled="busy" @click="openRefund">Refund to client</button>
-        <UiRowActions label="Actions" text="Actions" testid="credit-memo-actions-menu">
-          <button v-if="memoRecord.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy" @click="act('post')">Post</button>
-          <button v-if="memoRecord.status !== 'voided' && memoRecord.status !== 'draft'" type="button" class="ui-menu-item"
-          :disabled="busy" @click="confirming = 'void'">Void</button>
-        </UiRowActions>
-      </div>
+    <UiPageHeader title="Credit memos" description="Customer credit memos.">
+      <RouterLink :to="{ name: 'credit-memos-create', params }" :class="primary" data-testid="new-credit-memo"><UiIcon name="plus" /> New credit memo</RouterLink>
     </UiPageHeader>
-    <Notice kind="error" class="mt-4" :message="error" />
-    <Notice kind="status" class="mt-4" :message="notice" />
-    <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">Loading credit memos…</p>
+    <Notice v-if="listing" kind="error" class="mt-4" :message="error" />
+    <Notice v-if="listing" kind="status" class="mt-4" :message="notice" />
+    <p v-if="loading && listing" class="mt-5 text-sm text-muted-foreground" role="status">Loading credit memos…</p>
 
-    <section v-else-if="listing" class="mt-5">
+    <section v-if="!loading || !listing" class="mt-5">
       <div class="mb-4 flex flex-wrap gap-3">
         <input v-model="search" type="search" aria-label="Search credit memos" placeholder="Search credit memo # or customer…" :class="field" class="max-w-sm" @input="scheduleSearch">
         <select v-model="status" aria-label="Filter by status" :class="field" class="max-w-40" @change="applyCreditMemoFilters">
@@ -616,7 +596,46 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
       />
     </section>
 
-    <form v-else-if="form && options" class="mt-5 space-y-5" data-testid="credit-memo-form" @submit.prevent="save(false)">
+    <UiRecordDrawer
+      :open="!listing"
+      :default-wide="form"
+      :label="editing ? 'Edit credit memo' : form ? 'New credit memo' : (memoRecord ? `Credit memo ${memoRecord.credit_memo_no}` : 'Credit memo')"
+      :title="editing ? 'Edit credit memo' : form ? 'New credit memo' : (memoRecord ? `Credit memo ${memoRecord.credit_memo_no}` : 'Credit memo')"
+      :subtitle="!form && memoRecord ? [memoRecord.contact_name, formatDate(memoRecord.credit_memo_date)].filter(Boolean).join(' · ') : 'Credit memos'"
+      test-id="credit-memo-drawer"
+      @close="router.push({ name: 'credit-memos', params })"
+    >
+      <template v-if="memoRecord && !form" #status>
+        <UiBadge :tone="memoRecord.status === 'draft' ? 'warning' : memoRecord.status === 'posted' ? 'info' : 'neutral'">{{ documentStatusLabel(memoRecord.status) }}</UiBadge>
+      </template>
+
+      <template v-if="form && options" #header-actions>
+        <SalesFieldMenu prefix="credit-memo" :options="fieldOptions" :visible="showField"
+          :disabled="busy || lock.blocked.value" :read-only="!fieldWrite.canWrite.value || fieldWrite.saving.value" @change="toggleField" />
+      </template>
+
+      <template v-if="memoRecord && !form && !loading" #toolbar>
+        <div class="flex flex-wrap items-center gap-2">
+          <button v-if="memoRecord.status === 'posted' && memoRecord.total_cents - (memoRecord.refunded_cents ?? 0) > 0"
+            type="button" data-testid="refund-credit-memo" :class="primary" :disabled="busy" @click="openRefund">Refund to client</button>
+          <button v-if="memoRecord.status !== 'voided'" type="button" :class="button"
+            @click="router.push({ name: 'credit-memos-edit', params: { ...params, id: memoRecord.id } })">
+            Edit
+          </button>
+          <DocumentPrintButton :company="slug" :path="`credit-memos/${memoRecord.id}/print`" />
+          <UiRowActions label="Actions" text="Actions" testid="credit-memo-actions-menu">
+            <button v-if="memoRecord.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy" @click="act('post')">Post</button>
+            <button v-if="memoRecord.status !== 'voided' && memoRecord.status !== 'draft'" type="button" class="ui-menu-item"
+              :disabled="busy" @click="confirming = 'void'">Void</button>
+          </UiRowActions>
+        </div>
+      </template>
+
+      <Notice kind="error" class="mb-4" :message="error" />
+      <Notice kind="status" class="mb-4" :message="notice" />
+      <p v-if="loading" class="text-sm text-muted-foreground" role="status">Loading credit memos…</p>
+
+    <form v-else-if="form && options" class="space-y-5" data-testid="credit-memo-form" @submit.prevent="save(false)">
       <Notice kind="status" :message="lock.message.value" />
       <fieldset :disabled="busy || lock.blocked.value" class="min-w-0 space-y-5">
         <div class="grid gap-4 md:grid-cols-2">
@@ -874,5 +893,6 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
 
       <AttachmentsPanel :slug="slug" document-type="credit_memo" :document-id="memoRecord.id" />
     </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

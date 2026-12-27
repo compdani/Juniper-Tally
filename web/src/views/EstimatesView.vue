@@ -8,6 +8,7 @@ import UiPagination from '@/components/ui/UiPagination.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import "@/styles/sales.css"
 import UiAccountCombo from '@/components/ui/UiAccountCombo'
 import UiCombo from '@/components/ui/UiCombo.vue'
@@ -741,7 +742,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyEstimateFilters)
 
 <template>
   <AppShell>
-    <section v-if="!isForm && !isShow">
+    <section>
       <UiPageHeader :title="t('estimatesTitle')" :description="t('estimatesIntro')">
         <RouterLink
           :to="{ name: 'estimates-create', params: { company: slug } }"
@@ -777,11 +778,11 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyEstimateFilters)
         <button type="submit" class="ui-button ui-button-outline">Search</button>
       </form>
 
-      <Notice v-if="loadError" kind="error" :message="loadError" class="mt-3" />
-      <Notice v-if="statusText" kind="status" :message="statusText" class="mt-3" />
+      <Notice v-if="loadError && !isForm && !isShow" kind="error" :message="loadError" class="mt-3" />
+      <Notice v-if="statusText && !isForm && !isShow" kind="status" :message="statusText" class="mt-3" />
 
-      <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('estimatesLoading') }}</p>
-      <p v-else-if="estimates.length === 0" class="mt-6 text-sm text-muted-foreground">{{ t('estimatesEmpty') }}</p>
+      <p v-if="loading && !isForm && !isShow" class="mt-6 text-sm text-muted-foreground">{{ t('estimatesLoading') }}</p>
+      <p v-else-if="estimates.length === 0 && !loading" class="mt-6 text-sm text-muted-foreground">{{ t('estimatesEmpty') }}</p>
       <div v-else class="mt-4 ui-card overflow-x-auto sales-card-list">
         <table role="table" class="ui-table" data-testid="estimate-table">
           <thead role="rowgroup" class="bg-muted">
@@ -817,13 +818,73 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyEstimateFilters)
       />
     </section>
 
-    <section v-else-if="isForm">
-      <RouterLink :to="`/${slug}/estimates`" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" /> Estimates</RouterLink>
-      <UiPageHeader :title="isCreate ? t('estimatesCreateHeading') : t('estimatesEditHeading')" />
-      <Notice v-if="formError" kind="error" :message="formError" class="mt-3" />
-      <Notice v-if="errorText" kind="error" :message="errorText" class="mt-3" />
-      <Notice v-if="loadError" kind="error" :message="loadError" class="mt-3" />
-      <form class="mt-4 min-w-0 space-y-4" data-testid="estimate-form" @submit.prevent="saveEstimate">
+    <UiRecordDrawer
+      :open="isForm || isShow"
+      :default-wide="isForm"
+      :label="isCreate ? t('estimatesCreateHeading') : isEdit ? t('estimatesEditHeading') : (current ? `Estimate ${current.estimate_no}` : t('estimatesTitle'))"
+      :title="isCreate ? t('estimatesCreateHeading') : isEdit ? t('estimatesEditHeading') : (current ? `Estimate ${current.estimate_no}` : t('estimatesTitle'))"
+      :subtitle="isShow && current ? current.contact_name : t('estimatesTitle')"
+      test-id="estimate-drawer"
+      @close="router.push({ name: 'estimates', params: { company: slug } })"
+    >
+      <template v-if="isShow && current" #status>
+        <UiBadge :tone="current.effective_status === 'pending' ? 'warning' : current.effective_status === 'accepted' ? 'info' : current.effective_status === 'rejected' ? 'danger' : current.effective_status === 'converted' ? 'positive' : 'neutral'">{{ statusLabel(current.effective_status) }}</UiBadge>
+      </template>
+
+      <template v-if="isShow && current && !detailLoading" #toolbar>
+        <div class="flex flex-wrap gap-2">
+          <DocumentPrintButton :company="slug" :path="`estimates/${current.id}/print`" />
+          <button
+            v-if="canConvert(current)"
+            type="button"
+            class="ui-button ui-button-primary"
+            data-testid="convert-estimate"
+            @click="runAction('convert')"
+          >{{ t('estimatesConvertInvoice') }}</button>
+          <UiRowActions label="Actions" text="Actions" testid="estimate-actions-menu">
+            <button
+              v-if="canConvert(current)"
+              type="button"
+              class="ui-menu-item"
+              data-testid="convert-estimate-to-order"
+              @click="runAction('convert-to-sales-order')"
+            >{{ t('estimatesConvertOrder') }}</button>
+            <button
+              v-if="current.status === 'pending'"
+              type="button"
+              class="ui-menu-item"
+              data-testid="accept-estimate"
+              @click="runAction('accept')"
+            >{{ t('estimatesAccept') }}</button>
+            <button
+              v-if="current.status === 'pending' || current.status === 'accepted'"
+              type="button"
+              class="ui-menu-item"
+              data-testid="reject-estimate"
+              @click="runAction('reject')"
+            >{{ t('estimatesReject') }}</button>
+            <RouterLink
+              v-if="canEdit(current)"
+              :to="estimatePath(current.id, '/edit')"
+              class="ui-menu-item"
+              data-testid="edit-estimate"
+            >{{ t('estimatesEdit') }}</RouterLink>
+            <button
+              v-if="canDelete(current)"
+              type="button"
+              class="ui-menu-item"
+              data-testid="delete-estimate"
+              @click="deleteEstimate"
+            >{{ t('estimatesDelete') }}</button>
+          </UiRowActions>
+        </div>
+      </template>
+
+    <section v-if="isForm">
+      <Notice v-if="formError" kind="error" :message="formError" class="mb-3" />
+      <Notice v-if="errorText" kind="error" :message="errorText" class="mb-3" />
+      <Notice v-if="loadError" kind="error" :message="loadError" class="mb-3" />
+      <form class="min-w-0 space-y-4" data-testid="estimate-form" @submit.prevent="saveEstimate">
         <div class="grid gap-4 sm:grid-cols-2">
           <label class="block text-sm">
             <span class="font-medium">{{ t('estimatesCustomer') }}</span>
@@ -996,62 +1057,12 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyEstimateFilters)
       </form>
     </section>
 
-    <section v-else data-testid="estimate-show">
-      <RouterLink :to="`/${slug}/estimates`" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" /> Estimates</RouterLink>
+    <section v-else-if="isShow" data-testid="estimate-show">
       <p v-if="detailLoading" class="text-sm text-muted-foreground">{{ t('estimatesLoading') }}</p>
       <p v-else-if="!current && loadError" class="text-sm text-destructive">{{ loadError }}</p>
       <template v-if="current">
-        <UiPageHeader :title="`Estimate ${current.estimate_no}`" :description="current.contact_name">
-          <div class="flex flex-wrap gap-2">
-            <DocumentPrintButton :company="slug" :path="`estimates/${current.id}/print`" />
-            <button
-              v-if="canConvert(current)"
-              type="button"
-              class="ui-button ui-button-primary"
-              data-testid="convert-estimate"
-              @click="runAction('convert')"
-            >{{ t('estimatesConvertInvoice') }}</button>
-            <UiRowActions label="Actions" text="Actions" testid="estimate-actions-menu">
-              <button
-                v-if="canConvert(current)"
-                type="button"
-                class="ui-menu-item"
-                data-testid="convert-estimate-to-order"
-                @click="runAction('convert-to-sales-order')"
-              >{{ t('estimatesConvertOrder') }}</button>
-              <button
-                v-if="current.status === 'pending'"
-                type="button"
-                class="ui-menu-item"
-                data-testid="accept-estimate"
-                @click="runAction('accept')"
-              >{{ t('estimatesAccept') }}</button>
-              <button
-                v-if="current.status === 'pending' || current.status === 'accepted'"
-                type="button"
-                class="ui-menu-item"
-                data-testid="reject-estimate"
-                @click="runAction('reject')"
-              >{{ t('estimatesReject') }}</button>
-              <RouterLink
-                v-if="canEdit(current)"
-                :to="estimatePath(current.id, '/edit')"
-                class="ui-menu-item"
-                data-testid="edit-estimate"
-              >{{ t('estimatesEdit') }}</RouterLink>
-              <button
-                v-if="canDelete(current)"
-                type="button"
-                class="ui-menu-item"
-                data-testid="delete-estimate"
-                @click="deleteEstimate"
-              >{{ t('estimatesDelete') }}</button>
-            </UiRowActions>
-          </div>
-        </UiPageHeader>
-
-        <Notice v-if="errorText" kind="error" :message="errorText" class="mt-3" />
-        <Notice v-if="statusText" kind="status" :message="statusText" class="mt-3" />
+        <Notice v-if="errorText" kind="error" :message="errorText" class="mb-3" />
+        <Notice v-if="statusText" kind="status" :message="statusText" class="mb-3" />
 
         <div class="mt-4 grid gap-4 sm:grid-cols-3">
           <p class="text-sm"><span class="text-muted-foreground">{{ t('estimatesColStatus') }}:</span>
@@ -1106,5 +1117,6 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyEstimateFilters)
         <AttachmentsPanel class="mt-4" :slug="slug" document-type="estimate" :document-id="current.id" />
       </template>
     </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

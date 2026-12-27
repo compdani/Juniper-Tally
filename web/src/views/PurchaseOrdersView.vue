@@ -8,6 +8,7 @@ import UiDocumentListCard from '@/components/ui/UiDocumentListCard.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiActionMenu from '@/components/ui/UiActionMenu.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import UiTaxCombo from '@/components/ui/UiTaxCombo.vue'
 import UiItemCombo from '@/components/ui/UiItemCombo.vue'
 import UiContactCombo from '@/components/ui/UiContactCombo.vue'
@@ -525,22 +526,12 @@ onMounted(() => {
 
 <template>
   <AppShell>
-    <RouterLink v-if="mode !== 'list'" :to="`/${slug}/purchase-orders`" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
-      <UiIcon name="chevron-left" /> {{ t('purchaseOrdersTitle') }}
-    </RouterLink>
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-
-        <h1 class="text-2xl leading-tight font-semibold tracking-tight">
-          <template v-if="mode === 'create'">{{ t('purchaseOrdersNew') }}</template>
-          <template v-else-if="mode === 'edit'">Edit purchase order</template>
-          <template v-else-if="mode === 'show'">Purchase Order {{ current?.po_no }}</template>
-          <template v-else>{{ t('purchaseOrdersTitle') }}</template>
-        </h1>
-        <p v-if="mode === 'list'" class="mt-1 text-sm text-muted-foreground">{{ t('purchaseOrdersIntro') }}</p>
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('purchaseOrdersTitle') }}</h1>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('purchaseOrdersIntro') }}</p>
       </div>
       <button
-        v-if="mode === 'list'"
         type="button"
         data-testid="new-purchase-order"
         class="ui-button ui-button-primary"
@@ -551,15 +542,30 @@ onMounted(() => {
       </button>
     </div>
 
-    <div class="mt-4 space-y-3">
+    <div v-if="mode === 'list'" class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />
       <Notice v-if="errorText" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
     </div>
 
+    <UiRecordDrawer
+      :open="mode !== 'list'"
+      :default-wide="mode === 'create' || mode === 'edit'"
+      :label="mode === 'create' ? t('purchaseOrdersNew') : mode === 'edit' ? 'Edit purchase order' : (current ? `Purchase Order ${current.po_no}` : t('purchaseOrdersTitle'))"
+      :title="mode === 'create' ? t('purchaseOrdersNew') : mode === 'edit' ? 'Edit purchase order' : (current ? `Purchase Order ${current.po_no}` : t('purchaseOrdersTitle'))"
+      :subtitle="mode === 'show' && current ? contactName(current.contact_id) : t('purchaseOrdersTitle')"
+      test-id="purchase-order-drawer"
+      @close="router.push({ name: 'purchase-orders', params: { company: slug } })"
+    >
+      <div class="mb-4 space-y-3">
+        <Notice v-if="loadError" kind="error" :message="loadError" />
+        <Notice v-if="errorText" kind="error" :message="errorText" />
+        <Notice v-if="statusText" kind="status" :message="statusText" />
+      </div>
+      <div v-if="loading && mode !== 'create'" class="text-sm text-muted-foreground">{{ t('loading') }}</div>
+
     <form
       v-if="mode === 'create' || mode === 'edit'"
-      class="mt-4"
       data-testid="purchase-order-form"
       @submit.prevent="save"
     >
@@ -1001,8 +1007,9 @@ onMounted(() => {
       <p v-if="current.memo" class="whitespace-pre-wrap text-sm text-muted-foreground">{{ current.memo }}</p>
       <AttachmentsPanel :slug="slug" document-type="purchase_order" :document-id="current.id" />
     </div>
+    </UiRecordDrawer>
 
-    <form v-if="mode === 'list'" class="mt-4 flex flex-wrap items-center gap-3" @submit.prevent="applyOrderFilters">
+    <form class="mt-4 flex flex-wrap items-center gap-3" @submit.prevent="applyOrderFilters">
       <input v-model="search" type="search" data-testid="purchase-order-search" @input="searchOnInput" :placeholder="t('purchaseOrdersSearchPlaceholder')" :aria-label="t('purchaseOrdersSearchPlaceholder')" class="ui-field max-w-md" />
       <select :value="statusFilter" aria-label="Status" data-testid="purchase-order-status-tabs" @change="filterOrders(($event.target as HTMLSelectElement).value)">
         <option value="">{{ t('purchaseOrdersAll') }}</option>
@@ -1014,7 +1021,7 @@ onMounted(() => {
       <button type="submit" class="ui-button ui-button-outline"><UiIcon name="magnifying-glass" /> Search</button>
     </form>
 
-    <div v-if="mode === 'list' && !loading" class="mt-4 space-y-3 lg:hidden">
+    <div v-if="!loading || mode !== 'list'" class="mt-4 space-y-3 lg:hidden">
       <UiDocumentListCard
         v-for="order in orders"
         :key="order.id"
@@ -1030,7 +1037,7 @@ onMounted(() => {
       <p v-if="!orders.length" class="py-8 text-center text-sm text-muted-foreground">{{ t('purchaseOrdersEmpty') }}</p>
     </div>
 
-    <div v-if="mode === 'list'" class="ui-card mt-4 hidden overflow-x-auto lg:block">
+    <div class="ui-card mt-4 hidden overflow-x-auto lg:block">
       <table class="ui-table">
         <thead class="bg-muted">
           <tr>
@@ -1063,12 +1070,12 @@ onMounted(() => {
       </table>
     </div>
 
-    <div v-if="mode === 'list' && listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="purchase-order-pagination">
+    <div v-if="listMeta && listMeta.total_pages > 1" class="mt-4 flex items-center justify-between gap-3 text-sm" data-testid="purchase-order-pagination">
       <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page <= 1 || busy" data-testid="purchase-order-previous" @click="changeOrderPage(listMeta.page - 1)">{{ t('purchaseOrdersPrevious') }}</button>
       <span class="text-muted-foreground">{{ t('purchaseOrdersPageOf', { page: listMeta.page, pages: listMeta.total_pages }) }}</span>
       <button type="button" class="rounded-md border border-border px-3 py-2 disabled:opacity-60" :disabled="listMeta.page >= listMeta.total_pages || busy" data-testid="purchase-order-next" @click="changeOrderPage(listMeta.page + 1)">{{ t('purchaseOrdersNext') }}</button>
     </div>
 
-    <div v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('loading') }}</div>
+    <div v-if="loading && mode === 'list'" class="mt-6 text-sm text-muted-foreground">{{ t('loading') }}</div>
   </AppShell>
 </template>

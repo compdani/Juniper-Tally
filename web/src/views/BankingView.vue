@@ -3,9 +3,12 @@ import { identifierLabel, formatDate } from '@/format'
 import { formAccountOptions, type FormAccountOption } from '@/reference/api'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiPagination from '@/components/ui/UiPagination.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
+import ChequeRecordDrawer from '@/components/ChequeRecordDrawer.vue'
+import DepositRecordDrawer from '@/components/DepositRecordDrawer.vue'
 import BankingActionsMenu from '@/components/BankingActionsMenu.vue'
 import DocumentPrintButton from '@/components/DocumentPrintButton.vue'
-import type { DepositReceiptOption } from '@/banking/api'
+import type { BankingApi, DepositReceiptOption } from '@/banking/api'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -38,6 +41,7 @@ import {
 
 const props = defineProps<{
   api?: ReportsApi
+  banking?: BankingApi
   accounts?: Pick<AccountingApi, 'listAllAccounts'>
   locks?: EditLocksApi
 }>()
@@ -113,6 +117,74 @@ const chequeMemo = ref('')
 const chequeLines = ref<LineDraft[]>([blankLine()])
 const chequeFormError = ref('')
 const pendingChequeVoid = ref<ChequeSummary | null>(null)
+
+const chequeDrawer = ref<{ open: boolean; mode: 'show' | 'create' | 'edit'; id?: number; fromId?: number }>({
+  open: false,
+  mode: 'show',
+})
+const depositDrawer = ref<{ open: boolean; mode: 'show' | 'create' | 'edit'; id?: number; fromId?: number }>({
+  open: false,
+  mode: 'show',
+})
+
+function openDepositDrawer(id: number): void {
+  depositFormOpen.value = false
+  chequeDrawer.value = { open: false, mode: 'show' }
+  depositDrawer.value = { open: true, mode: 'show', id }
+}
+
+function openChequeDrawer(id: number): void {
+  chequeFormOpen.value = false
+  depositDrawer.value = { open: false, mode: 'show' }
+  chequeDrawer.value = { open: true, mode: 'show', id }
+}
+
+function closeDepositDrawer(): void {
+  depositDrawer.value = { open: false, mode: 'show' }
+}
+
+function closeChequeDrawer(): void {
+  chequeDrawer.value = { open: false, mode: 'show' }
+}
+
+function navigateDepositDrawer(target: { mode: 'show' | 'create' | 'edit'; id?: number; fromId?: number }): void {
+  depositDrawer.value = { open: true, mode: target.mode, id: target.id, fromId: target.fromId }
+}
+
+function navigateChequeDrawer(target: { mode: 'show' | 'create' | 'edit'; id?: number; fromId?: number }): void {
+  chequeDrawer.value = { open: true, mode: target.mode, id: target.id, fromId: target.fromId }
+}
+
+async function onDrawerMutated(): Promise<void> {
+  try {
+    await refreshLists()
+    if (tab.value === 'register' && registerAccount.value) {
+      await loadRegister()
+    }
+  } catch {
+    // Keep drawer feedback visible even if background refresh fails.
+  }
+}
+
+function registerDrawerKind(kind: string): 'deposit' | 'cheque' | null {
+  if (kind === 'deposit' || kind === 'deposit_void') return 'deposit'
+  if (kind === 'cheque' || kind === 'cheque_void') return 'cheque'
+  return null
+}
+
+function openRegisterSource(entry: AccountRegisterEntry): boolean {
+  if (!entry.source_public_id) return false
+  const kind = registerDrawerKind(entry.source_kind)
+  if (kind === 'deposit') {
+    openDepositDrawer(entry.source_public_id)
+    return true
+  }
+  if (kind === 'cheque') {
+    openChequeDrawer(entry.source_public_id)
+    return true
+  }
+  return false
+}
 
 const registerAccounts = ref<RegisterAccount[]>([])
 const registerAccount = ref<number | null>(null)
@@ -229,20 +301,27 @@ function sourceDocumentPath(kind: string, id: number | undefined): string | null
   }
   switch (kind) {
     case 'invoice':
-      return `/${slug.value}/sales/invoices`
+      return `/${slug.value}/sales/invoices/${id}`
     case 'credit_memo':
-      return `/${slug.value}/sales/credit-memos`
+      return `/${slug.value}/sales/credit-memos/${id}`
     case 'sales_receipt':
       return `/${slug.value}/sales-receipts/${id}`
     case 'transfer':
-      return `/${slug.value}/transfers`
+      return `/${slug.value}/transfers/${id}`
     case 'bill':
+      return `/${slug.value}/purchases/bills/${id}`
     case 'bill_payment':
-      return `/${slug.value}/purchases/bills`
+    case 'ap_payment':
+      return `/${slug.value}/purchases/bill-payments/${id}`
     case 'deposit':
+    case 'deposit_void':
+      return `/${slug.value}/deposits/${id}`
     case 'cheque':
+    case 'cheque_void':
+      return `/${slug.value}/cheques/${id}`
     case 'customer_receipt':
-      return `/${slug.value}/banking`
+    case 'ar_payment':
+      return `/${slug.value}/receipts/${id}`
     default:
       return null
   }
@@ -848,165 +927,175 @@ onMounted(loadInitial)
           </button>
         </div>
 
-        <form
-          v-if="depositFormOpen"
-          class="ui-card mt-4 bg-card p-5"
-          data-testid="deposit-form"
-          @submit.prevent="saveDeposit"
+        <UiRecordDrawer
+          :open="depositFormOpen"
+          :label="t('bankingDepositFormHeading')"
+          :title="t('bankingDepositFormHeading')"
+          :subtitle="t('bankingTabDeposits')"
+          test-id="banking-deposit-form-drawer"
+          @close="closeDepositForm"
         >
-          <h3 class="text-lg font-semibold">{{ t('bankingDepositFormHeading') }}</h3>
-          <Notice v-if="depositFormError" kind="error" :message="depositFormError" class="mt-3" />
-          <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div class="sm:col-span-2">
-              <label class="text-sm font-medium" for="deposit-bank">{{ t('bankingBankAccount') }}</label>
-              <select
-                id="deposit-bank"
-                v-model.number="depositBank"
-                data-testid="deposit-bank"
-                class="ui-field mt-1 px-3 py-2"
-              >
-                <option :value="null">{{ t('bankingBankAccountPlaceholder') }}</option>
-                <option v-for="account in bankAccounts" :key="account.id" :value="account.id">
-                  {{ accountOptionLabel(account) }}
-                </option>
-              </select>
+          <form
+            v-if="depositFormOpen"
+            class="space-y-4"
+            data-testid="deposit-form"
+            @submit.prevent="saveDeposit"
+          >
+            <Notice v-if="depositFormError" kind="error" :message="depositFormError" />
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div class="sm:col-span-2">
+                <label class="text-sm font-medium" for="deposit-bank">{{ t('bankingBankAccount') }}</label>
+                <select
+                  id="deposit-bank"
+                  v-model.number="depositBank"
+                  data-testid="deposit-bank"
+                  class="ui-field mt-1 px-3 py-2"
+                >
+                  <option :value="null">{{ t('bankingBankAccountPlaceholder') }}</option>
+                  <option v-for="account in bankAccounts" :key="account.id" :value="account.id">
+                    {{ accountOptionLabel(account) }}
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="deposit-number">{{ t('bankingDepositNo') }}</label>
+                <input
+                  id="deposit-number"
+                  v-model="depositNumber"
+                  data-testid="deposit-number"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                  autocomplete="off"
+                  :placeholder="t('bankingNumberHint')"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="deposit-date">{{ t('bankingDate') }}</label>
+                <input
+                  id="deposit-date"
+                  v-model="depositDate"
+                  data-testid="deposit-date"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
+                />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="text-sm font-medium" for="deposit-memo">{{ t('bankingMemo') }}</label>
+                <input
+                  id="deposit-memo"
+                  v-model="depositMemo"
+                  data-testid="deposit-memo"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
             </div>
-            <div>
-              <label class="text-sm font-medium" for="deposit-number">{{ t('bankingDepositNo') }}</label>
-              <input
-                id="deposit-number"
-                v-model="depositNumber"
-                data-testid="deposit-number"
-                class="ui-field mt-1 px-3 py-2"
-                type="text"
-                autocomplete="off"
-                :placeholder="t('bankingNumberHint')"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="deposit-date">{{ t('bankingDate') }}</label>
-              <input
-                id="deposit-date"
-                v-model="depositDate"
-                data-testid="deposit-date"
-                class="ui-field mt-1 px-3 py-2"
-                type="date"
-                min="1900-01-01"
-                max="9999-12-31"
-              />
-            </div>
-            <div class="sm:col-span-2 lg:col-span-4">
-              <label class="text-sm font-medium" for="deposit-memo">{{ t('bankingMemo') }}</label>
-              <input
-                id="deposit-memo"
-                v-model="depositMemo"
-                data-testid="deposit-memo"
-                class="ui-field mt-1 px-3 py-2"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-          </div>
 
-          <Notice kind="error" :message="depositPickerError" class="mt-4" />
-          <fieldset v-if="undepositedReceipts.length" class="mt-4 rounded-md border border-border p-3 text-sm">
-            <legend class="px-1 font-medium">Undeposited receipts</legend>
-            <label v-for="row in undepositedReceipts" :key="`${row.source}:${row.id}`" class="flex items-center gap-3 py-1">
-              <input v-model="selectedReceipts" type="checkbox" :value="`${row.source}:${row.id}`" :disabled="foreignDepositBank && !selectedReceipts.includes(`${row.source}:${row.id}`)">
-              <span>{{ row.receipt_no }} · {{ formatDate(row.receipt_date) }} · {{ row.contact_name || 'Cash sale' }}
-                <span v-if="row.payment_method"> · {{ row.payment_method }}</span>
-                <span v-if="row.reference"> · {{ row.reference }}</span>
-              </span>
-              <span class="ml-auto tabular-nums">{{ formatCents(row.amount_cents) }}</span>
-            </label>
-          </fieldset>
+            <Notice kind="error" :message="depositPickerError" />
+            <fieldset v-if="undepositedReceipts.length" class="rounded-md border border-border p-3 text-sm">
+              <legend class="px-1 font-medium">Undeposited receipts</legend>
+              <label v-for="row in undepositedReceipts" :key="`${row.source}:${row.id}`" class="flex items-center gap-3 py-1">
+                <input v-model="selectedReceipts" type="checkbox" :value="`${row.source}:${row.id}`" :disabled="foreignDepositBank && !selectedReceipts.includes(`${row.source}:${row.id}`)">
+                <span>{{ row.receipt_no }} · {{ formatDate(row.receipt_date) }} · {{ row.contact_name || 'Cash sale' }}
+                  <span v-if="row.payment_method"> · {{ row.payment_method }}</span>
+                  <span v-if="row.reference"> · {{ row.reference }}</span>
+                </span>
+                <span class="ml-auto tabular-nums">{{ formatCents(row.amount_cents) }}</span>
+              </label>
+            </fieldset>
 
-          <h4 class="mt-5 text-sm font-semibold">{{ t('bankingLinesHeading') }}</h4>
-          <p class="mt-1 text-xs text-muted-foreground">{{ t('bankingDepositLineHint') }}</p>
-          <div class="mt-2 space-y-2">
-            <div
-              v-for="(line, index) in depositLines"
-              :key="line.key"
-              class="grid gap-2 rounded-md border border-border p-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.6fr)_7rem_auto]"
-              data-testid="deposit-line"
-            >
-              <select
-                v-model.number="line.account_id"
-                data-testid="deposit-line-account"
-                class="ui-field px-2 py-2 text-sm"
-                :aria-label="t('bankingLineAccount')"
-              >
-                <option :value="null">{{ t('bankingLineAccountPlaceholder') }}</option>
-                <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
-                  {{ accountOptionLabel(account) }}
-                </option>
-              </select>
-              <input
-                v-model="line.description"
-                data-testid="deposit-line-description"
-                class="ui-field px-2 py-2 text-sm"
-                type="text"
-                :aria-label="t('bankingLineDescription')"
-                :placeholder="t('bankingLineDescription')"
-              />
-              <input
-                v-amount
-                v-model="line.amount"
-                data-testid="deposit-line-amount"
-                class="ui-field px-2 py-2 text-right font-mono text-sm"
-                type="text"
-                inputmode="decimal"
-                :aria-label="t('bankingLineAmount')"
-                :placeholder="t('bankingLineAmount')"
-              />
+            <div>
+              <h4 class="text-sm font-semibold">{{ t('bankingLinesHeading') }}</h4>
+              <p class="mt-1 text-xs text-muted-foreground">{{ t('bankingDepositLineHint') }}</p>
+              <div class="mt-2 space-y-2">
+                <div
+                  v-for="(line, index) in depositLines"
+                  :key="line.key"
+                  class="grid gap-2 rounded-md border border-border p-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.3fr)_6.5rem_auto]"
+                  data-testid="deposit-line"
+                >
+                  <select
+                    v-model.number="line.account_id"
+                    data-testid="deposit-line-account"
+                    class="ui-field px-2 py-2 text-sm"
+                    :aria-label="t('bankingLineAccount')"
+                  >
+                    <option :value="null">{{ t('bankingLineAccountPlaceholder') }}</option>
+                    <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
+                      {{ accountOptionLabel(account) }}
+                    </option>
+                  </select>
+                  <input
+                    v-model="line.description"
+                    data-testid="deposit-line-description"
+                    class="ui-field px-2 py-2 text-sm"
+                    type="text"
+                    :aria-label="t('bankingLineDescription')"
+                    :placeholder="t('bankingLineDescription')"
+                  />
+                  <input
+                    v-amount
+                    v-model="line.amount"
+                    data-testid="deposit-line-amount"
+                    class="ui-field px-2 py-2 text-right font-mono text-sm"
+                    type="text"
+                    inputmode="decimal"
+                    :aria-label="t('bankingLineAmount')"
+                    :placeholder="t('bankingLineAmount')"
+                  />
+                  <button
+                    type="button"
+                    data-testid="remove-deposit-line"
+                    class="ui-button ui-button-outline ui-button-sm h-9 text-xs"
+                    :disabled="depositLines.length <= 1"
+                    @click="removeDepositLine(index)"
+                  >
+                    {{ t('bankingRemoveLine') }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
-                data-testid="remove-deposit-line"
-                class="ui-button ui-button-outline ui-button-sm h-9 text-xs"
-                :disabled="depositLines.length <= 1"
-                @click="removeDepositLine(index)"
+                data-testid="add-deposit-line"
+                class="ui-button ui-button-outline h-9"
+                @click="addDepositLine"
               >
-                {{ t('bankingRemoveLine') }}
+                {{ t('bankingAddLine') }}
+              </button>
+              <p class="text-sm">
+                {{ t('bankingTotal') }}:
+                <span class="font-mono font-semibold tabular-nums" data-testid="deposit-total">
+                  {{ depositTotal === null ? '—' : formatCents(depositTotal) }}
+                </span>
+              </p>
+            </div>
+
+            <div class="flex flex-wrap gap-2 pt-2">
+              <button
+                type="submit"
+                data-testid="save-deposit"
+                class="ui-button ui-button-primary"
+                :disabled="busy"
+              >
+                {{ t('bankingSaveDeposit') }}
+              </button>
+              <button
+                type="button"
+                data-testid="cancel-deposit"
+                class="ui-button ui-button-outline"
+                @click="closeDepositForm"
+              >
+                {{ t('bankingCancel') }}
               </button>
             </div>
-          </div>
-
-          <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              data-testid="add-deposit-line"
-              class="ui-button ui-button-outline h-9"
-              @click="addDepositLine"
-            >
-              {{ t('bankingAddLine') }}
-            </button>
-            <p class="text-sm">
-              {{ t('bankingTotal') }}:
-              <span class="font-mono font-semibold tabular-nums" data-testid="deposit-total">
-                {{ depositTotal === null ? '—' : formatCents(depositTotal) }}
-              </span>
-            </p>
-          </div>
-
-          <div class="mt-5 flex flex-wrap gap-2">
-            <button
-              type="submit"
-              data-testid="save-deposit"
-              class="ui-button ui-button-primary"
-              :disabled="busy"
-            >
-              {{ t('bankingSaveDeposit') }}
-            </button>
-            <button
-              type="button"
-              data-testid="cancel-deposit"
-              class="ui-button ui-button-outline"
-              @click="closeDepositForm"
-            >
-              {{ t('bankingCancel') }}
-            </button>
-          </div>
-        </form>
+          </form>
+        </UiRecordDrawer>
 
         <div
           v-if="pendingDepositVoid"
@@ -1061,9 +1150,19 @@ onMounted(loadInitial)
                 v-for="deposit in deposits"
                 :key="deposit.id"
                 class="border-t border-border"
+                :class="{ 'bg-muted/60': depositDrawer.open && depositDrawer.id === deposit.id }"
                 :data-testid="`deposit-row-${deposit.id}`"
               >
-                <td class="px-3 py-2 font-medium wrap-break-word">{{ deposit.deposit_no }}</td>
+                <td class="px-3 py-2 font-mono font-medium wrap-break-word">
+                  <button
+                    type="button"
+                    class="text-left text-primary hover:underline"
+                    :data-testid="`deposit-open-${deposit.id}`"
+                    @click="openDepositDrawer(deposit.id)"
+                  >
+                    {{ deposit.deposit_no }}
+                  </button>
+                </td>
                 <td class="px-3 py-2 wrap-break-word">{{ formatDate(deposit.deposit_date) }}</td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                   {{ formatCents(deposit.amount_cents) }}
@@ -1122,172 +1221,182 @@ onMounted(loadInitial)
           </button>
         </div>
 
-        <form
-          v-if="chequeFormOpen"
-          class="ui-card mt-4 bg-card p-5"
-          data-testid="cheque-form"
-          @submit.prevent="saveCheque"
+        <UiRecordDrawer
+          :open="chequeFormOpen"
+          :label="t('bankingChequeFormHeading')"
+          :title="t('bankingChequeFormHeading')"
+          :subtitle="t('bankingTabCheques')"
+          test-id="banking-cheque-form-drawer"
+          @close="closeChequeForm"
         >
-          <h3 class="text-lg font-semibold">{{ t('bankingChequeFormHeading') }}</h3>
-          <Notice v-if="chequeFormError" kind="error" :message="chequeFormError" class="mt-3" />
-          <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div class="sm:col-span-2">
-              <label class="text-sm font-medium" for="cheque-bank">{{ t('bankingBankAccount') }}</label>
-              <select
-                id="cheque-bank"
-                v-model.number="chequeBank"
-                data-testid="cheque-bank"
-                class="ui-field mt-1 px-3 py-2"
-              >
-                <option :value="null">{{ t('bankingBankAccountPlaceholder') }}</option>
-                <option v-for="account in bankAccounts" :key="account.id" :value="account.id">
-                  {{ accountOptionLabel(account) }}
-                </option>
-              </select>
+          <form
+            v-if="chequeFormOpen"
+            class="space-y-4"
+            data-testid="cheque-form"
+            @submit.prevent="saveCheque"
+          >
+            <Notice v-if="chequeFormError" kind="error" :message="chequeFormError" />
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div class="sm:col-span-2">
+                <label class="text-sm font-medium" for="cheque-bank">{{ t('bankingBankAccount') }}</label>
+                <select
+                  id="cheque-bank"
+                  v-model.number="chequeBank"
+                  data-testid="cheque-bank"
+                  class="ui-field mt-1 px-3 py-2"
+                >
+                  <option :value="null">{{ t('bankingBankAccountPlaceholder') }}</option>
+                  <option v-for="account in bankAccounts" :key="account.id" :value="account.id">
+                    {{ accountOptionLabel(account) }}
+                  </option>
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="text-sm font-medium" for="cheque-payee">{{ t('bankingPayee') }}</label>
+                <input
+                  id="cheque-payee"
+                  v-model="chequePayee"
+                  data-testid="cheque-payee"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="cheque-number">{{ t('bankingChequeNo') }}</label>
+                <input
+                  id="cheque-number"
+                  v-model="chequeNumber"
+                  data-testid="cheque-number"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                  autocomplete="off"
+                  :placeholder="t('bankingNumberHint')"
+                />
+              </div>
+              <div>
+                <label class="text-sm font-medium" for="cheque-date">{{ t('bankingDate') }}</label>
+                <input
+                  id="cheque-date"
+                  v-model="chequeDate"
+                  data-testid="cheque-date"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
+                />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="text-sm font-medium" for="cheque-memo">{{ t('bankingMemo') }}</label>
+                <input
+                  id="cheque-memo"
+                  v-model="chequeMemo"
+                  data-testid="cheque-memo"
+                  class="ui-field mt-1 px-3 py-2"
+                  type="text"
+                  autocomplete="off"
+                />
+              </div>
             </div>
-            <div class="sm:col-span-2">
-              <label class="text-sm font-medium" for="cheque-payee">{{ t('bankingPayee') }}</label>
-              <input
-                id="cheque-payee"
-                v-model="chequePayee"
-                data-testid="cheque-payee"
-                class="ui-field mt-1 px-3 py-2"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="cheque-number">{{ t('bankingChequeNo') }}</label>
-              <input
-                id="cheque-number"
-                v-model="chequeNumber"
-                data-testid="cheque-number"
-                class="ui-field mt-1 px-3 py-2"
-                type="text"
-                autocomplete="off"
-                :placeholder="t('bankingNumberHint')"
-              />
-            </div>
-            <div>
-              <label class="text-sm font-medium" for="cheque-date">{{ t('bankingDate') }}</label>
-              <input
-                id="cheque-date"
-                v-model="chequeDate"
-                data-testid="cheque-date"
-                class="ui-field mt-1 px-3 py-2"
-                type="date"
-                min="1900-01-01"
-                max="9999-12-31"
-              />
-            </div>
-            <div class="sm:col-span-2">
-              <label class="text-sm font-medium" for="cheque-memo">{{ t('bankingMemo') }}</label>
-              <input
-                id="cheque-memo"
-                v-model="chequeMemo"
-                data-testid="cheque-memo"
-                class="ui-field mt-1 px-3 py-2"
-                type="text"
-                autocomplete="off"
-              />
-            </div>
-          </div>
 
-          <h4 class="mt-5 text-sm font-semibold">{{ t('bankingLinesHeading') }}</h4>
-          <div class="mt-2 space-y-2">
-            <div
-              v-for="(line, index) in chequeLines"
-              :key="line.key"
-              class="grid gap-2 rounded-md border border-border p-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_7rem_6rem_auto]"
-              data-testid="cheque-line"
-            >
-              <select
-                v-model.number="line.account_id"
-                data-testid="cheque-line-account"
-                class="ui-field px-2 py-2 text-sm"
-                :aria-label="t('bankingLineAccount')"
-              >
-                <option :value="null">{{ t('bankingLineAccountPlaceholder') }}</option>
-                <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
-                  {{ accountOptionLabel(account) }}
-                </option>
-              </select>
-              <input
-                v-model="line.description"
-                data-testid="cheque-line-description"
-                class="ui-field px-2 py-2 text-sm"
-                type="text"
-                :aria-label="t('bankingLineDescription')"
-                :placeholder="t('bankingLineDescription')"
-              />
-              <input
-                v-amount
-                v-model="line.amount"
-                data-testid="cheque-line-amount"
-                class="ui-field px-2 py-2 text-right font-mono text-sm"
-                type="text"
-                inputmode="decimal"
-                :aria-label="t('bankingLineAmount')"
-                :placeholder="t('bankingLineAmount')"
-              />
-              <input
-                v-amount
-                v-model="line.tax"
-                data-testid="cheque-line-tax"
-                class="ui-field px-2 py-2 text-right font-mono text-sm"
-                type="text"
-                inputmode="decimal"
-                :aria-label="t('bankingLineTax')"
-                :placeholder="t('bankingLineTax')"
-              />
+            <div>
+              <h4 class="text-sm font-semibold">{{ t('bankingLinesHeading') }}</h4>
+              <div class="mt-2 space-y-2">
+                <div
+                  v-for="(line, index) in chequeLines"
+                  :key="line.key"
+                  class="grid gap-2 rounded-md border border-border p-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_6rem_5.5rem_auto]"
+                  data-testid="cheque-line"
+                >
+                  <select
+                    v-model.number="line.account_id"
+                    data-testid="cheque-line-account"
+                    class="ui-field px-2 py-2 text-sm"
+                    :aria-label="t('bankingLineAccount')"
+                  >
+                    <option :value="null">{{ t('bankingLineAccountPlaceholder') }}</option>
+                    <option v-for="account in selectableAccounts" :key="account.id" :value="account.id">
+                      {{ accountOptionLabel(account) }}
+                    </option>
+                  </select>
+                  <input
+                    v-model="line.description"
+                    data-testid="cheque-line-description"
+                    class="ui-field px-2 py-2 text-sm"
+                    type="text"
+                    :aria-label="t('bankingLineDescription')"
+                    :placeholder="t('bankingLineDescription')"
+                  />
+                  <input
+                    v-amount
+                    v-model="line.amount"
+                    data-testid="cheque-line-amount"
+                    class="ui-field px-2 py-2 text-right font-mono text-sm"
+                    type="text"
+                    inputmode="decimal"
+                    :aria-label="t('bankingLineAmount')"
+                    :placeholder="t('bankingLineAmount')"
+                  />
+                  <input
+                    v-amount
+                    v-model="line.tax"
+                    data-testid="cheque-line-tax"
+                    class="ui-field px-2 py-2 text-right font-mono text-sm"
+                    type="text"
+                    inputmode="decimal"
+                    :aria-label="t('bankingLineTax')"
+                    :placeholder="t('bankingLineTax')"
+                  />
+                  <button
+                    type="button"
+                    data-testid="remove-cheque-line"
+                    class="ui-button ui-button-outline ui-button-sm h-9 text-xs"
+                    :disabled="chequeLines.length <= 1"
+                    @click="removeChequeLine(index)"
+                  >
+                    {{ t('bankingRemoveLine') }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
-                data-testid="remove-cheque-line"
-                class="ui-button ui-button-outline ui-button-sm h-9 text-xs"
-                :disabled="chequeLines.length <= 1"
-                @click="removeChequeLine(index)"
+                data-testid="add-cheque-line"
+                class="ui-button ui-button-outline h-9"
+                @click="addChequeLine"
               >
-                {{ t('bankingRemoveLine') }}
+                {{ t('bankingAddLine') }}
+              </button>
+              <p class="text-sm">
+                {{ t('bankingTotal') }}:
+                <span class="font-mono font-semibold tabular-nums" data-testid="cheque-total">
+                  {{ chequeTotal === null ? '—' : formatCents(chequeTotal) }}
+                </span>
+              </p>
+            </div>
+
+            <div class="flex flex-wrap gap-2 pt-2">
+              <button
+                type="submit"
+                data-testid="save-cheque"
+                class="ui-button ui-button-primary"
+                :disabled="busy"
+              >
+                {{ t('bankingSaveCheque') }}
+              </button>
+              <button
+                type="button"
+                data-testid="cancel-cheque"
+                class="ui-button ui-button-outline"
+                @click="closeChequeForm"
+              >
+                {{ t('bankingCancel') }}
               </button>
             </div>
-          </div>
-
-          <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              data-testid="add-cheque-line"
-              class="ui-button ui-button-outline h-9"
-              @click="addChequeLine"
-            >
-              {{ t('bankingAddLine') }}
-            </button>
-            <p class="text-sm">
-              {{ t('bankingTotal') }}:
-              <span class="font-mono font-semibold tabular-nums" data-testid="cheque-total">
-                {{ chequeTotal === null ? '—' : formatCents(chequeTotal) }}
-              </span>
-            </p>
-          </div>
-
-          <div class="mt-5 flex flex-wrap gap-2">
-            <button
-              type="submit"
-              data-testid="save-cheque"
-              class="ui-button ui-button-primary"
-              :disabled="busy"
-            >
-              {{ t('bankingSaveCheque') }}
-            </button>
-            <button
-              type="button"
-              data-testid="cancel-cheque"
-              class="ui-button ui-button-outline"
-              @click="closeChequeForm"
-            >
-              {{ t('bankingCancel') }}
-            </button>
-          </div>
-        </form>
+          </form>
+        </UiRecordDrawer>
 
         <div
           v-if="pendingChequeVoid"
@@ -1342,9 +1451,19 @@ onMounted(loadInitial)
                 v-for="cheque in cheques"
                 :key="cheque.id"
                 class="border-t border-border"
+                :class="{ 'bg-muted/60': chequeDrawer.open && chequeDrawer.id === cheque.id }"
                 :data-testid="`cheque-row-${cheque.id}`"
               >
-                <td class="px-3 py-2 font-medium wrap-break-word">{{ cheque.cheque_no }}</td>
+                <td class="px-3 py-2 font-mono font-medium wrap-break-word">
+                  <button
+                    type="button"
+                    class="text-left text-primary hover:underline"
+                    :data-testid="`cheque-open-${cheque.id}`"
+                    @click="openChequeDrawer(cheque.id)"
+                  >
+                    {{ cheque.cheque_no }}
+                  </button>
+                </td>
                 <td class="px-3 py-2 wrap-break-word">{{ formatDate(cheque.cheque_date) }}</td>
                 <td class="px-3 py-2 wrap-break-word">{{ cheque.payee_name }}</td>
                 <td class="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
@@ -1544,13 +1663,49 @@ onMounted(loadInitial)
                     <span class="sr-only">{{ entry.cleared ? 'Cleared' : entry.unsettled_void ? 'Voided' : 'Not cleared' }}</span>
                   </td>
                   <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(entry.entry_date) }}</td>
-                  <td class="px-3 py-2 font-mono whitespace-nowrap">{{ entry.entry_no }}</td>
+                  <td class="px-3 py-2 font-mono whitespace-nowrap">
+                    <button
+                      v-if="entry.source_public_id && registerDrawerKind(entry.source_kind)"
+                      type="button"
+                      class="text-left font-medium text-primary hover:underline"
+                      :data-testid="`register-entry-${index}`"
+                      @click="openRegisterSource(entry)"
+                    >
+                      {{ entry.entry_no }}
+                    </button>
+                    <RouterLink
+                      v-else-if="sourceDocumentPath(entry.source_kind, entry.source_public_id)"
+                      :to="sourceDocumentPath(entry.source_kind, entry.source_public_id)!"
+                      class="font-medium text-primary hover:underline"
+                      :data-testid="`register-entry-${index}`"
+                    >
+                      {{ entry.entry_no }}
+                    </RouterLink>
+                    <RouterLink
+                      v-else-if="entry.journal_entry_id"
+                      :to="`/${slug}/accounting/journal-entries/${entry.journal_entry_id}`"
+                      class="font-medium text-primary hover:underline"
+                      :data-testid="`register-entry-${index}`"
+                    >
+                      {{ entry.entry_no }}
+                    </RouterLink>
+                    <span v-else>{{ entry.entry_no }}</span>
+                  </td>
                   <td class="px-3 py-2 wrap-break-word">{{ entry.memo }}</td>
                   <td class="px-3 py-2 wrap-break-word">
+                    <button
+                      v-if="entry.source_public_id && registerDrawerKind(entry.source_kind)"
+                      type="button"
+                      class="text-left text-primary underline-offset-2 hover:underline"
+                      :data-testid="`register-source-${index}`"
+                      @click="openRegisterSource(entry)"
+                    >
+                      {{ sourceLabel(entry.source_kind) }}
+                    </button>
                     <RouterLink
-                      v-if="sourceDocumentPath(entry.source_kind, entry.source_public_id)"
+                      v-else-if="sourceDocumentPath(entry.source_kind, entry.source_public_id)"
                       :to="sourceDocumentPath(entry.source_kind, entry.source_public_id)!"
-                      class="underline-offset-2 hover:underline"
+                      class="text-primary underline-offset-2 hover:underline"
                       :data-testid="`register-source-${index}`"
                     >
                       {{ sourceLabel(entry.source_kind) }}
@@ -1591,5 +1746,37 @@ onMounted(loadInitial)
         </div>
       </section>
     </template>
+
+    <DepositRecordDrawer
+      :open="depositDrawer.open"
+      :slug="slug"
+      :mode="depositDrawer.mode"
+      :deposit-id="depositDrawer.id"
+      :from-id="depositDrawer.fromId"
+      :api="props.banking"
+      :accounts="props.accounts"
+      :locks="props.locks"
+      @close="closeDepositDrawer"
+      @navigate="navigateDepositDrawer"
+      @saved="onDrawerMutated"
+      @updated="onDrawerMutated"
+      @deleted="onDrawerMutated"
+    />
+
+    <ChequeRecordDrawer
+      :open="chequeDrawer.open"
+      :slug="slug"
+      :mode="chequeDrawer.mode"
+      :cheque-id="chequeDrawer.id"
+      :from-id="chequeDrawer.fromId"
+      :api="props.banking"
+      :accounts="props.accounts"
+      :locks="props.locks"
+      @close="closeChequeDrawer"
+      @navigate="navigateChequeDrawer"
+      @saved="onDrawerMutated"
+      @updated="onDrawerMutated"
+      @deleted="onDrawerMutated"
+    />
   </AppShell>
 </template>

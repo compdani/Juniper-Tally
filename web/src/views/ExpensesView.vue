@@ -2,6 +2,7 @@
 import { tabToAddLine } from '@/documents/lineEditor'
 import { useLiveSearch } from '@/documents/liveSearch'
 import UiModal from '@/components/ui/UiModal.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import UiTaxCombo from '@/components/ui/UiTaxCombo.vue'
 import UiAccountCombo from '@/components/ui/UiAccountCombo.vue'
 import UiContactCombo from '@/components/ui/UiContactCombo.vue'
@@ -996,36 +997,12 @@ onBeforeUnmount(() => {
 
 <template>
   <AppShell>
-    <RouterLink
-      v-if="mode !== 'list'"
-      :to="`/${slug}/expenses`"
-      class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"
-      data-testid="expenses-back"
-    >
-      <UiIcon name="chevron-left" /> {{ t('expensesTitle') }}
-    </RouterLink>
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0 wrap-anywhere">
-        <h1 class="text-2xl leading-tight font-semibold tracking-tight">
-          <template v-if="mode === 'create'">{{ t('expensesNewTitle') }}</template>
-          <template v-else-if="mode === 'edit'">{{ t('expensesEditTitle') }}</template>
-          <template v-else-if="mode === 'show'">
-            {{ t('expensesShowTitle') }}<template v-if="detail?.reference"> #{{ detail.reference }}</template>
-          </template>
-          <template v-else>{{ t('expensesTitle') }}</template>
-        </h1>
-        <p v-if="mode === 'list'" class="mt-1 text-sm text-muted-foreground">{{ t('expensesIntro') }}</p>
-        <p v-else-if="mode === 'show' && detail" class="mt-2 text-sm text-muted-foreground">
-          {{ detail.payee_name }}
-          · {{ formatDate(detail.expense_date) }}
-          · {{ accountLabel(detail.payment_account_id, options.payment_accounts) }}
-          <template v-if="detail.payment_method_id">
-            · {{ namedLabel(detail.payment_method_id, options.payment_methods) }}
-          </template>
-        </p>
+        <h1 class="text-2xl leading-tight font-semibold tracking-tight">{{ t('expensesTitle') }}</h1>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('expensesIntro') }}</p>
       </div>
       <RouterLink
-        v-if="mode === 'list'"
         :to="`/${slug}/expenses/create`"
         class="ui-button ui-button-primary"
         data-testid="new-expense"
@@ -1035,16 +1012,15 @@ onBeforeUnmount(() => {
       </RouterLink>
     </div>
 
-    <div class="mt-4 space-y-3">
+    <div v-if="mode === 'list'" class="mt-4 space-y-3">
       <Notice v-if="loadError" kind="error" :message="loadError" />
       <Notice v-if="errorText" kind="error" :message="errorText" />
       <Notice v-if="statusText" kind="status" :message="statusText" />
     </div>
 
-    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">{{ t('expensesLoading') }}</p>
+    <p v-if="loading && mode === 'list'" class="mt-6 text-sm text-muted-foreground">{{ t('expensesLoading') }}</p>
 
     <form
-      v-if="mode === 'list'"
       class="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
       data-testid="expense-filters"
       @submit.prevent="applyFilters"
@@ -1108,7 +1084,7 @@ onBeforeUnmount(() => {
       </button>
     </form>
 
-    <div v-if="mode === 'list' && !loading" class="mt-4" data-testid="expense-list">
+    <div v-if="!loading || mode !== 'list'" class="mt-4" data-testid="expense-list">
       <p v-if="!items.length" class="py-8 text-center text-sm text-muted-foreground" data-testid="expenses-empty">
         {{ filtersActive ? t('expensesEmptyFiltered') : t('expensesEmpty') }}
       </p>
@@ -1177,9 +1153,25 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <UiRecordDrawer
+      :open="mode !== 'list'"
+      :default-wide="mode === 'create' || mode === 'edit'"
+      :label="mode === 'create' ? t('expensesNewTitle') : mode === 'edit' ? t('expensesEditTitle') : (detail?.reference ? `${t('expensesShowTitle')} #${detail.reference}` : t('expensesShowTitle'))"
+      :title="mode === 'create' ? t('expensesNewTitle') : mode === 'edit' ? t('expensesEditTitle') : (detail?.reference ? `${t('expensesShowTitle')} #${detail.reference}` : t('expensesShowTitle'))"
+      :subtitle="mode === 'show' && detail ? [detail.payee_name, formatDate(detail.expense_date), accountLabel(detail.payment_account_id, options.payment_accounts), detail.payment_method_id ? namedLabel(detail.payment_method_id, options.payment_methods) : ''].filter(Boolean).join(' · ') : t('expensesTitle')"
+      test-id="expense-drawer"
+      @close="router.push(`/${slug}/expenses`)"
+    >
+      <div class="mb-4 space-y-3">
+        <Notice v-if="loadError" kind="error" :message="loadError" />
+        <Notice v-if="errorText" kind="error" :message="errorText" />
+        <Notice v-if="statusText" kind="status" :message="statusText" />
+      </div>
+      <p v-if="loading" class="text-sm text-muted-foreground">{{ t('expensesLoading') }}</p>
+
     <section
       v-if="mode === 'edit' && lockBlocked && !loading && !loadError"
-      class="mt-6 space-y-3 rounded-lg border border-border p-4"
+      class="space-y-3 rounded-lg border border-border p-4"
       data-testid="expense-lock-blocked"
     >
       <p>{{ lockMessage }}</p>
@@ -1561,6 +1553,7 @@ onBeforeUnmount(() => {
       <p v-if="detail.memo" class="text-sm text-muted-foreground">{{ detail.memo }}</p>
       <AttachmentsPanel :slug="slug" document-type="expense" :document-id="detail.id" />
     </section>
+    </UiRecordDrawer>
 
     <UiModal :open="!!pendingDelete" label="Delete expense" size="md" @close="pendingDelete = false">
       <div v-if="pendingDelete" class="p-5" data-testid="confirm-delete">

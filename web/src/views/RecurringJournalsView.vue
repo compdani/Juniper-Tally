@@ -18,6 +18,7 @@ import { cachedMe } from '@/auth/session'
 import { contactsApi, listAllContacts, type ContactsApi } from '@/contacts/api'
 import AppShell from '@/components/AppShell.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
 import { vAmount } from '@/components/ui/amountInput'
@@ -712,13 +713,12 @@ watch(
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <p v-if="company" class="text-sm text-muted-foreground">{{ company.name }}</p>
-        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ mode === 'show' ? (detail?.name || t('recurringJournalsUntitled')) : t(mode === 'edit' ? 'recurringJournalsEditTitle' : mode === 'create' ? 'recurringJournalsNewTitle' : 'recurringJournalsTitle') }}</h1>
-        <p v-if="mode === 'list'" class="mt-2 max-w-2xl text-sm text-muted-foreground">
+        <h1 class="mt-1 text-2xl leading-tight font-semibold tracking-tight">{{ t('recurringJournalsTitle') }}</h1>
+        <p class="mt-2 max-w-2xl text-sm text-muted-foreground">
           {{ t('recurringJournalsIntro') }}
         </p>
       </div>
       <button
-        v-if="mode === 'list'"
         type="button"
         class="ui-button ui-button-primary"
         data-testid="new-recurring-journal"
@@ -729,21 +729,16 @@ watch(
     </div>
 
     <div class="mt-4 space-y-3">
-      <Notice v-if="loadError" kind="error" :message="loadError" />
-      <Notice v-if="errorText" kind="error" :message="errorText" />
-      <Notice v-if="statusText" kind="status" :message="statusText" />
-      <Notice
-        v-if="(lock.blocked.value || lock.state.value === 'lost') && lock.message.value"
-        kind="error"
-        :message="lock.message.value"
-      />
+      <Notice v-if="loadError && mode === 'list'" kind="error" :message="loadError" />
+      <Notice v-if="errorText && mode === 'list'" kind="error" :message="errorText" />
+      <Notice v-if="statusText && mode === 'list'" kind="status" :message="statusText" />
     </div>
 
-    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">
+    <p v-if="loading && mode === 'list' && !journals.length" class="mt-6 text-sm text-muted-foreground">
       {{ t('recurringJournalsLoading') }}
     </p>
 
-    <template v-else-if="mode === 'list'">
+    <template v-else>
       <p
         v-if="!journals.length"
         class="mt-6 rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground"
@@ -810,10 +805,81 @@ watch(
       </div>
     </template>
 
-    <section
-      v-else-if="mode === 'create' || mode === 'edit'"
-      class="ui-card mt-6 bg-card p-5"
+    <UiRecordDrawer
+      :open="mode !== 'list'"
+      :default-wide="mode === 'create' || mode === 'edit'"
+      :label="mode === 'show' ? (detail?.name || t('recurringJournalsUntitled')) : t(mode === 'edit' ? 'recurringJournalsEditTitle' : 'recurringJournalsNewTitle')"
+      :title="mode === 'show' ? (detail?.name || t('recurringJournalsUntitled')) : t(mode === 'edit' ? 'recurringJournalsEditTitle' : 'recurringJournalsNewTitle')"
+      :subtitle="mode === 'show' && detail ? `${t('recurringJournalsShowTitle')}${detail.memo ? ` — ${detail.memo}` : ''}` : undefined"
+      test-id="recurring-journal-drawer"
+      @close="cancel"
     >
+      <template v-if="mode === 'show' && detail" #toolbar>
+        <button
+          type="button"
+          class="ui-button ui-button-outline ui-button-sm"
+          data-testid="recurring-journal-edit"
+          @click="openEdit(detail)"
+        >
+          {{ t('recurringJournalsEdit') }}
+        </button>
+        <button
+          v-if="detail.is_active"
+          type="button"
+          class="ui-button ui-button-outline ui-button-sm"
+          data-testid="recurring-journal-generate"
+          :disabled="busy || lock.blocked.value"
+          @click="generateNow"
+        >
+          {{ t('recurringJournalsGenerateNow') }}
+        </button>
+        <button
+          v-if="detail.is_active"
+          type="button"
+          class="ui-button ui-button-outline ui-button-sm"
+          data-testid="recurring-journal-pause"
+          :disabled="busy"
+          @click="setActive(false)"
+        >
+          {{ t('recurringJournalsPause') }}
+        </button>
+        <button
+          v-else-if="detail.next_run_date"
+          type="button"
+          class="ui-button ui-button-outline ui-button-sm"
+          data-testid="recurring-journal-resume"
+          :disabled="busy"
+          @click="setActive(true)"
+        >
+          {{ t('recurringJournalsResume') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex h-8 items-center rounded-md border border-destructive px-2.5 text-xs font-medium text-destructive"
+          data-testid="recurring-journal-delete"
+          :disabled="busy"
+          @click="remove(detail)"
+        >
+          {{ t('recurringJournalsDelete') }}
+        </button>
+      </template>
+
+      <div class="mb-4 space-y-3">
+        <Notice v-if="loadError" kind="error" :message="loadError" />
+        <Notice v-if="errorText" kind="error" :message="errorText" />
+        <Notice v-if="statusText" kind="status" :message="statusText" />
+        <Notice
+          v-if="(lock.blocked.value || lock.state.value === 'lost') && lock.message.value"
+          kind="error"
+          :message="lock.message.value"
+        />
+      </div>
+
+      <p v-if="loading" class="text-sm text-muted-foreground">
+        {{ t('recurringJournalsLoading') }}
+      </p>
+
+      <section v-else-if="mode === 'create' || mode === 'edit'">
       <form data-testid="recurring-journal-form" @submit.prevent="save">
 
         <div class="mt-4 grid gap-4 sm:grid-cols-2">
@@ -1103,73 +1169,16 @@ watch(
       </form>
     </section>
 
-    <section v-else-if="mode === 'show' && detail" class="mt-6">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p class="text-sm text-muted-foreground">
-            {{ t('recurringJournalsShowTitle') }}{{ detail.memo ? ` — ${detail.memo}` : '' }}
-          </p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            class="ui-button ui-button-outline h-9"
-            data-testid="recurring-journal-edit"
-            @click="openEdit(detail)"
-          >
-            {{ t('recurringJournalsEdit') }}
-          </button>
-          <button
-            v-if="detail.is_active"
-            type="button"
-            class="ui-button ui-button-outline h-9"
-            data-testid="recurring-journal-generate"
-            :disabled="busy || lock.blocked.value"
-            @click="generateNow"
-          >
-            {{ t('recurringJournalsGenerateNow') }}
-          </button>
-          <button
-            v-if="detail.is_active"
-            type="button"
-            class="ui-button ui-button-outline h-9"
-            data-testid="recurring-journal-pause"
-            :disabled="busy"
-            @click="setActive(false)"
-          >
-            {{ t('recurringJournalsPause') }}
-          </button>
-          <button
-            v-else-if="detail.next_run_date"
-            type="button"
-            class="ui-button ui-button-outline h-9"
-            data-testid="recurring-journal-resume"
-            :disabled="busy"
-            @click="setActive(true)"
-          >
-            {{ t('recurringJournalsResume') }}
-          </button>
-          <button
-            type="button"
-            class="inline-flex h-9 items-center rounded-md border border-destructive px-3 text-sm text-destructive"
-            data-testid="recurring-journal-delete"
-            :disabled="busy"
-            @click="remove(detail)"
-          >
-            {{ t('recurringJournalsDelete') }}
-          </button>
-        </div>
-      </div>
-
+    <section v-else-if="mode === 'show' && detail">
       <p
         v-if="detail.paused_reason"
-        class="mt-4 rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm"
+        class="rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm"
         data-testid="recurring-journal-paused-reason"
       >
         {{ t(detail.is_active ? 'recurringJournalsNeedsAttention' : 'recurringJournalsPausedReason') }}: {{ detail.paused_reason }}
       </p>
 
-      <dl class="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+      <dl class="mt-4 grid grid-cols-2 gap-4 md:grid-cols-4">
         <div>
           <dt class="text-sm text-muted-foreground">{{ t('recurringJournalsFrequency') }}</dt>
           <dd class="text-lg font-semibold">{{ frequencyLabel(detail.frequency) }}</dd>
@@ -1278,5 +1287,6 @@ watch(
         </button>
       </div>
     </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

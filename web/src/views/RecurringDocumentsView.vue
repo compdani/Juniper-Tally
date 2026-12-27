@@ -7,6 +7,7 @@ import UiPagination from '@/components/ui/UiPagination.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import "@/styles/sales.css"
 import UiAccountCombo from '@/components/ui/UiAccountCombo'
 import UiCombo from '@/components/ui/UiCombo.vue'
@@ -952,9 +953,8 @@ watch(
 
 <template>
   <AppShell>
-    <RouterLink v-if="mode !== 'list'" :to="{ name: 'recurring', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" />{{ t('recurringDocumentsTitle') }}</RouterLink>
-    <UiPageHeader :title="mode === 'list' ? t('recurringDocumentsTitle') : mode === 'create' ? (kind === 'bill' ? t('recurringDocumentsNewBillTitle') : t('recurringDocumentsNewInvoiceTitle')) : mode === 'edit' ? t('recurringDocumentsEditTitle') : detail?.name || t('recurringDocumentsTitle')" :description="mode === 'list' ? t('recurringDocumentsIntro') : mode === 'show' && detail ? `${t(detail.document_type === 'invoice' ? 'recurringDocumentsShowInvoice' : 'recurringDocumentsShowBill')} · ${contactLabel(detail)}` : undefined">
-      <div v-if="mode === 'list'" class="flex flex-wrap gap-2">
+    <UiPageHeader :title="t('recurringDocumentsTitle')" :description="t('recurringDocumentsIntro')">
+      <div class="flex flex-wrap gap-2">
         <button
           type="button"
           class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium"
@@ -972,75 +972,19 @@ watch(
           <UiIcon name="plus" /> {{ t('recurringDocumentsNewBill') }}
         </button>
       </div>
-      <div v-if="mode === 'show' && detail" class="flex flex-wrap gap-2">
-        <button
-            v-if="detail.is_active"
-            type="button"
-            class="ui-button ui-button-primary"
-            data-testid="recurring-document-generate"
-            :disabled="busy || lock.blocked.value"
-            @click="generateNow"
-          >
-            {{ t('recurringJournalsGenerateNow') }}
-          </button>
-        <UiRowActions label="Actions" text="Actions" testid="recurring-actions-menu">
-          <button
-            type="button"
-            class="ui-menu-item"
-            data-testid="recurring-document-edit"
-            @click="openEdit(detail)"
-          >
-            {{ t('recurringJournalsEdit') }}
-          </button>
-          <button
-            v-if="detail.is_active"
-            type="button"
-            class="ui-menu-item"
-            data-testid="recurring-document-pause"
-            :disabled="busy"
-            @click="setActive(false)"
-          >
-            {{ t('recurringJournalsPause') }}
-          </button>
-          <button
-            v-else-if="detail.next_run_date"
-            type="button"
-            class="ui-menu-item"
-            data-testid="recurring-document-resume"
-            :disabled="busy"
-            @click="setActive(true)"
-          >
-            {{ t('recurringJournalsResume') }}
-          </button>
-          <button
-            type="button"
-            class="ui-menu-item"
-            data-testid="recurring-document-delete"
-            :disabled="busy"
-            @click="remove(detail)"
-          >
-            {{ t('recurringJournalsDelete') }}
-          </button>
-        </UiRowActions>
-      </div>
     </UiPageHeader>
 
     <div class="mt-4 space-y-3">
-      <Notice v-if="loadError" kind="error" :message="loadError" />
-      <Notice v-if="errorText" kind="error" :message="errorText" />
-      <Notice v-if="statusText" kind="status" :message="statusText" />
-      <Notice
-        v-if="(lock.blocked.value || lock.state.value === 'lost') && lock.message.value"
-        kind="error"
-        :message="lock.message.value"
-      />
+      <Notice v-if="loadError && mode === 'list'" kind="error" :message="loadError" />
+      <Notice v-if="errorText && mode === 'list'" kind="error" :message="errorText" />
+      <Notice v-if="statusText && mode === 'list'" kind="status" :message="statusText" />
     </div>
 
-    <p v-if="loading" class="mt-6 text-sm text-muted-foreground">
+    <p v-if="loading && mode === 'list' && !documents.length" class="mt-6 text-sm text-muted-foreground">
       {{ t('recurringDocumentsLoading') }}
     </p>
 
-    <template v-else-if="mode === 'list'">
+    <template v-else>
       <label class="mt-6 block max-w-[220px] text-sm font-medium">
         {{ t('recurringDocumentsType') }}
         <select
@@ -1116,10 +1060,83 @@ watch(
       />
     </template>
 
-    <section
-      v-else-if="mode === 'create' || mode === 'edit'"
-      class="mt-6 ui-card bg-card p-5"
+    <UiRecordDrawer
+      :open="mode !== 'list'"
+      :default-wide="mode === 'create' || mode === 'edit'"
+      :label="mode === 'create' ? (kind === 'bill' ? t('recurringDocumentsNewBillTitle') : t('recurringDocumentsNewInvoiceTitle')) : mode === 'edit' ? t('recurringDocumentsEditTitle') : detail?.name || t('recurringDocumentsTitle')"
+      :title="mode === 'create' ? (kind === 'bill' ? t('recurringDocumentsNewBillTitle') : t('recurringDocumentsNewInvoiceTitle')) : mode === 'edit' ? t('recurringDocumentsEditTitle') : detail?.name || t('recurringDocumentsTitle')"
+      :subtitle="mode === 'show' && detail ? `${t(detail.document_type === 'invoice' ? 'recurringDocumentsShowInvoice' : 'recurringDocumentsShowBill')} · ${contactLabel(detail)}` : undefined"
+      test-id="recurring-document-drawer"
+      @close="cancel"
     >
+      <template v-if="mode === 'show' && detail" #toolbar>
+        <button
+          v-if="detail.is_active"
+          type="button"
+          class="ui-button ui-button-primary ui-button-sm"
+          data-testid="recurring-document-generate"
+          :disabled="busy || lock.blocked.value"
+          @click="generateNow"
+        >
+          {{ t('recurringJournalsGenerateNow') }}
+        </button>
+        <UiRowActions label="Actions" text="Actions" testid="recurring-actions-menu">
+          <button
+            type="button"
+            class="ui-menu-item"
+            data-testid="recurring-document-edit"
+            @click="openEdit(detail)"
+          >
+            {{ t('recurringJournalsEdit') }}
+          </button>
+          <button
+            v-if="detail.is_active"
+            type="button"
+            class="ui-menu-item"
+            data-testid="recurring-document-pause"
+            :disabled="busy"
+            @click="setActive(false)"
+          >
+            {{ t('recurringJournalsPause') }}
+          </button>
+          <button
+            v-else-if="detail.next_run_date"
+            type="button"
+            class="ui-menu-item"
+            data-testid="recurring-document-resume"
+            :disabled="busy"
+            @click="setActive(true)"
+          >
+            {{ t('recurringJournalsResume') }}
+          </button>
+          <button
+            type="button"
+            class="ui-menu-item"
+            data-testid="recurring-document-delete"
+            :disabled="busy"
+            @click="remove(detail)"
+          >
+            {{ t('recurringJournalsDelete') }}
+          </button>
+        </UiRowActions>
+      </template>
+
+      <div class="mb-4 space-y-3">
+        <Notice v-if="loadError" kind="error" :message="loadError" />
+        <Notice v-if="errorText" kind="error" :message="errorText" />
+        <Notice v-if="statusText" kind="status" :message="statusText" />
+        <Notice
+          v-if="(lock.blocked.value || lock.state.value === 'lost') && lock.message.value"
+          kind="error"
+          :message="lock.message.value"
+        />
+      </div>
+
+      <p v-if="loading" class="text-sm text-muted-foreground">
+        {{ t('recurringDocumentsLoading') }}
+      </p>
+
+      <section v-else-if="mode === 'create' || mode === 'edit'">
       <form data-testid="recurring-document-form" @submit.prevent="save">
 
         <div class="mt-4 grid gap-4 sm:grid-cols-2">
@@ -1578,5 +1595,6 @@ watch(
         </button>
       </div>
     </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

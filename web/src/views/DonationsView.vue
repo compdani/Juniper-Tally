@@ -2,8 +2,8 @@
 import { useSalesListSearch } from '@/documents/useSalesListSearch'
 import UiPagination from '@/components/ui/UiPagination.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
-import UiIcon from '@/components/ui/UiIcon.vue'
 import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import UiAccountCombo from '@/components/ui/UiAccountCombo'
 import UiContactCombo from '@/components/ui/UiContactCombo'
 import { comboOptions } from '@/components/ui/comboOptions'
@@ -252,6 +252,10 @@ async function voidDonation(): Promise<void> {
   }
 }
 
+function closeDrawer(): void {
+  void router.push({ name: 'donations', params: { company: slug.value } })
+}
+
 watch(() => route.fullPath, () => void load())
 onMounted(load)
 onBeforeUnmount(() => void lock.release())
@@ -260,102 +264,112 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyDonationsFilters)
 
 <template>
   <AppShell>
-    <RouterLink v-if="isForm || isShow" :to="{ name: 'donations', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" />{{ t('donationsTitle') }}</RouterLink>
-    <UiPageHeader :title="isShow ? current?.donation_no || t('donationsTitle') : isEdit ? t('donationsEditTitle') : isForm ? t('donationsCreateTitle') : t('donationsTitle')" :description="!isForm && !isShow ? t('donationsIntro') : undefined">
+    <UiPageHeader :title="t('donationsTitle')" :description="t('donationsIntro')">
       <RouterLink
-        v-if="!isForm && !isShow"
-        :to="{ name: 'donations-create', params: { company: slug } }"
+        :to="`/${slug}/donations/create`"
         class="ui-button ui-button-primary"
         data-testid="donation-new"
       >
         {{ t('donationsNew') }}
       </RouterLink>
-      <div v-if="isShow && current" class="flex flex-wrap items-center gap-2">
+    </UiPageHeader>
+
+    <div class="mt-4 space-y-3">
+      <Notice v-if="error && !isForm && !isShow" kind="error" :message="error" />
+      <Notice v-if="status && !isForm && !isShow" kind="status" :message="status" />
+    </div>
+
+    <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="searchNow">
+      <label class="text-sm">
+        <span class="block font-medium">{{ t('nonprofitSearch') }}</span>
+        <input v-model="query" type="search" placeholder="Donation # or donor" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="donation-search" @input="scheduleSearch" />
+      </label>
+      <label class="text-sm">
+        <span class="block font-medium">{{ t('nonprofitStatus') }}</span>
+        <select v-model="filterStatus" @change="searchNow" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="donation-status-filter">
+          <option value="">{{ t('nonprofitAllStatuses') }}</option>
+          <option value="draft">Draft</option>
+          <option value="posted">Posted</option>
+          <option value="void">Void</option>
+        </select>
+      </label>
+      <button type="submit" class="h-10 rounded-md border border-border px-4 text-sm" data-testid="donation-filter">{{ t('nonprofitApply') }}</button>
+    </form>
+
+    <div class="mt-4 ui-card overflow-x-auto">
+      <table class="ui-table">
+        <thead class="bg-muted">
+          <tr>
+            <th class="px-4 py-2 text-left">{{ t('donationsNumber') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('donationsDonor') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('donationsDate') }}</th>
+            <th class="px-4 py-2 text-right">{{ t('donationsAmount') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('donationsRestriction') }}</th>
+            <th class="px-4 py-2 text-left">{{ t('nonprofitStatus') }}</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          <tr v-for="row in items" :key="row.id" data-testid="donation-row">
+            <td class="px-4 py-2">
+              <RouterLink :to="{ name: 'donations-show', params: { company: slug, donation: row.id } }" class="text-primary hover:underline whitespace-nowrap">
+                {{ row.donation_no }}
+              </RouterLink>
+            </td>
+            <td class="px-4 py-2">{{ row.contact_name || t('donationsAnonymous') }}</td>
+            <td class="px-4 py-2 whitespace-nowrap">{{ formatDate(row.donation_date) }}</td>
+            <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(row.amount_cents) }}</td>
+            <td class="px-4 py-2"><UiBadge v-if="row.is_restricted" tone="warning">{{ t('donationsRestricted') }}</UiBadge>
+              <span v-else class="text-muted-foreground">{{ t('donationsUnrestricted') }}</span></td>
+            <td class="px-4 py-2"><UiBadge :tone="row.status === 'draft' ? 'neutral' : row.status === 'posted' ? 'positive' : 'danger'">{{ documentStatusLabel(row.status) }}</UiBadge></td>
+          </tr>
+          <tr v-if="!loading && items.length === 0">
+            <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ t('donationsEmpty') }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
+      :page="listMeta.page" :pages="listMeta.total_pages" :disabled="loading"
+      @change="changeDonationsPage"
+    />
+
+    <UiRecordDrawer
+      :open="isForm || isShow"
+      :label="isShow ? current?.donation_no || t('donationsTitle') : isEdit ? t('donationsEditTitle') : t('donationsCreateTitle')"
+      :title="isShow ? current?.donation_no || t('donationsTitle') : isEdit ? t('donationsEditTitle') : t('donationsCreateTitle')"
+      :subtitle="isShow && current ? (current.contact_name || t('donationsAnonymous')) : undefined"
+      test-id="donation-drawer"
+      @close="closeDrawer"
+    >
+      <template v-if="isShow && current" #toolbar>
         <RouterLink
           v-if="current.status === 'draft'"
           :to="{ name: 'donations-edit', params: { company: slug, donation: current.id } }"
-          class="ui-button ui-button-outline"
+          class="ui-button ui-button-outline ui-button-sm"
           data-testid="donation-edit"
         >
           {{ t('nonprofitEdit') }}
         </RouterLink>
-        <button v-if="current.status === 'draft'" type="button" class="ui-button ui-button-primary" :disabled="busy || lock.blocked.value" data-testid="donation-post" @click="post">
+        <button v-if="current.status === 'draft'" type="button" class="ui-button ui-button-primary ui-button-sm" :disabled="busy || lock.blocked.value" data-testid="donation-post" @click="post">
           {{ t('donationsPost') }}
         </button>
-        <button v-if="current.status === 'posted'" type="button" class="rounded-md border border-destructive px-4 py-2 text-sm text-destructive" :disabled="busy || lock.blocked.value" data-testid="donation-void" @click="voidDonation">
+        <button v-if="current.status === 'posted'" type="button" class="inline-flex h-8 items-center rounded-md border border-destructive px-2.5 text-xs font-medium text-destructive" :disabled="busy || lock.blocked.value" data-testid="donation-void" @click="voidDonation">
           {{ t('donationsVoid') }}
         </button>
-      </div>
-    </UiPageHeader>
+      </template>
 
-    <div class="mt-4 space-y-3">
-      <Notice v-if="error" kind="error" :message="error" />
-      <Notice v-if="status" kind="status" :message="status" />
-      <Notice
-        v-if="lock.blocked.value || lock.state.value === 'lost'"
-        kind="error"
-        :message="lock.message.value || t('editLockExpired')"
-      />
-    </div>
-
-    <template v-if="!isForm && !isShow">
-      <form class="mt-6 flex flex-wrap items-end gap-3" @submit.prevent="searchNow">
-        <label class="text-sm">
-          <span class="block font-medium">{{ t('nonprofitSearch') }}</span>
-          <input v-model="query" type="search" placeholder="Donation # or donor" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="donation-search" @input="scheduleSearch" />
-        </label>
-        <label class="text-sm">
-          <span class="block font-medium">{{ t('nonprofitStatus') }}</span>
-          <select v-model="filterStatus" @change="searchNow" class="mt-1 rounded-md border border-border bg-card px-3 py-2" data-testid="donation-status">
-            <option value="">{{ t('nonprofitAllStatuses') }}</option>
-            <option value="draft">Draft</option>
-            <option value="posted">Posted</option>
-            <option value="void">Void</option>
-          </select>
-        </label>
-        <button type="submit" class="h-10 rounded-md border border-border px-4 text-sm" data-testid="donation-filter">{{ t('nonprofitApply') }}</button>
-      </form>
-
-      <div class="mt-4 ui-card overflow-x-auto">
-        <table class="ui-table">
-          <thead class="bg-muted">
-            <tr>
-              <th class="px-4 py-2 text-left">{{ t('donationsNumber') }}</th>
-              <th class="px-4 py-2 text-left">{{ t('donationsDonor') }}</th>
-              <th class="px-4 py-2 text-left">{{ t('donationsDate') }}</th>
-              <th class="px-4 py-2 text-right">{{ t('donationsAmount') }}</th>
-              <th class="px-4 py-2 text-left">{{ t('donationsRestriction') }}</th>
-              <th class="px-4 py-2 text-left">{{ t('nonprofitStatus') }}</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border">
-            <tr v-for="row in items" :key="row.id" data-testid="donation-row">
-              <td class="px-4 py-2">
-                <RouterLink :to="{ name: 'donations-show', params: { company: slug, donation: row.id } }" class="text-primary hover:underline whitespace-nowrap">
-                  {{ row.donation_no }}
-                </RouterLink>
-              </td>
-              <td class="px-4 py-2">{{ row.contact_name || t('donationsAnonymous') }}</td>
-              <td class="px-4 py-2 whitespace-nowrap">{{ formatDate(row.donation_date) }}</td>
-              <td class="px-4 py-2 whitespace-nowrap text-right font-mono">{{ formatCents(row.amount_cents) }}</td>
-              <td class="px-4 py-2"><UiBadge v-if="row.is_restricted" tone="warning">{{ t('donationsRestricted') }}</UiBadge>
-                <span v-else class="text-muted-foreground">{{ t('donationsUnrestricted') }}</span></td>
-              <td class="px-4 py-2"><UiBadge :tone="row.status === 'draft' ? 'neutral' : row.status === 'posted' ? 'positive' : 'danger'">{{ documentStatusLabel(row.status) }}</UiBadge></td>
-            </tr>
-            <tr v-if="!loading && items.length === 0">
-              <td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ t('donationsEmpty') }}</td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="mb-4 space-y-3">
+        <Notice v-if="error" kind="error" :message="error" />
+        <Notice v-if="status" kind="status" :message="status" />
+        <Notice
+          v-if="lock.blocked.value || lock.state.value === 'lost'"
+          kind="error"
+          :message="lock.message.value || t('editLockExpired')"
+        />
       </div>
 
-      <UiPagination v-if="listMeta && listMeta.total_pages > 1" class="mt-4 justify-end"
-        :page="listMeta.page" :pages="listMeta.total_pages" :disabled="loading"
-        @change="changeDonationsPage"
-      />
-    </template>
-
-    <form v-else-if="isForm" class="mt-6 max-w-2xl space-y-4" @submit.prevent="save" data-testid="donation-form">
+      <form v-if="isForm" class="space-y-4" @submit.prevent="save" data-testid="donation-form">
       <label class="block text-sm">
         <span class="font-medium">{{ t('donationsDonor') }}</span>
         <UiContactCombo v-model="form.contact_id" class="ui-field px-3 py-2" data-testid="donation-contact"
@@ -425,7 +439,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyDonationsFilters)
       </div>
     </form>
 
-    <section v-else-if="current" class="mt-6 max-w-2xl space-y-4" data-testid="donation-show">
+    <section v-else-if="current" class="space-y-4" data-testid="donation-show">
       <div class="flex flex-wrap items-center gap-3">
         <UiBadge :tone="current.status === 'posted' ? 'positive' : current.status === 'draft' ? 'warning' : 'neutral'" data-testid="donation-status">{{ documentStatusLabel(current.status) }}</UiBadge>
         <span v-if="current.is_restricted" class="rounded-full border border-warning px-2 py-1 text-xs text-warning-foreground">{{ t('donationsRestricted') }}</span>
@@ -447,5 +461,6 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyDonationsFilters)
       </RouterLink>
 
     </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

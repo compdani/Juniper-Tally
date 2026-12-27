@@ -5,6 +5,7 @@ import SalesLineHeading from '@/documents/SalesLineHeading.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import "@/styles/sales.css"
 import UiAccountCombo from '@/components/ui/UiAccountCombo'
 import UiCombo from '@/components/ui/UiCombo.vue'
@@ -301,25 +302,20 @@ onMounted(loadOptions)
 
 <template>
   <AppShell>
-    <RouterLink v-if="mode !== 'list'" :to="{ name: 'invoice-templates', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" /> Invoice templates</RouterLink>
-    <UiPageHeader :title="mode === 'list' ? 'Invoice templates' : template ? 'Edit invoice template' : 'New invoice template'" :description="mode === 'list' ? 'Reusable sets of line items to auto-fill new invoices.' : undefined">
-      <RouterLink v-if="mode === 'list'" :to="{ name: 'invoice-templates-create', params: { company: slug } }" :class="primary" data-testid="new-invoice-template">
+    <UiPageHeader title="Invoice templates" description="Reusable sets of line items to auto-fill new invoices.">
+      <RouterLink :to="{ name: 'invoice-templates-create', params: { company: slug } }" :class="primary" data-testid="new-invoice-template">
         <UiIcon name="plus" /> New template
       </RouterLink>
     </UiPageHeader>
 
-    <div class="mt-4 space-y-3">
+    <div v-if="mode === 'list'" class="mt-4 space-y-3">
       <Notice v-if="error" kind="error" :message="error" />
       <Notice v-if="notice" kind="status" :message="notice" />
-      <div v-if="lock.blocked.value || lock.state.value === 'lost'" class="rounded-lg border border-warning bg-warning-bg p-4 text-sm text-warning-foreground">
-        <p class="font-medium">This template is being edited elsewhere.</p>
-        <p class="mt-1">{{ lock.message.value }}</p>
-      </div>
     </div>
 
-    <p v-if="loading" class="mt-5 text-sm text-muted-foreground">Loading invoice templates…</p>
+    <p v-if="loading && mode === 'list'" class="mt-5 text-sm text-muted-foreground">Loading invoice templates…</p>
 
-    <section v-else-if="mode === 'list'">
+    <section v-if="!loading || mode !== 'list'">
       <div v-if="rows.length" class="mt-5 ui-card overflow-x-auto sales-card-list">
         <table role="table" class="ui-table" data-testid="invoice-template-table">
           <thead role="rowgroup" class="bg-muted"><tr role="row">
@@ -344,7 +340,25 @@ onMounted(loadOptions)
       <p v-else class="ui-card mt-5 px-4 py-8 text-center text-sm text-muted-foreground">No templates yet.</p>
     </section>
 
-    <form v-else class="mt-5 space-y-4" data-testid="invoice-template-form" @submit.prevent="save">
+    <UiRecordDrawer
+      :open="mode !== 'list'"
+      default-wide
+      :label="template ? 'Edit invoice template' : 'New invoice template'"
+      :title="template ? 'Edit invoice template' : 'New invoice template'"
+      subtitle="Invoice templates"
+      test-id="invoice-template-drawer"
+      @close="router.push({ name: 'invoice-templates', params: { company: slug } })"
+    >
+      <div class="mb-4 space-y-3">
+        <Notice v-if="error" kind="error" :message="error" />
+        <Notice v-if="notice" kind="status" :message="notice" />
+        <div v-if="lock.blocked.value || lock.state.value === 'lost'" class="rounded-lg border border-warning bg-warning-bg p-4 text-sm text-warning-foreground">
+          <p class="font-medium">This template is being edited elsewhere.</p>
+          <p class="mt-1">{{ lock.message.value }}</p>
+        </div>
+      </div>
+      <p v-if="loading" class="text-sm text-muted-foreground">Loading invoice templates…</p>
+    <form v-else class="space-y-4" data-testid="invoice-template-form" @submit.prevent="save">
       <div class="grid gap-4 ui-card bg-card p-4 sm:grid-cols-2">
         <label class="text-sm">Template name
           <input v-model="name" :class="field" required maxlength="255" data-testid="invoice-template-name">
@@ -477,5 +491,6 @@ onMounted(loadOptions)
         <RouterLink :to="{ name: 'invoice-templates', params: { company: slug } }" :class="button">Cancel</RouterLink>
       </div>
     </form>
+    </UiRecordDrawer>
   </AppShell>
 </template>

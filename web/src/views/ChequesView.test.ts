@@ -226,6 +226,29 @@ describe('ChequesView', () => {
     expect(table).toContain('56.50')
     expect(wrapper.get('[data-testid="cheque-status-8"]').text()).toBe('Draft')
     expect(wrapper.get('[data-testid="cheque-status-9"]').text()).toBe('Posted')
+
+    const duplicateLink = wrapper.get('[data-testid="duplicate-cheque-8"]')
+    expect(duplicateLink.text().trim()).toBe('')
+    expect(duplicateLink.attributes('aria-label')).toBe('Duplicate check CHQ-000008')
+    expect(duplicateLink.find('svg').exists()).toBe(true)
+  })
+
+  it('keeps the cheques list mounted while viewing a check in the sidebar and closes back to the list', async () => {
+    const fake = makeFake()
+    const { wrapper, router } = await mountView(fake, '/acme/cheques')
+
+    await router.push('/acme/cheques/8')
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="cheque-table"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cheque-drawer"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="cheque-show"]').text()).toContain('Hydro One')
+
+    await wrapper.get('[data-testid="record-drawer-close"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('cheques')
+    expect(wrapper.find('[data-testid="cheque-drawer"]').exists()).toBe(false)
   })
 
   it('creates a new payee and a new line vendor in the same save', async () => {

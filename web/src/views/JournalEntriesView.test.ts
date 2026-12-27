@@ -380,14 +380,16 @@ describe('JournalEntriesView', () => {
     expect(dialog.element.open).toBe(false)
   })
 
-  it('uses the detail URL and restores the list from its back link', async () => {
+  it('uses the detail URL and restores the list from its drawer close control', async () => {
     const fake = makeFake()
     const { wrapper, router } = await mountView(fake.api, fake.references)
     await openEntry(wrapper, 10)
     expect(router.currentRoute.value.path).toBe('/acme/accounting/journal-entries/10')
-    expect(wrapper.find('[data-testid="journal-list"]').exists()).toBe(false)
-    await wrapper.get('a[href="/acme/accounting/journal-entries"]').trigger('click')
+    expect(wrapper.find('[data-testid="journal-list"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="journal-detail"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="record-drawer-close"]').trigger('click')
     await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/acme/accounting/journal-entries')
     expect(wrapper.find('[data-testid="journal-list"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="journal-detail"]').exists()).toBe(false)
   })

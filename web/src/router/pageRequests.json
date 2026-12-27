@@ -134,12 +134,7 @@
   "/transfers/1"
  ],
  "cheques": [
-  "/cheques?page=1&per_page=25",
-  "/form-options/cheques/accounts",
-  "/form-options/cheques/classifications",
-  "/form-options/cheques/contacts",
-  "/form-options/cheques/locations",
-  "/form-options/cheques/tax-codes"
+  "/cheques?page=1&per_page=25"
  ],
  "cheques-create": [
   "/form-options/cheques/accounts",
@@ -167,11 +162,7 @@
   "/form-options/cheques/tax-codes?editing_id=1"
  ],
  "deposits": [
-  "/deposits?page=1&per_page=25",
-  "/form-options/deposits/accounts",
-  "/form-options/deposits/classifications",
-  "/form-options/deposits/contacts",
-  "/form-options/deposits/locations"
+  "/deposits?page=1&per_page=25"
  ],
  "deposits-create": [
   "/deposits/undeposited-receipts",

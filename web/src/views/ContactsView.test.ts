@@ -218,8 +218,8 @@ describe('ContactsView', () => {
     }
     await open()
     await wrapper.get('#contact-display-name').setValue('Unsaved customer')
-    await wrapper.get('dialog').trigger('cancel')
-    expect(wrapper.find('dialog').exists()).toBe(false)
+    await wrapper.get('[data-testid="record-drawer-close"]').trigger('click')
+    expect(wrapper.find('[data-testid="contact-form"]').exists()).toBe(false)
     await open()
     expect((wrapper.get('#contact-display-name').element as HTMLInputElement).value).toBe('')
   })

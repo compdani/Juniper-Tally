@@ -8,6 +8,7 @@ import UiPagination from '@/components/ui/UiPagination.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiPageHeader from '@/components/ui/UiPageHeader.vue'
+import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import "@/styles/sales.css"
 import UiAccountCombo from '@/components/ui/UiAccountCombo'
 import UiCombo from '@/components/ui/UiCombo.vue'
@@ -765,32 +766,20 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
 
 <template>
   <AppShell>
-    <RouterLink v-if="isForm || isShow" :to="{ name: 'sales-orders', params: { company: slug } }" class="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><UiIcon name="chevron-left" /> {{ t('salesOrdersTitle') }}</RouterLink>
-    <UiPageHeader :title="isCreate ? t('salesOrdersCreateHeading') : isEdit ? t('salesOrdersEditHeading') : isShow ? (current ? `Sales Order ${current.order_no}` : t('salesOrdersTitle')) : t('salesOrdersTitle')" :description="!isForm && !isShow ? t('salesOrdersIntro') : undefined">
+    <UiPageHeader :title="t('salesOrdersTitle')" :description="t('salesOrdersIntro')">
       <RouterLink
-        v-if="!isForm && !isShow"
         :to="{ name: 'sales-orders-create', params: { company: slug } }"
         class="ui-button ui-button-primary"
         data-testid="new-sales-order"
       ><UiIcon name="plus" /> {{ t('salesOrdersNew') }}</RouterLink>
-      <div v-if="isShow && current" class="flex flex-wrap items-center gap-2">
-        <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(current.status)" data-testid="sales-order-show-status">{{ statusLabel(current.status) }}</span>
-        <DocumentPrintButton :company="slug" :path="`sales-orders/${current.id}/print`" :label="t('salesOrdersPrint')" />
-        <button v-if="current.status === 'open' || current.status === 'partial'" type="button" class="ui-button ui-button-primary" data-testid="sales-order-fulfill" @click="startFulfill">{{ t('salesOrdersCreateInvoice') }}</button>
-        <UiRowActions v-if="current.status === 'open' || current.status === 'partial'" label="Actions" text="Actions" testid="sales-order-actions-menu">
-          <RouterLink v-if="current.status === 'open'" :to="{ name: 'sales-orders-edit', params: { company: slug, id: current.id } }" class="ui-menu-item" data-testid="sales-order-edit">{{ t('salesOrdersEdit') }}</RouterLink>
-          <button v-if="current.status === 'open' || current.status === 'partial'" type="button" class="ui-menu-item" data-testid="sales-order-cancel" @click="cancelOrder">{{ t('salesOrdersCancelOrder') }}</button>
-          <button v-if="current.status === 'open' && current.invoices.length === 0" type="button" class="ui-menu-item" data-testid="sales-order-delete" @click="deleteOrder">{{ t('salesOrdersDelete') }}</button>
-        </UiRowActions>
-      </div>
     </UiPageHeader>
 
-    <Notice v-if="loadError" kind="error" :message="loadError" class="mt-4" />
-    <Notice v-if="errorText" kind="error" :message="errorText" class="mt-4" />
-    <Notice v-if="statusText" kind="status" :message="statusText" class="mt-4" />
-    <p v-if="loading" class="mt-5 text-sm text-muted-foreground" role="status">{{ t('salesOrdersLoading') }}</p>
+    <Notice v-if="loadError && !isForm && !isShow" kind="error" :message="loadError" class="mt-4" />
+    <Notice v-if="errorText && !isForm && !isShow" kind="error" :message="errorText" class="mt-4" />
+    <Notice v-if="statusText && !isForm && !isShow" kind="status" :message="statusText" class="mt-4" />
+    <p v-if="loading && !isForm && !isShow" class="mt-5 text-sm text-muted-foreground" role="status">{{ t('salesOrdersLoading') }}</p>
 
-    <section v-else-if="!isForm && !isShow" class="mt-5">
+    <section v-if="!loading || isForm || isShow" class="mt-5">
       <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="searchNow">
         <input v-model="search" type="search" :placeholder="t('salesOrdersSearch')" class="ui-field px-3 py-2 text-sm sm:max-w-md" data-testid="sales-order-search" @input="scheduleSearch">
         <select v-model="statusFilter" class="rounded-md border border-border bg-card px-3 py-2 text-sm" data-testid="sales-order-status-filter" @change="searchNow">
@@ -837,7 +826,37 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
       />
     </section>
 
-    <section v-else-if="isForm" class="mt-5">
+    <UiRecordDrawer
+      :open="isForm || isShow"
+      :default-wide="isForm"
+      :label="isCreate ? t('salesOrdersCreateHeading') : isEdit ? t('salesOrdersEditHeading') : (current ? `Sales Order ${current.order_no}` : t('salesOrdersTitle'))"
+      :title="isCreate ? t('salesOrdersCreateHeading') : isEdit ? t('salesOrdersEditHeading') : (current ? `Sales Order ${current.order_no}` : t('salesOrdersTitle'))"
+      :subtitle="isShow && current ? current.contact_name : t('salesOrdersTitle')"
+      test-id="sales-order-drawer"
+      @close="router.push({ name: 'sales-orders', params: { company: slug } })"
+    >
+      <template v-if="isShow && current" #status>
+        <span class="inline-flex rounded-full px-2 py-0.5 text-xs" :class="statusClass(current.status)" data-testid="sales-order-show-status">{{ statusLabel(current.status) }}</span>
+      </template>
+
+      <template v-if="isShow && current && !loading" #toolbar>
+        <div class="flex flex-wrap items-center gap-2">
+          <DocumentPrintButton :company="slug" :path="`sales-orders/${current.id}/print`" :label="t('salesOrdersPrint')" />
+          <button v-if="current.status === 'open' || current.status === 'partial'" type="button" class="ui-button ui-button-primary" data-testid="sales-order-fulfill" @click="startFulfill">{{ t('salesOrdersCreateInvoice') }}</button>
+          <UiRowActions v-if="current.status === 'open' || current.status === 'partial'" label="Actions" text="Actions" testid="sales-order-actions-menu">
+            <RouterLink v-if="current.status === 'open'" :to="{ name: 'sales-orders-edit', params: { company: slug, id: current.id } }" class="ui-menu-item" data-testid="sales-order-edit">{{ t('salesOrdersEdit') }}</RouterLink>
+            <button v-if="current.status === 'open' || current.status === 'partial'" type="button" class="ui-menu-item" data-testid="sales-order-cancel" @click="cancelOrder">{{ t('salesOrdersCancelOrder') }}</button>
+            <button v-if="current.status === 'open' && current.invoices.length === 0" type="button" class="ui-menu-item" data-testid="sales-order-delete" @click="deleteOrder">{{ t('salesOrdersDelete') }}</button>
+          </UiRowActions>
+        </div>
+      </template>
+
+      <Notice v-if="loadError" kind="error" :message="loadError" class="mb-4" />
+      <Notice v-if="errorText" kind="error" :message="errorText" class="mb-4" />
+      <Notice v-if="statusText" kind="status" :message="statusText" class="mb-4" />
+      <p v-if="loading" class="text-sm text-muted-foreground" role="status">{{ t('salesOrdersLoading') }}</p>
+
+    <section v-else-if="isForm">
       <Notice v-if="formError" kind="error" :message="formError" class="mb-3" />
       <Notice v-if="lock.message.value" kind="error" :message="lock.message.value" class="mb-3" />
       <form class="space-y-5" data-testid="sales-order-form" @submit.prevent="save">
@@ -1144,5 +1163,6 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
 
       <AttachmentsPanel class="mt-6" :slug="slug" document-type="sales_order" :document-id="current.id" />
     </section>
+    </UiRecordDrawer>
   </AppShell>
 </template>

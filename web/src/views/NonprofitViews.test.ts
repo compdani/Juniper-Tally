@@ -268,7 +268,7 @@ describe('nonprofit views', () => {
     await flushPromises()
     await wrapper.get('[data-testid="donation-amount"]').setValue('150.00')
     await selectCombo(wrapper.get('[data-testid="donation-deposit-account"]'), '1')
-    await wrapper.get('form').trigger('submit')
+    await wrapper.get('[data-testid="donation-form"]').trigger('submit')
     await flushPromises()
 
     expect(fake.create).toHaveBeenCalledTimes(1)
@@ -312,7 +312,7 @@ describe('nonprofit views', () => {
     await wrapper.get('[data-testid="member-new-name"]').setValue('New Member')
     await wrapper.get('[data-testid="member-new-country"]').setValue('us')
     await wrapper.get('[data-testid="member-level"]').setValue('1')
-    await wrapper.get('form').trigger('submit')
+    await wrapper.get('[data-testid="member-form"]').trigger('submit')
     await flushPromises()
 
     expect(fake.create).toHaveBeenCalledTimes(1)
@@ -333,7 +333,7 @@ describe('nonprofit views', () => {
     const select = wrapper.get('[data-testid="member-contact"]')
     expect(select.attributes('disabled')).toBeUndefined()
     await selectCombo(select, '6')
-    await wrapper.get('form').trigger('submit')
+    await wrapper.get('[data-testid="member-form"]').trigger('submit')
     await flushPromises()
 
     expect(fake.update).toHaveBeenCalledTimes(1)
