@@ -89,6 +89,8 @@ func (d ColumnMappingDetector) Detect(headers []string, rows []map[string]string
 		}
 	}
 	twoSided := slices.Clone(used)
+	markerCol := detectMarkerColumn(headers, rows)
+	addUsed(markerCol)
 
 	dateCol := matchHeader(headers, dateSynonyms, used, isDate)
 	if dateCol == "" {
@@ -155,13 +157,20 @@ func (d ColumnMappingDetector) Detect(headers []string, rows []map[string]string
 	}
 
 	decimalSep := detectDecimalSeparator(rows, []string{amountCol})
-	flipSign := detectFlipSign(rows, dateCol, amountCol, balanceCol, dateGuess.Format, decimalSep)
+	if markerCol != "" && slices.ContainsFunc(rows, func(row map[string]string) bool {
+		amount, _, _ := ParseAmount(row[amountCol], decimalSep)
+		return amount < 0
+	}) {
+		markerCol = "" // The amounts are already signed.
+	}
+	flipSign := markerCol == "" && detectFlipSign(rows, dateCol, amountCol, balanceCol, dateGuess.Format, decimalSep)
 
 	mapping := ColumnMapping{
 		AmountMode:         AmountModeSingle,
 		DateColumn:         dateCol,
 		DescriptionColumns: descCols,
 		AmountColumn:       amountCol,
+		MarkerColumn:       markerCol,
 		BalanceColumn:      balanceCol,
 		CheckNumberColumn:  checkCol,
 		DateFormat:         dateGuess.Format,
@@ -261,6 +270,40 @@ func isDateCell(value string) bool {
 		_, ok := parseDateAs(cell, format)
 		return ok
 	})
+}
+
+// markerSide reads a DR/CR marker: -1 is money out, 1 is money in and 0 is
+// neither.
+func markerSide(value string) int64 {
+	switch normalizeHeaderLabel(value) {
+	case "dr", "d", "debit", "debits", "withdrawal":
+		return -1
+	case "cr", "c", "credit", "credits", "deposit":
+		return 1
+	}
+	return 0
+}
+
+// detectMarkerColumn finds the column whose every value is a DR/CR marker.
+// Single letters can mean other things, so they need a header that says so or
+// both sides in the column.
+func detectMarkerColumn(headers []string, rows []map[string]string) string {
+	for _, header := range headers {
+		values := sampleColumn(rows, header, len(rows))
+		if len(values) == 0 {
+			continue
+		}
+		sides := map[int64]bool{}
+		words := true
+		for _, value := range values {
+			sides[markerSide(value)] = true
+			words = words && len(normalizeHeaderLabel(value)) > 1
+		}
+		if !sides[0] && (words || len(sides) == 2 || isTwoSidedHeader(header)) {
+			return header
+		}
+	}
+	return ""
 }
 
 func isTwoSidedHeader(header string) bool {

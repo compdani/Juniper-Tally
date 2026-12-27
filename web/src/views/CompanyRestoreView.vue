@@ -12,6 +12,7 @@ const file = ref<File>()
 const dragging = ref(false)
 const confirmedRestore = ref('')
 const operations = ref<BackupOperation[]>([])
+const granted = ref<Record<string, string[]>>({})
 const busy = ref(false)
 const error = ref('')
 let poll: ReturnType<typeof setTimeout> | undefined
@@ -22,6 +23,7 @@ async function load() {
   try {
     const result = await backups.restores()
     if (disposed) return
+    for (const { id } of result) granted.value[id] ??= []
     operations.value = result
     const completed = result.find((operation) => operation.id === confirmedRestore.value && operation.state === 'completed')
     if (completed?.company) {
@@ -76,7 +78,7 @@ async function run(operation: () => Promise<unknown>) {
 }
 
 async function confirm(id: string) {
-  await backups.confirm(id)
+  await backups.confirm(id, granted.value[id] ?? [])
   confirmedRestore.value = id
 }
 
@@ -123,8 +125,20 @@ onUnmounted(() => { disposed = true; clearTimeout(poll) })
           </div>
           <p v-if="record.state === 'preview' && record.preview" class="text-muted-foreground">
             {{ record.preview.matched_users }} of {{ record.preview.referenced_users }} historical users match by email.
-            Existing accounts matched by email retain their company roles. Unmatched activity will be attributed to you.
+            Unmatched activity will be attributed to you.
           </p>
+          <fieldset v-if="record.state === 'preview' && record.preview?.members?.length" class="space-y-2" data-testid="restore-members">
+            <legend class="font-medium">Who else gets access?</legend>
+            <p class="text-muted-foreground">These people had access in this backup. Only the ones you tick can open the restored company.</p>
+            <label v-for="member in record.preview.members" :key="member.id" class="flex items-start gap-2">
+              <input v-model="granted[record.id]" type="checkbox" :value="member.id" class="mt-0.5" />
+              <span class="min-w-0 wrap-break-word">
+                {{ member.name || member.email }}
+                <span class="text-muted-foreground">({{ member.email }}, <span class="capitalize">{{ member.role.replaceAll('_', ' ') }}</span>)</span>
+                <UiBadge v-if="member.removed" tone="warning" class="ml-1">Removed since this backup</UiBadge>
+              </span>
+            </label>
+          </fieldset>
           <p v-if="record.error" class="text-destructive">{{ record.error }}</p>
           <div class="flex flex-wrap gap-2 pt-1">
             <button v-if="record.state === 'preview'" type="button" class="ui-button ui-button-primary ui-button-sm" :disabled="busy"

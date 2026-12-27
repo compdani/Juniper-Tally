@@ -273,3 +273,60 @@ func generatedDepreciationEntry(tx core.App, companyID string, assetID, period s
 		"company = {:company} && asset = {:asset} && period = {:period}",
 		dbx.Params{"company": companyID, "asset": assetID, "period": strings.TrimSpace(period) + "-01"})
 }
+
+// PostedGeneratedDepreciation sums the generated monthly depreciation that is
+// in the ledger, per asset record. The asset's own accumulated depreciation
+// covers only imported amounts and months posted from the asset page. An empty
+// asset returns every asset.
+func PostedGeneratedDepreciation(app core.App, companyID, assetID string) (map[string]int64, error) {
+	var rows []struct {
+		Asset string `db:"asset"`
+		Cents int64  `db:"cents"`
+	}
+	err := app.DB().NewQuery(`
+		SELECT d.asset, CAST(SUM(d.amount_cents) AS INTEGER) AS cents
+		FROM asset_depreciation_entries d
+		JOIN journal_entries j ON j.id = d.journal_entry AND j.company = d.company
+		WHERE d.company = {:company} AND ({:asset} = '' OR d.asset = {:asset})
+		  AND j.is_posted = 1 AND j.voided_at = '' AND j.reversed_by_entry = ''
+		GROUP BY d.asset
+	`).Bind(dbx.Params{"company": companyID, "asset": assetID}).All(&rows)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		out[row.Asset] = row.Cents
+	}
+	return out, nil
+}
+
+// refuseUnpostedDepreciation stops a disposal while a draft still holds this
+// asset's depreciation. Posting that draft later would charge an asset that is
+// already written off.
+func refuseUnpostedDepreciation(tx core.App, asset *core.Record, disposalDate string) error {
+	var months []string
+	err := tx.DB().NewQuery(`
+		SELECT DISTINCT substr(d.period, 1, 7) AS month
+		FROM asset_depreciation_entries d
+		JOIN journal_entries j ON j.id = d.journal_entry AND j.company = d.company
+		WHERE d.company = {:company} AND d.asset = {:asset} AND j.is_posted = 0
+		ORDER BY month
+	`).Bind(dbx.Params{"company": asset.GetString("company"), "asset": asset.Id}).Column(&months)
+	if err != nil || len(months) == 0 {
+		return err
+	}
+	split := slices.IndexFunc(months, func(month string) bool { return month >= disposalDate[:7] })
+	if split < 0 {
+		split = len(months)
+	}
+	var steps []string
+	if split > 0 {
+		steps = append(steps, "Post the depreciation drafts for "+strings.Join(months[:split], ", ")+" first.")
+	}
+	if split < len(months) {
+		steps = append(steps, "Delete the depreciation drafts for "+strings.Join(months[split:], ", ")+
+			" first. They are made again without this asset.")
+	}
+	return fmt.Errorf("%w: %s", ErrDocumentConflict, strings.Join(steps, " "))
+}

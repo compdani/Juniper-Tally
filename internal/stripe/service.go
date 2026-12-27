@@ -303,10 +303,16 @@ func makeCheckout(tx core.App, company, contact *core.Record, generation string)
 		balances = append(balances, balance{invoice.Id, due})
 		invoiceIDs = append(invoiceIDs, invoice.Id)
 	}
-	if request.Amount == 0 {
+	owed, err := ledger.ControlBalances(context.Background(), tx, company, ledger.AgingReceivable, contact.Id, "9999-12-31")
+	if err != nil {
+		return request, err
+	}
+	// Unused credit pays the rest when the payment is recorded.
+	request.Amount -= ledger.UnusedCredit(owed, contact.Id, request.Currency, request.Amount)
+	if request.Amount <= 0 {
 		return request, ErrNoBalance
 	}
-	snapshot, err := json.Marshal([]any{request.Account, generation, request.Currency, request.ReturnURL, balances})
+	snapshot, err := json.Marshal([]any{request.Account, generation, request.Currency, request.ReturnURL, balances, request.Amount})
 	if err != nil {
 		return request, err
 	}

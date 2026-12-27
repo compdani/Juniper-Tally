@@ -48,7 +48,7 @@ func TestReminderTiersUseCompanyDayAndRecheckCustomerConsent(t *testing.T) {
 		}
 		return record
 	}
-	insert("accounts", map[string]any{"public_id": 1, "code": "1200", "name": "Receivables",
+	receivables := insert("accounts", map[string]any{"public_id": 1, "code": "1200", "name": "Receivables",
 		"subtype": "accounts_receivable", "type": "asset", "normal_balance": "debit", "is_active": true, "is_system": true})
 	insert("accounts", map[string]any{"public_id": 2, "code": "4000", "name": "Sales",
 		"subtype": "income", "type": "income", "normal_balance": "credit", "is_active": true})
@@ -113,6 +113,30 @@ func TestReminderTiersUseCompanyDayAndRecheckCustomerConsent(t *testing.T) {
 		if err != nil || eligible {
 			t.Fatalf("cross-tenant eligibility=%t error=%v", eligible, err)
 		}
+	}
+	// Unused credit covers the older invoice and part of the other.
+	entry := insert("journal_entries", map[string]any{"public_id": 901, "entry_no": "CREDIT", "entry_date": "2026-05-02", "is_posted": true, "revision": 1})
+	line := insert("journal_lines", map[string]any{"public_id": 901, "journal_entry": entry.Id, "account": receivables.Id, "contact": contact.Id,
+		"entry_date": "2026-05-02", "is_posted": true, "line_order": 1, "credit_cents": 123556})
+	var texts []string
+	for _, row := range rows {
+		var payload ReminderEmail
+		if err := json.Unmarshal([]byte(row.GetString("payload")), &payload); err != nil {
+			t.Fatal(err)
+		}
+		message, eligible, err := service.reminderMessage(ctx, company.Id, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if eligible {
+			texts = append(texts, message.Text)
+		}
+	}
+	if len(texts) != 1 || !strings.Contains(texts[0], "1,233.56 CAD after 1.00 CAD of your credit") {
+		t.Fatalf("reminders after credit = %q", texts)
+	}
+	if err := app.Delete(line); err != nil {
+		t.Fatal(err)
 	}
 	// A foreign invoice names its own currency, and no copy goes out when the
 	// company hasn't asked for one.

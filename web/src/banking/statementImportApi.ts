@@ -45,6 +45,7 @@ export interface ColumnMapping {
   dateColumn: string
   descriptionColumns: string[]
   amountColumn: string
+  markerColumn: string
   debitColumn: string
   creditColumn: string
   balanceColumn: string

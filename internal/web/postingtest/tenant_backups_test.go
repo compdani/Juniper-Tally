@@ -179,7 +179,13 @@ func TestTenantBackupHTTPDurableWorkflow(t *testing.T) {
 	restorePath := restoresPath + "/" + inspect.ID
 	do(http.MethodGet, restorePath, adminToken, nil, http.StatusNotFound)
 	do(http.MethodPost, restorePath+"/confirm", adminToken, nil, http.StatusNotFound)
-	do(http.MethodPost, restorePath+"/confirm", importerToken, nil, http.StatusAccepted)
+	if len(inspect.Preview.Members) != 2 || inspect.Preview.Members[0].Name == "" {
+		t.Fatalf("restore preview members: %+v", inspect.Preview.Members)
+	}
+	do(http.MethodPost, restorePath+"/confirm", importerToken, []byte(`{"members":["someoneelse0001"]}`), http.StatusBadRequest)
+	// The backed-up company still exists, so IDs in the backup are the same here.
+	choice := []byte(fmt.Sprintf(`{"members":[%q]}`, admin.Id))
+	do(http.MethodPost, restorePath+"/confirm", importerToken, choice, http.StatusAccepted)
 	do(http.MethodPost, restorePath+"/confirm", importerToken, nil, http.StatusAccepted)
 	completed := await(func() backup.Status {
 		return status(do(http.MethodGet, restorePath, importerToken, nil, http.StatusOK))
@@ -188,14 +194,14 @@ func TestTenantBackupHTTPDurableWorkflow(t *testing.T) {
 		t.Fatalf("did not restore into a new company: %+v", completed)
 	}
 	members, err := env.app.FindRecordsByFilter("company_members", "company = {:id}", "", 0, 0, dbx.Params{"id": completed.Company.ID})
-	if err != nil || len(members) != 3 {
+	if err != nil || len(members) != 2 {
 		t.Fatalf("unexpected restore access: %v %v", members, err)
 	}
 	roles := map[string]string{}
 	for _, member := range members {
 		roles[member.GetString("user")] = member.GetString("role")
 	}
-	if roles[importer.Id] != "owner" || roles[env.staff.Id] != "owner" || roles[admin.Id] != "admin" {
+	if roles[importer.Id] != "owner" || roles[admin.Id] != "admin" {
 		t.Fatalf("restored access changed: %v", roles)
 	}
 	var jobsForRestore int

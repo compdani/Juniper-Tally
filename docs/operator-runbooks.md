@@ -206,8 +206,9 @@ for server disaster recovery.
    (`/companies/restore`). Upload the signed archive, review the preview, then
    confirm. Restore creates a separate company. Compare its counts, opening
    and closing balances, audit chain and attachments before anyone uses it.
-   Members whose email matches an account here get their old role in the restored
-   company, including people removed since the backup. Check its member list first.
+   The preview lists members who have an account here and marks people removed
+   since the backup. Only the ones you tick get their old role back. On the command
+   line, name them with `--member <email>`; without it only `--user` gets access.
 3. Credentials and external destinations must be set up independently.
    For cross-installation restore, get the source's public verification key
    with `lineledger backup:public-key` and add it to the target's

@@ -857,6 +857,13 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 		return e.InternalServerError("Couldn't load documents.", err)
 	}
 	fields := strings.Split(fieldsCSV, ",")
+	var depreciation map[string]int64
+	if collection == ledger.CollectionAssets {
+		depreciation, err = ledger.PostedGeneratedDepreciation(e.App, tenant.Company.Id, "")
+		if err != nil {
+			return e.InternalServerError("Couldn't load asset depreciation.", err)
+		}
+	}
 	items := make([]map[string]any, 0, len(records))
 	for _, r := range records {
 		row := map[string]any{
@@ -872,6 +879,9 @@ func listSubledgerDocs(e *core.RequestEvent, policy *access.Access, section auth
 		}
 		for _, f := range fields {
 			row[f] = r.Get(f)
+		}
+		if collection == ledger.CollectionAssets {
+			row["accumulated_depreciation_cents"] = r.GetInt64("accumulated_depreciation_cents") + depreciation[r.Id]
 		}
 		if collection == ledger.CollectionInvoices || collection == ledger.CollectionBills {
 			row["balance_cents"] = r.GetInt64("total_cents") - r.GetInt64("amount_paid_cents") - r.GetInt64("reconciled_cents")

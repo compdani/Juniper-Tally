@@ -274,7 +274,7 @@ func TestBackupRichRoundTrip(t *testing.T) {
 					t.Fatalf("untrusted installation accepted: %v", err)
 				}
 			}
-			created, err := Restore(t.Context(), dest, filename, keys, importer.Id)
+			created, err := Restore(t.Context(), dest, filename, keys, importer.Id, source.owner.Id, source.auditUser.Id)
 			check(t, err)
 			if created.ID == source.company.Id || dest == source.app && created.Slug == source.company.GetString("slug") {
 				t.Fatalf("restored the source identity: %+v", created)
@@ -359,6 +359,27 @@ func TestBackupRichRoundTrip(t *testing.T) {
 		if !bytes.Equal(before, after) {
 			t.Fatal("data or files changed in the source or unrelated company")
 		}
+	}
+}
+
+func TestRestoreAsksBeforeGivingAccess(t *testing.T) {
+	f := richCompany(t)
+	filename, keys := writeExport(t, f.app, f.company.Id)
+	member := findRecord(t, f.app, "company_members", "company = {:c} && user = {:u}", dbx.Params{"c": f.company.Id, "u": f.auditUser.Id})
+	member.Set("active", false)
+	check(t, f.app.Save(member))
+	preview, err := PreviewBundle(t.Context(), f.app, filename, keys)
+	check(t, err)
+	if len(preview.Members) != 2 || preview.Members[0].Email != "matched@example.test" || preview.Members[0].Role != "accountant" ||
+		!preview.Members[0].Removed || preview.Members[1].Removed {
+		t.Fatalf("preview members = %+v", preview.Members)
+	}
+	created, err := Restore(t.Context(), f.app, filename, keys, f.owner.Id)
+	check(t, err)
+	members, err := f.app.FindRecordsByFilter("company_members", "company = {:c}", "", 0, 0, dbx.Params{"c": created.ID})
+	check(t, err)
+	if len(members) != 1 || members[0].GetString("user") != f.owner.Id {
+		t.Fatalf("a removed member got access back: %v", members)
 	}
 }
 
@@ -589,7 +610,7 @@ func TestBackupRestoresFoldersAndInbox(t *testing.T) {
 		}
 	}
 	// The source owner imports it, so the old owner membership is not restored.
-	created, err := Restore(t.Context(), f.app, bundle, keys, f.owner.Id)
+	created, err := Restore(t.Context(), f.app, bundle, keys, f.owner.Id, f.auditUser.Id)
 	check(t, err)
 	find := func(table, filter string) *core.Record {
 		t.Helper()

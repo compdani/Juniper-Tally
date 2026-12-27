@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -67,6 +69,7 @@ func registerBackupCLI(app *pocketbase.PocketBase, operations *backup.Operations
 
 	var user string
 	var dryRun, importSync bool
+	var members []string
 	restore := &cobra.Command{
 		Use: "backup:import bundle.zip", Short: "Restore a signed bundle into a new company", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -89,8 +92,24 @@ func registerBackupCLI(app *pocketbase.PocketBase, operations *backup.Operations
 			if err != nil || !auth.IsStaffEligible(u) {
 				return errors.New("--user must identify an active staff user with verified email")
 			}
+			var granted []string
+			if len(members) > 0 {
+				preview, err := backup.PreviewBundle(cmd.Context(), app, args[0], keys)
+				if err != nil {
+					return err
+				}
+				for _, email := range members {
+					i := slices.IndexFunc(preview.Members, func(member backup.PreviewMember) bool { return strings.EqualFold(member.Email, email) })
+					if i < 0 {
+						return fmt.Errorf("--member %s is not a member in this backup with an account here", email)
+					}
+					if preview.Members[i].Email != u.Email() {
+						granted = append(granted, preview.Members[i].ID)
+					}
+				}
+			}
 			if importSync {
-				result, err := backup.Restore(cmd.Context(), app, args[0], keys, user)
+				result, err := backup.Restore(cmd.Context(), app, args[0], keys, user, granted...)
 				if err != nil {
 					return err
 				}
@@ -105,7 +124,7 @@ func registerBackupCLI(app *pocketbase.PocketBase, operations *backup.Operations
 			if err != nil {
 				return err
 			}
-			status, err := operations.Confirm(app, stage.ID, user)
+			status, err := operations.Confirm(app, stage.ID, user, granted)
 			if err != nil {
 				return err
 			}
@@ -113,6 +132,7 @@ func registerBackupCLI(app *pocketbase.PocketBase, operations *backup.Operations
 		},
 	}
 	restore.Flags().StringVar(&user, "user", "", "staff user ID who will own the restored company")
+	restore.Flags().StringArrayVar(&members, "member", nil, "email of a member who keeps their access; repeat for more (default: only --user gets access)")
 	restore.Flags().BoolVar(&dryRun, "dry-run", false, "inspect the bundle without restoring it")
 	restore.Flags().BoolVar(&importSync, "sync", false, "restore in this process")
 	prune := &cobra.Command{

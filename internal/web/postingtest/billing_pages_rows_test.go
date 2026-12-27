@@ -2208,11 +2208,27 @@ func TestFeatureFixedAssetsRow(t *testing.T) {
 	if !strings.Contains(string(data), `"period":"2026-02"`) {
 		t.Fatalf("depreciation drafts = %s", data)
 	}
+	// A waiting draft would charge the asset after it is written off.
+	disposal23 := `{"disposal_date":"2026-03-01","proceeds_cents":23000,"proceeds_account_id":7001,"gain_loss_account_id":7003}`
+	p.do(t, http.MethodPost, fmt.Sprintf("%s/assets/%d/actions/dispose", p.base, asset.ID), disposal23, p.ownerTok, http.StatusConflict)
+	draft, err := p.app.FindFirstRecordByFilter("journal_entries", "company = {:c} && is_posted = false && entry_date = '2026-02-28'", dbx.Params{"c": p.company.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.service.Execute(context.Background(), p.actor, p.company.Id, ledger.Command{
+		Action: ledger.ActionPost, EntryID: draft.GetInt64("public_id"), Revision: draft.GetInt64("revision"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, data = p.do(t, http.MethodGet, p.base+"/assets", "", p.ownerTok, http.StatusOK)
+	if !strings.Contains(string(data), `"accumulated_depreciation_cents":2000`) {
+		t.Fatalf("register leaves out generated depreciation: %s", data)
+	}
 	_, data = p.do(t, http.MethodPost, fmt.Sprintf("%s/assets/%d/actions/dispose", p.base, asset.ID), `{
 		"disposal_date":"2026-03-01","proceeds_cents":23000,"proceeds_account_id":7001,"gain_loss_account_id":7003
 	}`, p.ownerTok, http.StatusOK)
 	disposal := decodeJSON[ledger.AssetDisposalResult](t, data)
-	if disposal.JournalEntryID == 0 {
+	if disposal.JournalEntryID == 0 || disposal.GainLossCents != 1000 {
 		t.Fatalf("disposal = %+v", disposal)
 	}
 }

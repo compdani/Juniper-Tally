@@ -14,6 +14,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/jobs"
+	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/salesmail"
 )
 
@@ -25,6 +26,7 @@ type invoiceMailData struct {
 	InvoiceID   int64  `db:"invoice_id"`
 	DueDate     string `db:"due_date"`
 	Balance     int64  `db:"balance"`
+	Contact     string `db:"contact"`
 	Recipient   string `db:"email"`
 	Subject     string `db:"subject"`
 	Body        string `db:"body"`
@@ -37,7 +39,7 @@ const invoiceMailJoin = `
 		AND contact.deleted_at = '' AND trim(contact.email) != ''
 `
 const invoiceMailColumns = `COALESCE(NULLIF(c.brand_name, ''), c.name) AS company_name, c.slug, COALESCE(NULLIF(i.currency_code, ''), c.currency_code) AS currency,
-	i.invoice_no, i.public_id AS invoice_id, i.due_date, i.total_cents - i.amount_paid_cents - i.reconciled_cents AS balance, trim(contact.email) AS email`
+	i.invoice_no, i.public_id AS invoice_id, i.due_date, i.total_cents - i.amount_paid_cents - i.reconciled_cents AS balance, i.contact, trim(contact.email) AS email`
 
 func (s *Service) sendReminder(ctx context.Context, lease *jobs.Lease) error {
 	work := lease.Work()
@@ -76,13 +78,24 @@ func (s *Service) reminderMessage(ctx context.Context, company string, payload R
 	if err != nil {
 		return mailDelivery{}, false, err
 	}
+	net, err := ledger.InvoicesAfterCredit(ctx, s.app, companyRecord, invoice.Contact)
+	if err != nil {
+		return mailDelivery{}, false, err
+	}
+	balance := net[payload.InvoiceID]
+	if balance.Due() <= 0 {
+		return mailDelivery{}, false, nil
+	}
 	settings := salesmail.InvoiceSettings(companyRecord)
 	var cc []string
 	if settings.EmailCcSelf && settings.EmailFromAddress != "" {
 		cc = append(cc, settings.EmailFromAddress)
 	}
-	replace := ReminderPlaceholders(invoice.Number, invoice.Balance, invoice.Currency, invoice.DueDate, invoice.CompanyName)
-	amount := centsForEmail(invoice.Balance) + " " + invoice.Currency
+	replace := ReminderPlaceholders(invoice.Number, balance.Due(), invoice.Currency, invoice.DueDate, invoice.CompanyName)
+	amount := centsForEmail(balance.Due()) + " " + invoice.Currency
+	if balance.Credit > 0 {
+		amount += " after " + centsForEmail(balance.Credit) + " " + invoice.Currency + " of your credit"
+	}
 	body := replace.Replace(invoice.Body) + "\n\n" +
 		fmt.Sprintf("Invoice %s — %s outstanding, due %s.\n%s", invoice.Number, amount, invoice.DueDate,
 			s.customerPortalURL(invoice.Slug)+"/invoices/"+strconv.FormatInt(invoice.InvoiceID, 10))

@@ -140,6 +140,11 @@ func (s *Service) RecordStripePayment(ctx context.Context, actor *access.Princip
 			return err
 		}
 
+		credit, err := unusedInvoiceCredit(ctx, tx, tenant.Company, contact.Id)
+		if err != nil {
+			return err
+		}
+
 		commands := NewService(tx, s.authorizer)
 		draft, err := commands.SaveCustomerReceipt(ctx, actor, companyID, CustomerReceiptInput{
 			ContactID: contact.GetInt64("public_id"), ReceiptDate: string(date), DepositToAccountID: accounts.clearing,
@@ -159,8 +164,28 @@ func (s *Service) RecordStripePayment(ctx context.Context, actor *access.Princip
 			return err
 		}
 		result, err = commands.PostCustomerReceipt(ctx, actor, companyID, draft.ID)
-		if err != nil || payment.Fee == 0 {
+		if err != nil {
 			return err
+		}
+		// The checkout asked for the balance after credit, so the credit covers
+		// what is left of the invoices it listed.
+		if credit > 0 {
+			for _, id := range payment.InvoiceIDs {
+				invoice, err := tx.FindFirstRecordByFilter(CollectionInvoices, "company = {:company} && contact = {:contact} && id = {:id} && deleted_at = ''",
+					dbx.Params{"company": companyID, "contact": contact.Id, "id": id})
+				if errors.Is(err, sql.ErrNoRows) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				if _, err := invoiceReconciliation.reconcileInTx(ctx, tx, tenant, contact.Id, invoice.GetInt64("public_id"), time.Now().UTC(), false); err != nil {
+					return err
+				}
+			}
+		}
+		if payment.Fee == 0 {
+			return nil
 		}
 		_, err = commands.V1CreateJournalEntry(ctx, actor, companyID, V1JournalSaveInput{
 			EntryDate: string(date), Memo: "Stripe processing fee (" + payment.IntentID + ")", Post: true,
@@ -172,6 +197,18 @@ func (s *Service) RecordStripePayment(ctx context.Context, actor *access.Princip
 		return err
 	})
 	return result, err
+}
+
+func unusedInvoiceCredit(ctx context.Context, tx core.App, company *core.Record, contact string) (int64, error) {
+	invoices, err := InvoicesAfterCredit(ctx, tx, company, contact)
+	if err != nil {
+		return 0, err
+	}
+	var credit int64
+	for _, invoice := range invoices {
+		credit += invoice.Credit
+	}
+	return credit, nil
 }
 
 func stripeApplications(tx core.App, company *core.Record, contactID string, payment StripePayment) ([]ReceiptApplicationInput, error) {

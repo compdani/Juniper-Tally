@@ -88,6 +88,7 @@ interface MappingDraft {
   dateColumn: string
   descriptionColumn: string
   amountColumn: string
+  markerColumn: string
   debitColumn: string
   creditColumn: string
   balanceColumn: string
@@ -212,6 +213,7 @@ function blankMapping(): MappingDraft {
     dateColumn: '',
     descriptionColumn: '',
     amountColumn: '',
+    markerColumn: '',
     debitColumn: '',
     creditColumn: '',
     balanceColumn: '',
@@ -387,6 +389,7 @@ function seedMapping(result: BankStatementImportResult): void {
       dateColumn: existing.dateColumn,
       descriptionColumn: existing.descriptionColumns?.[0] ?? '',
       amountColumn: existing.amountColumn ?? '',
+      markerColumn: existing.markerColumn ?? '',
       debitColumn: existing.debitColumn ?? '',
       creditColumn: existing.creditColumn ?? '',
       balanceColumn: existing.balanceColumn ?? '',
@@ -414,6 +417,7 @@ function mappingPayload(): ColumnMapping {
     dateColumn: draft.dateColumn,
     descriptionColumns: draft.descriptionColumn ? [draft.descriptionColumn] : [],
     amountColumn: draft.amountMode === 'single' ? draft.amountColumn : '',
+    markerColumn: draft.amountMode === 'single' ? draft.markerColumn : '',
     debitColumn: draft.amountMode === 'debit_credit' ? draft.debitColumn : '',
     creditColumn: draft.amountMode === 'debit_credit' ? draft.creditColumn : '',
     balanceColumn: draft.balanceColumn,
@@ -1974,6 +1978,13 @@ onMounted(() => {
             <div v-if="mapping.amountMode === 'single'">
               <label for="map-amount" class="block text-sm font-medium">{{ t('statementImportAmountColumn') }}</label>
               <select id="map-amount" v-model="mapping.amountColumn" class="ui-field mt-1 h-10 px-3 text-sm" data-testid="map-amount">
+                <option value="">{{ t('statementImportColumnNone') }}</option>
+                <option v-for="header in headers" :key="header" :value="header">{{ header }}</option>
+              </select>
+            </div>
+            <div v-if="mapping.amountMode === 'single'">
+              <label for="map-marker" class="block text-sm font-medium">{{ t('statementImportMarkerColumn') }}</label>
+              <select id="map-marker" v-model="mapping.markerColumn" class="ui-field mt-1 h-10 px-3 text-sm" data-testid="map-marker">
                 <option value="">{{ t('statementImportColumnNone') }}</option>
                 <option v-for="header in headers" :key="header" :value="header">{{ header }}</option>
               </select>

@@ -124,7 +124,15 @@ func RegisterBackupRoutes(r *router.Router[*core.RequestEvent], policy *access.A
 		return backupResult(e, http.StatusOK, status, err)
 	}))
 	r.POST(restores+"/{id}/confirm", staff(func(e *core.RequestEvent, actor *access.Principal) error {
-		status, err := ops.Confirm(e.App, e.Request.PathValue("id"), actor.ActorID)
+		var input struct {
+			Members []string `json:"members"`
+		}
+		if e.Request.ContentLength != 0 {
+			if err := decodeStrictJSON(e, &input); err != nil {
+				return err
+			}
+		}
+		status, err := ops.Confirm(e.App, e.Request.PathValue("id"), actor.ActorID, input.Members)
 		return backupResult(e, http.StatusAccepted, status, err)
 	}))
 	r.DELETE(restores+"/{id}", staff(func(e *core.RequestEvent, actor *access.Principal) error {
@@ -137,6 +145,8 @@ func backupResult(e *core.RequestEvent, status int, body any, err error) error {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return e.NotFoundError("Backup operation not found.", nil)
+	case errors.Is(err, backup.ErrValidation):
+		return e.BadRequestError(backup.ValidationMessage(err), nil)
 	case errors.Is(err, backup.ErrExpired):
 		return e.JSON(http.StatusGone, map[string]string{"message": err.Error()})
 	case errors.Is(err, backup.ErrConflict):

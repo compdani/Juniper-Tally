@@ -14,6 +14,7 @@ import (
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/editlock"
 	"github.com/compdani/lineledger/internal/jobs"
+	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/maintenance"
 )
 
@@ -91,7 +92,7 @@ func listReminders(e *core.RequestEvent, policy *access.Access) error {
 		return e.InternalServerError("Couldn't load payment reminders.", err)
 	}
 	today := workspaceToday(tenant.Company)
-	rows, err := loadDueReminders(e, tenant.Company.Id, today, showOptedOut)
+	rows, err := loadDueReminders(e, tenant.Company, today, showOptedOut)
 	if err != nil {
 		return e.InternalServerError("Couldn't load payment reminders.", err)
 	}
@@ -117,19 +118,33 @@ func listReminders(e *core.RequestEvent, policy *access.Access) error {
 	})
 }
 
-func loadDueReminders(e *core.RequestEvent, companyID string, today time.Time, includeOptedOut bool) ([]reminderRow, error) {
+func loadDueReminders(e *core.RequestEvent, company *core.Record, today time.Time, includeOptedOut bool) ([]reminderRow, error) {
 	var rows []reminderRow
 	include := 0
 	if includeOptedOut {
 		include = 1
 	}
 	err := e.App.DB().NewQuery(reminderDueQuery).Bind(dbx.Params{
-		"company": companyID,
+		"company": company.Id,
 		"today":   today.Format(time.DateOnly),
 		"kind":    maintenance.ReminderEmailKind,
 		"include": include,
 	}).WithContext(e.Request.Context()).All(&rows)
-	return rows, err
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	net, err := ledger.InvoicesAfterCredit(e.Request.Context(), e.App, company, "")
+	if err != nil {
+		return nil, err
+	}
+	due := rows[:0]
+	for _, row := range rows {
+		// Unused credit can cover an invoice that still shows as open.
+		if row.BalanceCents = net[row.InvoiceRecordID].Due(); row.BalanceCents > 0 {
+			due = append(due, row)
+		}
+	}
+	return due, nil
 }
 
 // reminderDueQuery mirrors queueDueReminders: for each open invoice it picks
@@ -190,7 +205,7 @@ func sendReminderNow(e *core.RequestEvent, policy *access.Access) error {
 		return e.NotFoundError("The requested invoice wasn't found.", nil)
 	}
 	today := workspaceToday(tenant.Company)
-	rows, err := loadDueReminders(e, tenant.Company.Id, today, true)
+	rows, err := loadDueReminders(e, tenant.Company, today, true)
 	if err != nil {
 		return e.InternalServerError("Couldn't load payment reminders.", err)
 	}

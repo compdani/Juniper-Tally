@@ -72,6 +72,7 @@ export const statementImportMessages = {
     statementImportDebitColumn: 'Money out (debit)',
     statementImportCreditColumn: 'Money in (credit)',
     statementImportBalanceColumn: 'Running balance (optional)',
+    statementImportMarkerColumn: 'Debit/credit marker column (optional)',
     statementImportCheckColumn: 'Check number (optional)',
     statementImportDateFormat: 'Date format',
     statementImportDecimal: 'Decimal separator',

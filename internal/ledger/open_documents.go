@@ -54,6 +54,72 @@ func ControlBalances(ctx context.Context, app core.App, company *core.Record, ki
 	return out, nil
 }
 
+// UnusedCredit is how much of a contact's open invoices is covered by payments
+// and credit memos that aren't applied to anything. owed comes from
+// ControlBalances. A contact without receivable lines has no credit.
+func UnusedCredit(owed map[ContactCurrency]int64, contact, currency string, open int64) int64 {
+	balance, ok := owed[ContactCurrency{Contact: contact, Currency: currency}]
+	if !ok {
+		return 0
+	}
+	return max(0, open-balance)
+}
+
+// NetInvoice is an open invoice's balance and the unused credit that covers
+// part or all of it.
+type NetInvoice struct {
+	Balance, Credit int64
+}
+
+// Due is what the customer still has to pay on the invoice.
+func (n NetInvoice) Due() int64 { return n.Balance - n.Credit }
+
+// InvoicesAfterCredit nets the open invoices of one contact, or of every
+// contact, against their unused credit. The oldest invoice uses it first, as
+// when settled balances are closed. Keys are invoice record IDs.
+func InvoicesAfterCredit(ctx context.Context, app core.App, company *core.Record, contact string) (map[string]NetInvoice, error) {
+	home := normalizedCompanyHomeCurrency(company)
+	var rows []struct {
+		ID       string `db:"id"`
+		Contact  string `db:"contact"`
+		Currency string `db:"currency"`
+		Balance  int64  `db:"balance"`
+	}
+	err := app.DB().NewQuery(`
+		SELECT id, contact, UPPER(COALESCE(NULLIF(TRIM(currency_code), ''), {:home})) AS currency,
+			CAST(total_cents AS INTEGER) - CAST(amount_paid_cents AS INTEGER) - COALESCE(CAST(reconciled_cents AS INTEGER), 0) AS balance
+		FROM invoices
+		WHERE company = {:company} AND deleted_at = '' AND status IN ('posted', 'partial')
+		  AND ({:contact} = '' OR contact = {:contact})
+		ORDER BY invoice_date, public_id
+	`).Bind(dbx.Params{"company": company.Id, "home": home, "contact": contact}).WithContext(ctx).All(&rows)
+	if err != nil {
+		return nil, fmt.Errorf("load open invoices: %w", err)
+	}
+	owed, err := ControlBalances(ctx, app, company, AgingReceivable, contact, "9999-12-31")
+	if err != nil {
+		return nil, err
+	}
+	credit := map[ContactCurrency]int64{}
+	for _, row := range rows {
+		credit[ContactCurrency{row.Contact, row.Currency}] += max(0, row.Balance)
+	}
+	for key, open := range credit {
+		credit[key] = UnusedCredit(owed, key.Contact, key.Currency, open)
+	}
+	out := make(map[string]NetInvoice, len(rows))
+	for _, row := range rows {
+		if row.Balance <= 0 {
+			continue
+		}
+		key := ContactCurrency{row.Contact, row.Currency}
+		used := min(credit[key], row.Balance)
+		credit[key] -= used
+		out[row.ID] = NetInvoice{Balance: row.Balance, Credit: used}
+	}
+	return out, nil
+}
+
 // OpenDocument is an invoice or vendor bill with a balance on a given date, in
 // the document's own currency.
 type OpenDocument struct {

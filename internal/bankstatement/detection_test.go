@@ -111,3 +111,31 @@ func TestNewestFirstWithinOneDay(t *testing.T) {
 		t.Fatal("sign not detected with one date out of order")
 	}
 }
+
+func TestDebitCreditMarkerColumn(t *testing.T) {
+	for _, tc := range []struct {
+		header, out, in string
+		want            []int64
+	}{
+		{"Type", "45.00,DR", "100.00,CR", []int64{-4500, 10000}},
+		{"Debit/Credit", "45.00,D", "100.00,C", []int64{-4500, 10000}},
+		{"Credit Debit Indicator", "45.00,Debit", "100.00,Credit", []int64{-4500, 10000}},
+		{"Transaction Type", "45.00,DEBIT", "100.00,CREDIT", []int64{-4500, 10000}},
+		// Signed amounts keep their own sign.
+		{"Type", "-45.00,DR", "-5.00,CR", []int64{-4500, -500}},
+		// Not a marker.
+		{"Type", "45.00,Debit card", "100.00,Transfer", []int64{4500, 10000}},
+	} {
+		assertAmounts(t, parseCSVText(t, "Date,Description,Amount,"+tc.header, "2026-01-25,Shop,"+tc.out, "2026-01-26,Pay,"+tc.in), tc.want...)
+	}
+	// A row without a marker is reported, not guessed.
+	mapping := ColumnMapping{DateColumn: "Date", AmountColumn: "Amount", MarkerColumn: "Type"}
+	stmt, err := NewDefaultManager().Parse(strings.NewReader("Date,Amount,Type\n2026-01-25,45.00,DR\n2026-01-26,7.00,\n"), FormatCSV, ParseOptions{Mapping: &mapping})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertAmounts(t, stmt, -4500)
+	if len(stmt.Meta.Diagnostics) != 1 || stmt.Meta.Diagnostics[0].Code != "invalid_marker" {
+		t.Fatalf("diagnostics = %+v", stmt.Meta.Diagnostics)
+	}
+}

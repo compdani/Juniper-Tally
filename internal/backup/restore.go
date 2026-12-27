@@ -33,6 +33,20 @@ type Preview struct {
 	Referenced    int    `json:"referenced_users"`
 	Matched       int    `json:"matched_users"`
 	SchemaVersion int    `json:"schema_version"`
+	// Members had access in the backup and have an account here. They get
+	// access to the restored company only when they are in Granted.
+	Members []PreviewMember `json:"members"`
+	Granted []string        `json:"granted,omitempty"`
+}
+
+// PreviewMember is identified by the user ID used inside the backup.
+type PreviewMember struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Role  string `json:"role"`
+	// Removed means the backed-up company is still here and no longer has them.
+	Removed bool `json:"removed"`
 }
 
 func PreviewBundle(ctx context.Context, app core.App, filename string, trusted []ed25519.PublicKey) (Preview, error) {
@@ -45,8 +59,56 @@ func PreviewBundle(ctx context.Context, app core.App, filename string, trusted [
 		return Preview{}, err
 	}
 	defer a.Close()
+	return previewArchive(ctx, app, tables, a, "")
+}
+
+func previewArchive(ctx context.Context, app core.App, tables map[string]table, a *archive, importer string) (Preview, error) {
 	matches, matched, err := matchUsers(ctx, app, a, "")
-	return Preview{a.manifest.Name, len(matches), matched, a.manifest.Version}, err
+	if err != nil {
+		return Preview{}, err
+	}
+	people := map[string]bundleUser{}
+	err = a.lines(ctx, "users.jsonl", func(raw []byte) error {
+		var u bundleUser
+		if err := decodeJSON(raw, &u); err != nil {
+			return err
+		}
+		people[u.ID] = u
+		return nil
+	})
+	if err != nil {
+		return Preview{}, err
+	}
+	var sourceHere bool
+	if err := app.DB().NewQuery("SELECT EXISTS(SELECT 1 FROM companies WHERE id = {:id} AND deleted_at = '')").
+		Bind(dbx.Params{"id": a.manifest.Company}).WithContext(ctx).Row(&sourceHere); err != nil {
+		return Preview{}, err
+	}
+	preview := Preview{Name: a.manifest.Name, Referenced: len(matches), Matched: matched,
+		SchemaVersion: a.manifest.Version, Members: []PreviewMember{}}
+	err = a.rows(ctx, tables["company_members"], func(r row) error {
+		old := asString(r["user"])
+		user := matches[old]
+		if user == "" || user == importer || r["active"] != true || asString(r["revoked_at"]) != "" {
+			return nil
+		}
+		member := PreviewMember{ID: old, Name: people[old].Name, Email: people[old].Email, Role: asString(r["role"])}
+		if sourceHere {
+			var current bool
+			if err := app.DB().NewQuery("SELECT EXISTS(SELECT 1 FROM company_members WHERE company = {:company} AND user = {:user} AND active = 1 AND revoked_at = '')").
+				Bind(dbx.Params{"company": a.manifest.Company, "user": user}).WithContext(ctx).Row(&current); err != nil {
+				return err
+			}
+			member.Removed = !current
+		}
+		preview.Members = append(preview.Members, member)
+		return nil
+	})
+	if err != nil {
+		return Preview{}, err
+	}
+	slices.SortFunc(preview.Members, func(a, b PreviewMember) int { return strings.Compare(a.Email, b.Email) })
+	return preview, nil
 }
 
 type transaction func(func(core.App) error) error
@@ -57,6 +119,8 @@ type restoredFile struct {
 }
 
 type restoreOptions struct {
+	// Granted lists the backup's user IDs that keep their company access.
+	granted []string
 	// Commit runs after all data and files have been verified, in the same
 	// transaction as the restored company. The worker records its result here.
 	commit func(core.App, Company) error
@@ -64,8 +128,10 @@ type restoreOptions struct {
 	checkpoint func(string) error
 }
 
-func Restore(ctx context.Context, app core.App, filename string, trusted []ed25519.PublicKey, importer string) (Company, error) {
-	return restore(ctx, app, app.RunInTransaction, filename, trusted, importer, restoreOptions{})
+// Restore creates a new company owned by importer. Other members keep their
+// access only when granted names their user ID in the backup.
+func Restore(ctx context.Context, app core.App, filename string, trusted []ed25519.PublicKey, importer string, granted ...string) (Company, error) {
+	return restore(ctx, app, app.RunInTransaction, filename, trusted, importer, restoreOptions{granted: granted})
 }
 
 func restore(ctx context.Context, app core.App, transact transaction, filename string, trusted []ed25519.PublicKey, importer string, options restoreOptions) (_ Company, resultErr error) {
@@ -104,7 +170,7 @@ func restore(ctx context.Context, app core.App, transact transaction, filename s
 		if err != nil || !auth.IsStaffEligible(user) {
 			return errors.New("restoring requires an active staff user with a verified email")
 		}
-		m, err := prepareRemap(ctx, tx, tables, a, importer)
+		m, err := prepareRemap(ctx, tx, tables, a, importer, options.granted)
 		if err != nil {
 			return err
 		}
@@ -126,7 +192,7 @@ func restore(ctx context.Context, app core.App, transact transaction, filename s
 						return err
 					}
 				case "company_members":
-					if r["user"] == importer || r["user"] == "" {
+					if m.skippedMembers[asString(r["id"])] {
 						return nil
 					}
 					if err := validateMembership(r); err != nil {
@@ -246,7 +312,7 @@ func matchUsers(ctx context.Context, app core.App, a *archive, fallback string) 
 	return matches, matched, err
 }
 
-func prepareRemap(ctx context.Context, tx core.App, tables map[string]table, a *archive, importer string) (*remapper, error) {
+func prepareRemap(ctx context.Context, tx core.App, tables map[string]table, a *archive, importer string, granted []string) (*remapper, error) {
 	users, _, err := matchUsers(ctx, tx, a, importer)
 	if err != nil {
 		return nil, err
@@ -269,7 +335,8 @@ func prepareRemap(ctx context.Context, tx core.App, tables map[string]table, a *
 			if name == "company_members" {
 				// An unmatched user falls back to the importer, who gets one owner
 				// membership of their own.
-				if user := users[asString(r["user"])]; user == "" || user == importer {
+				previous := asString(r["user"])
+				if user := users[previous]; user == "" || user == importer || !slices.Contains(granted, previous) {
 					m.skippedMembers[id] = true
 				}
 			}

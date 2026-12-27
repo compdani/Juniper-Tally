@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -217,7 +218,7 @@ func (s *Operations) Stage(ctx context.Context, app core.App, input io.Reader, u
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {
 		return Status{}, err
 	}
-	preview, err := stagePreview(ctx, app, f.Name(), trusted)
+	preview, err := stagePreview(ctx, app, f.Name(), trusted, user)
 	if err != nil {
 		return Status{}, err
 	}
@@ -268,7 +269,7 @@ func (e *stageValidationError) Unwrap() []error {
 // stagePreview is PreviewBundle with its errors classified: a bundle that
 // cannot be read or verified is a validation error; registry and user
 // matching failures stay internal.
-func stagePreview(ctx context.Context, app core.App, filename string, trusted []ed25519.PublicKey) (Preview, error) {
+func stagePreview(ctx context.Context, app core.App, filename string, trusted []ed25519.PublicKey, importer string) (Preview, error) {
 	tables, err := registry(app)
 	if err != nil {
 		return Preview{}, err
@@ -281,8 +282,7 @@ func stagePreview(ctx context.Context, app core.App, filename string, trusted []
 		return Preview{}, &stageValidationError{message: err.Error(), cause: err}
 	}
 	defer a.Close()
-	matches, matched, err := matchUsers(ctx, app, a, "")
-	return Preview{a.manifest.Name, len(matches), matched, a.manifest.Version}, err
+	return previewArchive(ctx, app, tables, a, importer)
 }
 
 // An upload is kept for a week, so one user cannot fill the disk with them.
@@ -320,7 +320,9 @@ func (s *Operations) RestoreStatus(app core.App, id, user string) (Status, error
 	return s.status(app, rec), nil
 }
 
-func (s *Operations) Confirm(app core.App, id, user string) (Status, error) {
+// Confirm queues the restore. granted lists the preview members who keep their
+// access to the restored company.
+func (s *Operations) Confirm(app core.App, id, user string, granted []string) (Status, error) {
 	var status Status
 	err := app.RunInTransaction(func(tx core.App) error {
 		rec, err := findOperation(tx, id, "restore", "requester", user)
@@ -332,6 +334,17 @@ func (s *Operations) Confirm(app core.App, id, user string) (Status, error) {
 			if !rec.GetDateTime("expires_at").Time().After(time.Now()) {
 				return ErrExpired
 			}
+			var preview Preview
+			if err := rec.UnmarshalJSONField("preview", &preview); err != nil {
+				return err
+			}
+			for _, id := range granted {
+				if !slices.ContainsFunc(preview.Members, func(member PreviewMember) bool { return member.ID == id }) {
+					return validationError("choose only people listed in the backup preview")
+				}
+			}
+			preview.Granted = granted
+			rec.Set("preview", preview)
 			if err := queue(tx, rec, RestoreKind); err != nil {
 				return err
 			}
@@ -597,7 +610,12 @@ func (s *Operations) restoreJob(parent context.Context, lease *jobs.Lease) error
 			return fn(tx)
 		})
 	}
+	var preview Preview
+	if err := rec.UnmarshalJSONField("preview", &preview); err != nil {
+		return s.fail(parent, lease, rec, "The backup preview could not be read.", err)
+	}
 	_, err = restore(ctx, s.app, fenced, s.path(name), trusted, rec.GetString("requester"), restoreOptions{
+		granted: preview.Granted,
 		commit: func(tx core.App, result Company) error {
 			if err := ctx.Err(); err != nil {
 				return err

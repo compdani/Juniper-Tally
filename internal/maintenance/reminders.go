@@ -9,6 +9,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/jobs"
+	"github.com/compdani/lineledger/internal/ledger"
 )
 
 const (
@@ -89,9 +90,19 @@ func queueDueReminders(ctx context.Context, tx core.App, company *core.Record, a
 	if err != nil {
 		return err
 	}
+	if len(due) == 0 {
+		return nil
+	}
+	net, err := ledger.InvoicesAfterCredit(ctx, tx, company, "")
+	if err != nil {
+		return err
+	}
 	for _, item := range due {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if net[item.InvoiceID].Due() <= 0 {
+			continue // Unused credit covers it.
 		}
 		if _, err := jobs.Enqueue(tx, jobs.Outbox, jobs.Intent{
 			CompanyID: company.Id, Kind: ReminderEmailKind,

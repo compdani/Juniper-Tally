@@ -345,8 +345,8 @@ func (s *Service) SaveAsset(ctx context.Context, actor *access.Principal, compan
 			}
 			return err
 		}
-		out = projectAssetRecord(txApp, rec)
-		return nil
+		out, err = projectAssetRecord(txApp, rec)
+		return err
 	})
 	if txErr != nil {
 		return AssetResult{}, txErr
@@ -370,8 +370,8 @@ func (s *Service) GetAsset(ctx context.Context, actor *access.Principal, company
 		if err != nil || isRecordSoftDeleted(record) {
 			return ErrDocumentNotFound
 		}
-		out = projectAssetRecord(txApp, record)
-		return nil
+		out, err = projectAssetRecord(txApp, record)
+		return err
 	})
 	if err != nil {
 		return AssetResult{}, err
@@ -433,8 +433,12 @@ func (s *Service) PostAssetDepreciation(ctx context.Context, actor *access.Princ
 			dbx.Params{"company": tenant.Company.Id, "key": depKey},
 		)
 		if existingJE != nil {
+			projected, err := projectAssetRecord(txApp, asset)
+			if err != nil {
+				return err
+			}
 			out = AssetDepreciationResult{
-				Asset:          projectAssetRecord(txApp, asset),
+				Asset:          projected,
 				Period:         period,
 				JournalEntryID: int64(existingJE.GetFloat("public_id")),
 				AlreadyPosted:  true,
@@ -504,8 +508,12 @@ func (s *Service) PostAssetDepreciation(ctx context.Context, actor *access.Princ
 		}); err != nil {
 			return err
 		}
+		projected, err := projectAssetRecord(txApp, asset)
+		if err != nil {
+			return err
+		}
 		out = AssetDepreciationResult{
-			Asset:          projectAssetRecord(txApp, asset),
+			Asset:          projected,
 			Period:         period,
 			AmountCents:    Cents(monthly),
 			JournalEntryID: jePubID,
@@ -592,7 +600,14 @@ func (s *Service) DisposeAsset(ctx context.Context, actor *access.Principal, com
 		}
 
 		cost := int64(asset.GetFloat("cost_cents"))
-		accum := int64(asset.GetFloat("accumulated_depreciation_cents"))
+		if err := refuseUnpostedDepreciation(txApp, asset, string(dispDate)); err != nil {
+			return err
+		}
+		generated, err := PostedGeneratedDepreciation(txApp, tenant.Company.Id, asset.Id)
+		if err != nil {
+			return err
+		}
+		accum := int64(asset.GetFloat("accumulated_depreciation_cents")) + generated[asset.Id]
 		nbv := cost - accum
 		proceeds := int64(input.ProceedsCents)
 		gainLoss := proceeds - nbv // >0 gain (credit), <0 loss (debit)
@@ -640,6 +655,8 @@ func (s *Service) DisposeAsset(ctx context.Context, actor *access.Principal, com
 		}
 		asset.Set("status", "disposed")
 		asset.Set("disposed_at", string(dispDate))
+		// Its whole book value is written off, so nothing is left to depreciate.
+		asset.Set("auto_depreciate", false)
 		if err := txApp.Save(asset); err != nil {
 			return err
 		}
@@ -651,8 +668,12 @@ func (s *Service) DisposeAsset(ctx context.Context, actor *access.Principal, com
 		}); err != nil {
 			return err
 		}
+		projected, err := projectAssetRecord(txApp, asset)
+		if err != nil {
+			return err
+		}
 		out = AssetDisposalResult{
-			Asset:          projectAssetRecord(txApp, asset),
+			Asset:          projected,
 			GainLossCents:  Cents(gainLoss),
 			JournalEntryID: jePubID,
 		}
@@ -664,9 +685,13 @@ func (s *Service) DisposeAsset(ctx context.Context, actor *access.Principal, com
 	return out, nil
 }
 
-func projectAssetRecord(txApp core.App, rec *core.Record) AssetResult {
+func projectAssetRecord(txApp core.App, rec *core.Record) (AssetResult, error) {
+	generated, err := PostedGeneratedDepreciation(txApp, rec.GetString("company"), rec.Id)
+	if err != nil {
+		return AssetResult{}, err
+	}
 	cost := int64(rec.GetFloat("cost_cents"))
-	accum := int64(rec.GetFloat("accumulated_depreciation_cents"))
+	accum := int64(rec.GetFloat("accumulated_depreciation_cents")) + generated[rec.Id]
 	return AssetResult{
 		SourceType:                   rec.GetString("source_type"),
 		SourceID:                     rec.GetInt64("source_id"),
@@ -695,5 +720,5 @@ func projectAssetRecord(txApp core.App, rec *core.Record) AssetResult {
 		Notes:                        rec.GetString("notes"),
 		IsActive:                     rec.GetBool("is_active"),
 		Updated:                      rec.GetString("updated"),
-	}
+	}, nil
 }

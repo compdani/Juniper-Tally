@@ -60,7 +60,7 @@ onMounted(load)
       <div v-if="state.payments_enabled && (state.payable_cents ?? 0) > 0" class="ui-card space-y-4 p-5">
         <p class="text-sm">Paying <span class="font-mono text-base font-semibold tabular-nums">{{ formatCents(state.payable_cents ?? 0) }} USD</span></p>
         <p v-if="usdCredit > 0" class="text-sm text-muted-foreground" data-testid="portal-pay-credit">
-          This pays your open invoices in full. Your {{ formatCents(usdCredit) }} USD credit isn’t taken off. To use it, contact {{ state.company.name }} first.
+          This is after your {{ formatCents(usdCredit) }} USD credit.
         </p>
         <button
           type="button"

@@ -243,6 +243,9 @@ func portalCustomerInvoices(e *core.RequestEvent, policy *access.Access, payment
 	if err != nil {
 		return e.InternalServerError("Couldn't load your balance.", err)
 	}
+	if i := slices.IndexFunc(totals, func(total portalBalance) bool { return total.CurrencyCode == "USD" }); i >= 0 {
+		payable = max(0, payable-totals[i].CreditCents)
+	}
 	return e.JSON(http.StatusOK, portalInvoiceList{
 		Customer:            portalCustomerProjection(contact),
 		Company:             portalCompanyProjection(tenant.Company),
@@ -280,7 +283,7 @@ func portalBalances(e *core.RequestEvent, company *core.Record, contact string, 
 	totals := make([]portalBalance, 0, len(codes)+1)
 	for _, code := range append([]string{home}, slices.Sorted(maps.Keys(codes))...) {
 		balance := portalBalance{CurrencyCode: code, OpenCents: open[code]}
-		balance.CreditCents = max(0, open[code]-owed[ledger.ContactCurrency{Contact: contact, Currency: code}])
+		balance.CreditCents = ledger.UnusedCredit(owed, contact, code, open[code])
 		balance.TotalDueCents = max(0, balance.OpenCents-balance.CreditCents)
 		totals = append(totals, balance)
 	}

@@ -9,8 +9,8 @@ here. This file tracks what was taken, what is left and what is skipped.
 | Juniper Tally version | 0.1.0 |
 | Upstream base | 1.4.4 |
 | Upstream reviewed through | [1.6.0](https://github.com/lineledger/lineledger/releases/tag/v1.6.0), the newest release on 2026-12-27 |
-| Done | 38 items |
-| Open | 26 items, plus 3 known gaps |
+| Done | 39 items |
+| Open | 25 items, plus 2 known gaps |
 
 **US only.** Canadian and Québec payroll, taxes, forms and charity rules, UK VAT,
 and French fixes are out of scope.
@@ -35,15 +35,8 @@ Size: **S** = one or two functions, **M** = several files, **L** = migration plu
 
 | # | Gap |
 |---|---|
-| G1 | Selling or retiring an asset ignores depreciation drafts that aren't posted yet (follow-up to 12). |
-| G2 | A bank file with an unsigned amount and a separate DR/CR marker column imports withdrawals as money in (follow-up to 21). |
-| G3 | Portal online payment charges open invoices in full, even when the customer has unused credit. The page says so (follow-up to 20). |
-
-### Security
-
-| # | From | Item | Size |
-|---|---|---|---|
-| 25 | 1.5.0, 1.6.0 | A restored backup gives every member it lists their old role back when their email matches an account here, including people removed since the backup was made. The preview says how many match but not who. Show the names and let the owner choose. The other half of this item, limits on password prompts, was checked: all four staff prompts allow 5 tries a minute. | S-M |
+| G1 | Book value uses the amount a depreciation draft was generated with. Changing the amount in the draft before posting it isn't picked up. |
+| G2 | A recurring invoice or bill that needs a missing exchange rate is retried daily, and nothing on the schedule says so. Other refusals pause it with the reason. |
 
 ### Strong fit for a US business
 
@@ -90,13 +83,14 @@ Size: **S** = one or two functions, **M** = several files, **L** = migration plu
 | 34 | 1.6.0 | Webhooks, batch requests, metadata | L, migration |
 | 35 | 1.6.0 | Online store support: tax as charged, card payouts (needs 32) | L |
 
-## Not verified
+## Checked, no change needed
 
-- Recurring schedules and reminders: one failure stopping others, catch-up behavior, credits netted from reminders. The code read so far looks sound.
-- Fixed-asset CSV date checks (1.5.5) and other QuickBooks import parsing.
+- One failing recurring schedule doesn't stop the others, and missed dates are caught up.
 - The invited-person sign-up flow (1.5.5).
-- Exactness of restored backups (1.5.0).
-- How the bugs already fixed affected 1099 totals.
+- Restored backups (1.5.0): every column of the full test company was compared with its restored copy. Only identifiers, the web address, the added owner and system actor names in the audit log differ.
+- 1099 totals come from the payments themselves, so the fixed bugs didn't change them. Read, not tested.
+
+Not checked: QuickBooks import parsing beyond fixed-asset dates.
 
 ## Done
 
@@ -113,7 +107,7 @@ Size: **S** = one or two functions, **M** = several files, **L** = migration plu
 | 9 | 1.6.0 | Reconciliation adjustments reverse in the statement's month | `cb995604` | If the books are now locked for the statement's month, the correction is refused. It used to post today instead. |
 | 10 | 1.6.0 | Filed tax periods protected from journals and vendor credit edits | `998eb648` | Any journal line on a tax agency's payable account counts, with or without a tax code, because the return counts it too. |
 | 11 | 1.6.0 | Close settled balance: dates, currencies, release | `998eb648` | Closed amounts are also given back when a manual journal or customer refund uses up the credit. |
-| 12 | 1.6.0 | Depreciation after changing cost, salvage value or life | `998eb648` | Applies to generated drafts and to months posted from the asset page. Selling or retiring an asset still ignores drafts that aren't posted yet. |
+| 12 | 1.6.0 | Depreciation after changing cost, salvage value or life | `998eb648` | Applies to generated drafts and to months posted from the asset page. Posted drafts count in the book value and in the gain or loss. An asset can't be sold or retired while a draft for it is waiting. Not fixed for assets retired before this change. |
 | 13 | 1.6.0 | Funds carried onto every posting | `998eb648` | Covers every document that has a fund, not only sales receipts and expenses. |
 | 14 | 1.6.0 | $0.00 sales allowed | `cb995604` | Covers invoices and sales receipts, not credit memos. A free invoice shows as paid. It gets a journal entry only when there is a discount or stock cost to record. A sale already in the ledger can't be edited down to nothing; it has to be voided. |
 | 15 | 1.6.0 | Bill stock cost keeps the line total | `998eb648` | Stock already received keeps its saved unit cost. Its last unit out takes whatever value is left. |
@@ -121,11 +115,12 @@ Size: **S** = one or two functions, **M** = several files, **L** = migration plu
 | 17 | 1.6.0 | Guards on untracking or moving stock items | `cb995604` |  |
 | 18 | 1.6.0 | Sales reports count invoice discounts and exchange rates | `998eb648` | Applies to purchase reports too. Foreign documents count at the rate they posted at. |
 | 19 | 1.6.0 | Past-date aging ignores later voids | `998eb648` | A document or payment voided later still counts on the earlier date. |
-| 20 | 1.6.0 | Portal total nets credits, one total per currency | `998eb648` | The portal shows one total per currency, less unused credit. Online payment still charges open invoices in full, and the page says so. |
-| 21 | 1.6.0 | Bank file dates, signs and debit/credit columns | `998eb648` | An import with dates like 01/05/2026 throughout now asks for the date order, with the detected columns filled in. Saving a profile avoids the question next time. A separate DR/CR marker column beside an unsigned amount is still not read. |
+| 20 | 1.6.0 | Portal total nets credits, one total per currency | `998eb648` | The portal shows one total per currency, less unused credit. Online payment charges the balance after unused credit, then closes the rest with that credit. Reminders ask for the same net balance and skip invoices the credit covers. |
+| 21 | 1.6.0 | Bank file dates, signs and debit/credit columns | `998eb648` | An import with dates like 01/05/2026 throughout now asks for the date order, with the detected columns filled in. Saving a profile avoids the question next time. A separate DR/CR marker column beside an unsigned amount is read too, and can be chosen by hand. |
 | 22 | 1.6.0 | API updates keep omitted fields | `cb995604` | Only the REST API was affected. `customer_po` on invoices, and `reference` and `payment_method_id` on receipts, are kept too. A credit memo's customer message, which the API can't send, was erased by every API edit and is now kept. Bills and other documents still clear what is left out. |
 | 23 | 1.6.0 | Contact and document currency guard, drained foreign accounts clear | `998eb648` | The guard applies to contacts with a foreign currency; contacts without one can still be billed in any. Leftover value on an emptied foreign account goes to Exchange Gain/Loss for good, but receivables and payables wait until no documents are open in that currency. |
 | 24 | 1.5.0, 1.5.8, 1.5.10 | Payroll hidden from people and keys without payroll access | `6dfd2da3` | API keys never see payroll names or memos. Contact statements and balances, and paychecks imported from QuickBooks, are not masked. |
+| 25 | 1.5.0, 1.6.0 | Restoring a backup asks who gets access | Not committed yet | The preview names each member with an account here and marks people removed since. Nobody but the importer gets access unless ticked, or named with `--member` on the command line. Password prompts already allowed 5 tries a minute. |
 | 26 | 1.6.0 | Refund a sales receipt in one step | `e47e85d8` | The refund posts a credit memo and its refund together, dated and paid from the account you pick. |
 | 28 | 1.6.0 | Email pay statements | `e47e85d8` | Off by default, and does nothing until the server has outgoing mail. Statements can also be sent or resent from a posted run. The PDF isn't password protected. |
 | 29 | 1.6.0 | Delete a voided tax return | `e47e85d8` | Works for voided returns, as it already did for drafts. A deleted return is hidden but its journal entries stay, and its number can be used again. |

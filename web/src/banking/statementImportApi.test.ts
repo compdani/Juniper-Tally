@@ -116,6 +116,7 @@ describe('createBankStatementImportApi', () => {
       debitColumn: '',
       creditColumn: '',
       balanceColumn: '',
+      markerColumn: '',
       checkNumberColumn: '',
       dateFormat: 'Y-m-d',
       decimalSeparator: '.' as const,

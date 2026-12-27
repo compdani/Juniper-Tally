@@ -80,3 +80,24 @@ it('uploads the chosen backup for checking', async () => {
   await flushPromises()
   expect(stage).toHaveBeenCalledExactlyOnceWith(file)
 })
+
+it('restores access only for the people ticked', async () => {
+  vi.spyOn(backups, 'restores').mockResolvedValue([{
+    id: 'r1', state: 'preview', created: '2026-01-01',
+    preview: { name: 'Cedar', referenced_users: 3, matched_users: 2, schema_version: 1, members: [
+      { id: 'u1', name: 'Ada', email: 'ada@example.test', role: 'admin', removed: false },
+      { id: 'u2', name: 'Bo', email: 'bo@example.test', role: 'accountant', removed: true },
+    ] },
+  }])
+  const confirm = vi.spyOn(backups, 'confirm').mockResolvedValue(undefined as never)
+  const { wrapper } = await open(CompanyRestoreView)
+  await flushPromises()
+  const people = wrapper.get('[data-testid="restore-members"]')
+  expect(people.text()).toContain('Removed since this backup')
+  const boxes = people.findAll('input')
+  expect(boxes.map((box) => (box.element as HTMLInputElement).checked)).toEqual([false, false])
+  await boxes[0]!.setValue(true)
+  await wrapper.findAll('button').find((button) => button.text() === 'Restore as a new company')!.trigger('click')
+  await flushPromises()
+  expect(confirm).toHaveBeenCalledExactlyOnceWith('r1', ['u1'])
+})

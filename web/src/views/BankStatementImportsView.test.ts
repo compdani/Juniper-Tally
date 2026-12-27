@@ -394,7 +394,7 @@ describe('BankStatementImportsView', () => {
     const detected = needsMapping({
       mapping: {
         amountMode: 'single', dateColumn: 'Booked', descriptionColumns: ['Label'], amountColumn: 'Total',
-        debitColumn: '', creditColumn: '', balanceColumn: '', checkNumberColumn: '',
+        debitColumn: '', creditColumn: '', balanceColumn: '', markerColumn: 'DC', checkNumberColumn: '',
         dateFormat: 'm/d/y', decimalSeparator: '.', flipSign: true,
       },
     })
@@ -415,7 +415,7 @@ describe('BankStatementImportsView', () => {
     await flushPromises()
     expect(fake.applyMapping).toHaveBeenCalledWith(
       'acme', 9, expect.any(File),
-      expect.objectContaining({ mapping: expect.objectContaining({ dateFormat: 'd/m/y', flipSign: true }) }),
+      expect.objectContaining({ mapping: expect.objectContaining({ dateFormat: 'd/m/y', flipSign: true, markerColumn: 'DC' }) }),
       expect.any(String),
     )
   })

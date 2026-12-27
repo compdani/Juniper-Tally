@@ -2067,6 +2067,9 @@ type plannedAsset struct {
 	expenseAcct *core.Record
 }
 
+// Date pages accept the same range.
+const earliestAssetDate DateOnly = "1900-01-01"
+
 func (s *Service) quickBooksFixedAssetsInTx(
 	ctx context.Context,
 	txApp core.App,
@@ -2136,6 +2139,10 @@ func (s *Service) quickBooksFixedAssetsInTx(
 			}
 			inService = parsed
 		}
+		if acquired < earliestAssetDate || inService < earliestAssetDate {
+			res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: "acquired_date and in_service_date must be 1900 or later."})
+			continue
+		}
 		assetAcct := book.byCode[assetCode]
 		if assetAcct == nil {
 			res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: fmt.Sprintf("Asset account code '%s' not found.", assetCode)})
@@ -2152,6 +2159,10 @@ func (s *Service) quickBooksFixedAssetsInTx(
 		var accumAcct *core.Record
 		if code := strings.TrimSpace(row.AccumDepreciationAccountCode); code != "" {
 			accumAcct = book.byCode[code]
+			if accumAcct == nil {
+				res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: fmt.Sprintf("Accumulated depreciation account code '%s' not found.", code)})
+				continue
+			}
 		}
 		if accum > 0 && accumAcct == nil {
 			res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: "accumulated_depreciation > 0 but accum_depreciation_account_code is missing or unknown."})
@@ -2160,12 +2171,23 @@ func (s *Service) quickBooksFixedAssetsInTx(
 		var expenseAcct *core.Record
 		if code := strings.TrimSpace(row.DepreciationExpenseAccountCode); code != "" {
 			expenseAcct = book.byCode[code]
+			if expenseAcct == nil {
+				res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: fmt.Sprintf("Depreciation expense account code '%s' not found.", code)})
+				continue
+			}
 		}
 		life, hasLife := 0, false
 		if raw := strings.TrimSpace(row.UsefulLifeMonths); raw != "" {
-			if n, err := strconv.Atoi(raw); err == nil && n >= 0 && n <= 1200 {
-				life, hasLife = n, true
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 0 || n > 1200 {
+				res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: fmt.Sprintf("useful_life_months %q must be a whole number from 0 to 1200.", raw)})
+				continue
 			}
+			life, hasLife = n, true
+		}
+		if accum > cost {
+			res.Errors = append(res.Errors, quickbooks.Diagnostic{Row: rowNum, Message: "accumulated_depreciation cannot be more than cost."})
+			continue
 		}
 		net := cost - accum
 		res.Summary.Accepted++

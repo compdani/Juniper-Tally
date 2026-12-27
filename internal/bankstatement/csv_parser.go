@@ -339,6 +339,18 @@ func csvRowAmount(row tabularRow, mapping ColumnMapping, signs sideSigns) (int64
 		}, false
 	}
 
+	if mapping.MarkerColumn != "" {
+		side := markerSide(row.Cells[mapping.MarkerColumn])
+		if side == 0 {
+			return 0, &Diagnostic{
+				Row:     row.Number,
+				Code:    "invalid_marker",
+				Field:   mapping.MarkerColumn,
+				Message: fmt.Sprintf("skipped row %d: %q doesn't say debit or credit", row.Number, row.Cells[mapping.MarkerColumn]),
+			}, false
+		}
+		amount = max(amount, -amount) * side
+	}
 	if mapping.FlipSign {
 		amount = -amount
 	}

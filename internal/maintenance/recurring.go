@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -64,12 +65,64 @@ func (s *Service) recurringForCompany(ctx context.Context, lease *jobs.Lease) er
 			if errors.Is(err, jobs.ErrLeaseLost) {
 				return err
 			}
+			if reason := recurringRefusal(err); reason != "" {
+				// The failed run rolled back, so nothing half-made is left.
+				err = lease.TransactionAsWorker(func(tx core.App, _ *access.Principal) error {
+					return pauseRefusedRecurring(tx, table, id, reason)
+				})
+				if errors.Is(err, jobs.ErrLeaseLost) {
+					return err
+				}
+			}
 			if err != nil {
 				problems = append(problems, err)
 			}
 		}
 	}
 	return errors.Join(problems...)
+}
+
+// recurringRefusals are answers that stay the same until someone changes the
+// schedule or what it uses. A missing exchange rate can still arrive, so that
+// is retried instead.
+var recurringRefusals = []error{
+	ledger.ErrInvalidDocument, ledger.ErrDocumentNotFound, ledger.ErrDocumentConflict, ledger.ErrInvoiceTotal,
+	ledger.ErrInvalidCommand, ledger.ErrInvalidDate, ledger.ErrAmountRange, ledger.ErrInvalidDecimal, ledger.ErrUnbalanced,
+	ledger.ErrInsufficientStock, ledger.ErrInvalidInventory, ledger.ErrInventoryConflict, ledger.ErrItemNotFound,
+	ledger.ErrInvalidAccount, ledger.ErrAccountNotFound, ledger.ErrMissingControlAccount,
+	ledger.ErrInvalidContact, ledger.ErrContactNotFound, ledger.ErrContactCurrencyMismatch,
+	ledger.ErrPeriodLocked, ledger.ErrTaxPeriodFiled,
+}
+
+// recurringRefusal returns the text to show on the schedule, or "" when the
+// error may clear up by itself.
+func recurringRefusal(err error) string {
+	var fields *ledger.V1FieldErrors
+	if errors.As(err, &fields) {
+		return firstJournalIssue(fields)
+	}
+	for _, refusal := range recurringRefusals {
+		if errors.Is(err, refusal) {
+			text := []rune(strings.TrimPrefix(err.Error(), refusal.Error()+": "))
+			text[0] = unicode.ToUpper(text[0])
+			return string(text[:min(len(text), 255)])
+		}
+	}
+	return ""
+}
+
+func pauseRefusedRecurring(tx core.App, table, id, reason string) error {
+	record, err := tx.FindRecordById(table, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !record.GetBool("is_active") || record.GetString("deleted_at") != "" {
+		return nil
+	}
+	return pauseRecurring(tx, record, reason)
 }
 
 type recurringDocumentTemplate struct {

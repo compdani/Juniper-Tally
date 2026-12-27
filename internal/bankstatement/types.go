@@ -176,13 +176,15 @@ type ColumnMapping struct {
 	DateColumn         string   `json:"dateColumn"`
 	DescriptionColumns []string `json:"descriptionColumns"`
 	AmountColumn       string   `json:"amountColumn"`
-	DebitColumn        string   `json:"debitColumn"`
-	CreditColumn       string   `json:"creditColumn"`
-	BalanceColumn      string   `json:"balanceColumn"`
-	CheckNumberColumn  string   `json:"checkNumberColumn"`
-	DateFormat         string   `json:"dateFormat"`
-	DecimalSeparator   string   `json:"decimalSeparator"`
-	FlipSign           bool     `json:"flipSign"`
+	// MarkerColumn says DR or CR beside an amount without a sign.
+	MarkerColumn      string `json:"markerColumn"`
+	DebitColumn       string `json:"debitColumn"`
+	CreditColumn      string `json:"creditColumn"`
+	BalanceColumn     string `json:"balanceColumn"`
+	CheckNumberColumn string `json:"checkNumberColumn"`
+	DateFormat        string `json:"dateFormat"`
+	DecimalSeparator  string `json:"decimalSeparator"`
+	FlipSign          bool   `json:"flipSign"`
 }
 
 // Normalized returns a copy of m with Laravel ColumnMapping::fromArray defaults
@@ -191,6 +193,8 @@ func (m ColumnMapping) Normalized() ColumnMapping {
 	out := m
 	if out.AmountMode != AmountModeDebitCredit {
 		out.AmountMode = AmountModeSingle
+	} else {
+		out.MarkerColumn = ""
 	}
 	if strings.TrimSpace(out.DateFormat) == "" {
 		out.DateFormat = "Y-m-d"
@@ -228,6 +232,7 @@ func (m *ColumnMapping) UnmarshalJSON(data []byte) error {
 		DateColumn         *string  `json:"dateColumn"`
 		DescriptionColumns []string `json:"descriptionColumns"`
 		AmountColumn       *string  `json:"amountColumn"`
+		MarkerColumn       *string  `json:"markerColumn"`
 		DebitColumn        *string  `json:"debitColumn"`
 		CreditColumn       *string  `json:"creditColumn"`
 		BalanceColumn      *string  `json:"balanceColumn"`
@@ -254,6 +259,9 @@ func (m *ColumnMapping) UnmarshalJSON(data []byte) error {
 	}
 	if w.AmountColumn != nil {
 		out.AmountColumn = *w.AmountColumn
+	}
+	if w.MarkerColumn != nil {
+		out.MarkerColumn = *w.MarkerColumn
 	}
 	if w.DebitColumn != nil {
 		out.DebitColumn = *w.DebitColumn

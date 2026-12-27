@@ -4,6 +4,25 @@ Juniper Tally has its own version numbers. They don't follow LineLedger's.
 Changes taken from upstream are tracked in
 [docs/upstream-backports.md](docs/upstream-backports.md).
 
+## Unreleased
+
+### Changed
+
+- Restoring a backup lists the members who have an account here and gives access
+  only to the ones you tick. On the command line, use `--member`.
+- Online payments and invoice reminders ask for the balance after unused credit.
+- An asset can't be sold or retired while a depreciation draft for it is waiting.
+- The QuickBooks fixed-asset import refuses dates before 1900, unreadable useful
+  lives, unknown depreciation accounts and depreciation above cost.
+
+### Fixed
+
+- Automatic depreciation counts in an asset's book value and in the gain or loss
+  when it is sold or retired. Assets already retired keep their old entry, so
+  check any that used automatic depreciation.
+- Bank files with a separate DR/CR column import withdrawals as money out.
+- A recurring invoice or bill that can't be created pauses and shows the reason.
+
 ## 0.1.0
 
 First numbered version of the Go, PocketBase and Vue app. It is based on

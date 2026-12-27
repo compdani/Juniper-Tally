@@ -1,5 +1,13 @@
 import { clientFor } from '@/auth/clients'
 
+export interface BackupMember {
+  id: string
+  name: string
+  email: string
+  role: string
+  removed: boolean
+}
+
 export interface BackupOperation {
   id: string
   state: 'preview' | 'pending' | 'running' | 'ready' | 'completed' | 'failed' | 'cancelled' | 'expired'
@@ -8,7 +16,7 @@ export interface BackupOperation {
   error?: string
   capability?: string
   link_expires?: number
-  preview?: { name: string; referenced_users: number; matched_users: number; schema_version: number }
+  preview?: { name: string; referenced_users: number; matched_users: number; schema_version: number; members?: BackupMember[] }
   company?: { id: string; slug: string; name: string }
 }
 
@@ -62,8 +70,10 @@ export const backups = {
   async stage(file: File): Promise<BackupOperation> {
     return (await request(restorePath, { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: file })).json()
   },
-  async confirm(id: string): Promise<BackupOperation> {
-    return (await request(`${restorePath}/${encodeURIComponent(id)}/confirm`, { method: 'POST' })).json()
+  async confirm(id: string, members: string[]): Promise<BackupOperation> {
+    return (await request(`${restorePath}/${encodeURIComponent(id)}/confirm`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ members }),
+    })).json()
   },
   async cancel(id: string): Promise<void> {
     await request(`${restorePath}/${encodeURIComponent(id)}`, { method: 'DELETE' })

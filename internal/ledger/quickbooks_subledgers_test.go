@@ -490,8 +490,11 @@ func TestQuickBooksSubledgerValidationPreviewAndTenantIsolation(t *testing.T) {
 			{Row: 3, AssetNo: "FA", Name: "Van", AssetAccountCode: "1500", AcquiredDate: "2024-04-01", HasCost: true, CostCents: 0},
 			{Row: 4, AssetNo: "FA", Name: "Van", AssetAccountCode: "9999", AcquiredDate: "2024-04-01", HasCost: true, CostCents: 100},
 			{Row: 5, AssetNo: "FA-1", Name: "Van", AssetAccountCode: "1500", AcquiredDate: "2024-04-01", HasCost: true, CostCents: 500, AccumulatedDepreciationCents: 100, HasAccumulatedDepreciation: true},
+			{Row: 6, AssetNo: "FA-1", Name: "Van", AssetAccountCode: "1500", AcquiredDate: "0202-01-05", HasCost: true, CostCents: 500},
+			{Row: 7, AssetNo: "FA-1", Name: "Van", AssetAccountCode: "1500", AcquiredDate: "2024-04-01", HasCost: true, CostCents: 500, UsefulLifeMonths: "5 years"},
+			{Row: 8, AssetNo: "FA-1", Name: "Van", AssetAccountCode: "1500", AcquiredDate: "2024-04-01", HasCost: true, CostCents: 500, DepreciationExpenseAccountCode: "9999"},
 		}})
-		if err != nil || !badAsset.DryRun || badAsset.Summary.Accepted != 0 || len(badAsset.Errors) != 4 {
+		if err != nil || !badAsset.DryRun || badAsset.Summary.Accepted != 0 || len(badAsset.Errors) != 7 {
 			t.Fatalf("asset preview = %+v, errors=%v, err=%v", badAsset.Summary, badAsset.Errors, err)
 		}
 		if countCompanyRecords(t, env.app, "assets", env.company.Id) != 0 {
