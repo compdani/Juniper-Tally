@@ -119,6 +119,33 @@ func RegisterBankStatementImportRoutes(r *router.Router[*core.RequestEvent], pol
 		result, err := service.CommitBankStatementImport(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
 		return bankStatementResponse(e, http.StatusOK, result, err)
 	}))
+	r.POST(bankStatementImportsPath+"/{id}/undo", bankStatementImportRoute(policy, func(e *core.RequestEvent, tenant *access.AuthorizedTenant, id int64) error {
+		var input ledger.BankStatementUndoInput
+		if e.Request.ContentLength > 0 {
+			if err := decodeStrictJSON(e, &input); err != nil {
+				return err
+			}
+		}
+		input.ImportID = id
+		var result ledger.BankStatementUndoResult
+		err := e.App.RunInTransaction(func(tx core.App) error {
+			importRec, err := tx.FindFirstRecordByFilter(ledger.CollectionBankStatementImports,
+				"company = {:company} && public_id = {:id}", dbxParams("company", tenant.Company.Id, "id", id))
+			if err != nil {
+				return ledger.ErrBankStatementImportNotFound
+			}
+			finish, err := beginStaffActionLease(e, tx, tenant, editlock.ResourceBankStatementImports, importRec.Id)
+			if err != nil {
+				return err
+			}
+			result, err = ledger.NewService(tx, policy).UndoBankStatementImport(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
+			if err != nil || finish == nil {
+				return err
+			}
+			return finish(tx)
+		})
+		return bankStatementLeaseResponse(e, result, err)
+	}))
 	r.POST(APIPrefix+"/companies/{slug}/bank-statement-lines/{id}/record", bankStatementRoute(policy, func(e *core.RequestEvent, tenant *access.AuthorizedTenant) error {
 		id, err := positivePublicID(e.Request.PathValue("id"))
 		if err != nil {
@@ -151,19 +178,22 @@ func RegisterBankStatementImportRoutes(r *router.Router[*core.RequestEvent], pol
 			}
 			return nil
 		})
-		if err != nil {
-			var locked *editlock.Locked
-			var lost *editlock.Lost
-			if errors.As(err, &locked) {
-				return writeStaffLocked(e, locked)
-			}
-			if errors.As(err, &lost) {
-				return e.JSON(http.StatusConflict, map[string]any{"message": lost.Error(), "state": lost.State})
-			}
-			return bankStatementResponse(e, http.StatusOK, nil, err)
-		}
-		return bankStatementResponse(e, http.StatusOK, result, nil)
+		return bankStatementLeaseResponse(e, result, err)
 	}))
+}
+
+// bankStatementLeaseResponse answers an action that needed the import's edit
+// lock, which someone else may hold.
+func bankStatementLeaseResponse(e *core.RequestEvent, result any, err error) error {
+	var locked *editlock.Locked
+	var lost *editlock.Lost
+	if errors.As(err, &locked) {
+		return writeStaffLocked(e, locked)
+	}
+	if errors.As(err, &lost) {
+		return e.JSON(http.StatusConflict, map[string]any{"message": lost.Error(), "state": lost.State})
+	}
+	return bankStatementResponse(e, http.StatusOK, result, err)
 }
 
 func bankStatementRoute(policy *access.Access, run func(*core.RequestEvent, *access.AuthorizedTenant) error) func(*core.RequestEvent) error {
@@ -235,9 +265,12 @@ func bankStatementResponse(e *core.RequestEvent, status int, data any, err error
 	var csvErr *csv.ParseError
 	var unconfirmed *ledger.BankStatementUnconfirmedSuggestionsError
 	var branch *ledger.BankStatementRecordBranchError
+	var undo *ledger.BankStatementUndoError
 	switch {
 	case err == nil:
 		return e.JSON(status, data)
+	case errors.As(err, &undo):
+		return e.Error(http.StatusConflict, undo.Message, nil)
 	case errors.Is(err, ledger.ErrBankStatementImportNotFound), errors.Is(err, ledger.ErrBankStatementLineNotFound), errors.Is(err, ledger.ErrBankImportProfileNotFound):
 		return e.NotFoundError("The requested resource wasn't found.", nil)
 	case errors.As(err, &branch):

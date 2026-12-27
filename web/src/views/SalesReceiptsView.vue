@@ -174,6 +174,7 @@ watch(() => route.fullPath, async (_, __, onCleanup) => {
   loading.value = true
   error.value = ''
   confirming.value = null
+  refunding.value = false
   receipt.value = null
   try {
     if (listing.value) {
@@ -342,6 +343,77 @@ async function act(action: 'post' | 'void' | 'delete'): Promise<void> {
     busy.value = false
   }
 }
+
+const refunding = ref(false)
+const refundError = ref('')
+const refundMethod = ref<'card' | 'cheque'>('card')
+const refundDate = ref('')
+const refundFrom = ref<number | null>(null)
+const refundBank = ref<number | null>(null)
+const refundPaymentMethod = ref<number | null>(null)
+const refundReference = ref('')
+const refundCustomer = ref<number | null>(null)
+const refundCustomers = computed(() => customers.value.filter((row) => row.active))
+const refundAccounts = computed(() => accounts.value.filter((a) => a.active && ['bank', 'undeposited_funds'].includes(a.subtype)))
+const refundBanks = computed(() => refundAccounts.value.filter((a) => a.subtype === 'bank'))
+
+async function openRefund(): Promise<void> {
+  const current = receipt.value
+  if (busy.value || !current) return
+  busy.value = true
+  error.value = ''
+  try {
+    const options = await api.getSalesReceiptOptions(slug.value)
+    accounts.value = options.accounts
+    customers.value = options.customers
+    methods.value = options.payment_methods.filter((row) => row.is_active)
+    refundError.value = ''
+    refundMethod.value = 'card'
+    refundDate.value = options.today
+    refundFrom.value = refundAccounts.value.find((a) => a.id === current.deposit_to_account_id)?.id ?? refundAccounts.value[0]?.id ?? null
+    refundBank.value = refundBanks.value[0]?.id ?? null
+    refundPaymentMethod.value = methods.value.find((row) => row.id === current.payment_method_id)?.id ?? null
+    refundReference.value = ''
+    refundCustomer.value = null
+    refunding.value = true
+  } catch (err) {
+    error.value = describe(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function submitRefund(): Promise<void> {
+  const current = receipt.value
+  if (busy.value || !current) return
+  if (!current.contact_id && !refundCustomer.value) {
+    refundError.value = 'Choose the customer to refund.'
+    return
+  }
+  busy.value = true
+  refundError.value = ''
+  try {
+    if (!await lock.begin(slug.value, 'sales_receipts', current.record_id)) {
+      refundError.value = lock.message.value
+      return
+    }
+    receipt.value = await api.refundSalesReceipt(slug.value, current.id, {
+      method: refundMethod.value,
+      refund_date: refundDate.value,
+      ...(refundMethod.value === 'card' && refundFrom.value ? { deposit_to_account_id: refundFrom.value } : {}),
+      ...(refundMethod.value === 'cheque' && refundBank.value ? { bank_account_id: refundBank.value } : {}),
+      ...(refundMethod.value === 'card' && refundPaymentMethod.value ? { payment_method_id: refundPaymentMethod.value } : {}),
+      ...(refundReference.value.trim() ? { reference: refundReference.value.trim() } : {}),
+      ...(refundCustomer.value ? { contact_id: refundCustomer.value } : {}),
+    }, lock.credentials.value)
+    refunding.value = false
+  } catch (err) {
+    refundError.value = describe(err)
+  } finally {
+    await lock.release()
+    busy.value = false
+  }
+}
 const { scheduleSearch } = useSalesListSearch(applySalesReceiptSearch)
 </script>
 
@@ -355,11 +427,12 @@ const { scheduleSearch } = useSalesListSearch(applySalesReceiptSearch)
       <DocumentPrintButton :company="slug" :path="`sales-receipts/${receipt.id}/print`" v-if="receipt && !form" />
       <div v-if="receipt && !form" class="flex flex-wrap items-center gap-2">
         <UiRowActions label="Actions" text="Actions" testid="sales-receipt-actions-menu">
-          <RouterLink v-if="receipt.status !== 'voided'"
+          <RouterLink v-if="receipt.status !== 'voided' && !receipt.refund"
         :to="{ name: 'sales-receipts-edit', params: { ...params, id: receipt.id } }" class="ui-menu-item">Edit</RouterLink>
           <button v-if="receipt.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy" @click="act('post')">Post</button>
           <button v-if="receipt.status === 'draft'" type="button" class="ui-menu-item" :disabled="busy" @click="confirming = 'delete'">Delete draft</button>
-          <button v-if="receipt.status === 'posted'" type="button" class="ui-menu-item" :disabled="busy" @click="confirming = 'void'">Void</button>
+          <button v-if="receipt.status === 'posted' && !receipt.refund && receipt.total_cents > 0" type="button" class="ui-menu-item" data-testid="refund-sales-receipt" :disabled="busy" @click="openRefund">Refund</button>
+          <button v-if="receipt.status === 'posted' && !receipt.refund" type="button" class="ui-menu-item" :disabled="busy" @click="confirming = 'void'">Void</button>
         </UiRowActions>
       </div>
     </UiPageHeader>
@@ -387,7 +460,7 @@ const { scheduleSearch } = useSalesListSearch(applySalesReceiptSearch)
               <td role="cell" data-card="detail" class="p-3">{{ row.contact_name || 'Cash sale' }}</td>
               <td role="cell" data-card="secondary" class="p-3">{{ row.deposit_account_name }}</td>
               <td role="cell" data-card="amount" class="p-3 whitespace-nowrap text-right tabular-nums">{{ formatCents(row.total_cents) }} {{ row.currency_code }}</td>
-              <td role="cell" data-card="badge" class="p-3 capitalize"><UiBadge :tone="row.status === 'draft' ? 'warning' : row.status === 'posted' ? 'positive' : 'neutral'">{{ documentStatusLabel(row.status) }}</UiBadge></td>
+              <td role="cell" data-card="badge" class="p-3 capitalize"><UiBadge v-if="row.refund" tone="neutral">Refunded</UiBadge><UiBadge v-else :tone="row.status === 'draft' ? 'warning' : row.status === 'posted' ? 'positive' : 'neutral'">{{ documentStatusLabel(row.status) }}</UiBadge></td>
             </tr>
           </tbody>
         </table>
@@ -547,8 +620,18 @@ const { scheduleSearch } = useSalesListSearch(applySalesReceiptSearch)
         <div><dt class="text-muted-foreground">Total</dt><dd class="whitespace-nowrap font-mono text-lg">{{ formatCents(receipt.total_cents) }}</dd></div>
         <div><dt class="text-muted-foreground">Method</dt><dd>{{ receipt.payment_method_name || '—' }}</dd></div>
         <div><dt class="text-muted-foreground">Reference</dt><dd>{{ receipt.reference || '—' }}</dd></div>
-        <div><dt class="text-muted-foreground">Status</dt><dd><UiBadge :tone="receipt.status === 'draft' ? 'warning' : receipt.status === 'posted' ? 'positive' : 'neutral'">{{ documentStatusLabel(receipt.status) }}</UiBadge></dd></div>
+        <div><dt class="text-muted-foreground">Status</dt><dd><UiBadge v-if="receipt.refund" tone="neutral">Refunded</UiBadge><UiBadge v-else :tone="receipt.status === 'draft' ? 'warning' : receipt.status === 'posted' ? 'positive' : 'neutral'">{{ documentStatusLabel(receipt.status) }}</UiBadge></dd></div>
       </dl>
+      <div v-if="receipt.refund" class="rounded-lg border border-border p-4 text-sm" data-testid="sales-receipt-refund">
+        <p>Refunded {{ formatDate(receipt.refund.credit_memo_date) }} with credit memo
+          <RouterLink class="text-primary hover:underline" :to="{ path: `/${slug}/sales/credit-memos/${receipt.refund.credit_memo_id}` }">{{ receipt.refund.credit_memo_no }}</RouterLink>.</p>
+        <ul class="mt-2 space-y-1">
+          <li v-for="refund in receipt.refund.refunds" :key="`${refund.kind}-${refund.id}`" class="flex justify-between gap-4">
+            <span>{{ refund.kind === 'cheque' ? 'Check' : 'Card' }} {{ refund.number }} · {{ formatDate(refund.date) }} · {{ documentStatusLabel(refund.status) }}</span>
+            <span class="tabular-nums">{{ formatCents(refund.amount_cents) }}</span>
+          </li>
+        </ul>
+      </div>
       <div class="ui-card overflow-x-auto">
         <table class="ui-table">
           <thead class="bg-muted"><tr>
@@ -583,6 +666,52 @@ const { scheduleSearch } = useSalesListSearch(applySalesReceiptSearch)
           <button type="button" :class="button" :disabled="busy" @click="confirming = null">Cancel</button>
         </div>
       </div>
+      </UiModal>
+      <UiModal v-if="refunding" :open="true" label="Refund sales receipt" size="lg" @close="refunding = false">
+        <form class="space-y-4 p-5 text-sm sm:p-6" data-testid="sales-receipt-refund-form" @submit.prevent="submitRefund">
+          <h2 class="font-semibold">Refund {{ formatCents(receipt.total_cents) }} {{ receipt.currency_code }}</h2>
+          <p class="text-muted-foreground">This posts a credit memo for the whole receipt, returns its items to stock and records the refund.</p>
+          <Notice kind="error" :message="refundError" />
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label v-if="!receipt.contact_id" class="space-y-1 sm:col-span-2">Customer
+              <UiContactCombo v-model="refundCustomer" data-testid="sales-receipt-refund-customer" :class="field"
+                :options="comboOptions(refundCustomers, (row) => ({ value: row.id, label: row.display_name }), { value: null, label: 'Select a customer', disabled: true })" placeholder="Search customers…"
+              />
+            </label>
+            <label class="space-y-1">Refund by
+              <select v-model="refundMethod" :class="field" data-testid="sales-receipt-refund-method">
+                <option value="card">Card or cash</option>
+                <option value="cheque">Check</option>
+              </select>
+            </label>
+            <label class="space-y-1">Date
+              <input v-model="refundDate" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
+            </label>
+            <label v-if="refundMethod === 'card'" class="space-y-1">Refund from
+              <select v-model="refundFrom" required :class="field">
+                <option v-for="row in refundAccounts" :key="row.id" :value="row.id">{{ row.code }} · {{ row.name }}</option>
+              </select>
+            </label>
+            <label v-if="refundMethod === 'card'" class="space-y-1">Payment method
+              <select v-model="refundPaymentMethod" :class="field"><option :value="null">None</option>
+                <option v-for="row in methods" :key="row.id" :value="row.id">{{ row.name }}</option>
+              </select>
+            </label>
+            <label v-if="refundMethod === 'cheque'" class="space-y-1">Bank account
+              <select v-model="refundBank" required :class="field">
+                <option v-for="row in refundBanks" :key="row.id" :value="row.id">{{ row.code }} · {{ row.name }}</option>
+              </select>
+            </label>
+            <label v-if="refundMethod === 'card'" class="space-y-1">Reference
+              <input v-model="refundReference" maxlength="100" :class="field">
+            </label>
+          </div>
+          <p v-if="refundMethod === 'cheque'" class="text-muted-foreground">The check is saved as a draft for you to print or post.</p>
+          <div class="flex gap-2">
+            <button type="submit" class="ui-button ui-button-primary" :disabled="busy">Record refund</button>
+            <button type="button" :class="button" :disabled="busy" @click="refunding = false">Cancel</button>
+          </div>
+        </form>
       </UiModal>
       <AttachmentsPanel :slug="slug" document-type="sales_receipt" :document-id="receipt.id" />
     </section>

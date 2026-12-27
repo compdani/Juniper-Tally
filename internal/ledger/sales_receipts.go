@@ -77,6 +77,7 @@ type SalesReceiptResult struct {
 	HomeTotalCents     Cents                    `json:"home_total_cents,omitempty"`
 	JournalEntryID     int64                    `json:"journal_entry_id,omitempty"`
 	Updated            string                   `json:"updated"`
+	Refund             *SalesReceiptRefund      `json:"refund,omitempty"`
 	Lines              []SalesReceiptLineResult `json:"lines,omitempty"`
 }
 
@@ -198,6 +199,9 @@ func salesReceiptForSave(app core.App, company, contact *core.Record, input Sale
 			return nil, fmt.Errorf("%w: a voided sales receipt cannot be edited", ErrDocumentConflict)
 		}
 		if err := ensureSalesReceiptUndeposited(app, company.Id, record); err != nil {
+			return nil, err
+		}
+		if err := ensureSalesReceiptNotRefunded(app, company.Id, record); err != nil {
 			return nil, err
 		}
 		return record, nil
@@ -432,6 +436,13 @@ func ReadSalesReceipt(app core.App, record *core.Record, withLines bool) (SalesR
 			result.ContactName = contact.GetString("display_name")
 		}
 	}
+	if result.Status == "posted" {
+		refund, err := readSalesReceiptRefund(app, record)
+		if err != nil {
+			return SalesReceiptResult{}, err
+		}
+		result.Refund = refund
+	}
 	if withLines {
 		company := record.GetString("company")
 		result.DepositAccountName = salesReceiptChoiceLabel(app, company, CollectionAccounts, record.GetString("deposit_to_account"), false)
@@ -500,6 +511,9 @@ func (s *Service) VoidSalesReceipt(ctx context.Context, actor *access.Principal,
 			return nil, fmt.Errorf("%w: only a posted sales receipt can be voided", ErrDocumentConflict)
 		}
 		if err := ensureSalesReceiptUndeposited(app, company, record); err != nil {
+			return nil, err
+		}
+		if err := ensureSalesReceiptNotRefunded(app, company, record); err != nil {
 			return nil, err
 		}
 		now := time.Now().UTC()

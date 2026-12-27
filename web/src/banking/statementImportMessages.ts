@@ -2,7 +2,7 @@ export const statementImportMessages = {
   en: {
     statementImportTitle: 'Import statement',
     statementImportIntro:
-      'Stage a CSV, XLS, XLSX, OFX, QFX, QBO, or PDF statement and map columns when needed. Saved matches stay unposted until you confirm them and commit the import to reconciliation. A committed outflow can pay open bills in the account currency or be recorded as an expense with purchase tax. Other committed lines can be recorded as a journal entry.',
+      'Stage a CSV, XLS, XLSX, OFX, QFX, QBO, or PDF statement and map columns when needed. Saved matches stay unposted until you confirm them and commit the import to reconciliation. A committed outflow can pay open bills in the account currency or be recorded as an expense with purchase tax. A deposit can pay customer invoices. Other committed lines can be recorded as a journal entry.',
     statementImportBack: 'Back to banking',
     statementImportBackToHistory: 'Back to staged imports',
     statementImportAccount: 'Bank account',
@@ -41,6 +41,16 @@ export const statementImportMessages = {
     statementImportStatusReady: 'Ready for review',
     statementImportStatusCommitted: 'Committed',
     statementImportStatusFailed: 'Failed',
+    statementImportStatusUndone: 'Undone',
+    statementImportUndo: 'Undo',
+    statementImportUndoConfirm:
+      'Undo this import? Every entry it added is voided on its own date, and its lines are unticked from any open reconciliation. Entries that were already in your books stay. You can import the file again afterwards.',
+    statementImportUndone:
+      'Import undone. It had added no entries. | Import undone. One entry was voided. | Import undone. {count} entries were voided.',
+    statementImportUndoReturned:
+      'One line on another statement went back to review. | {count} lines on other statements went back to review.',
+    statementImportUndoneNote:
+      'This import was undone. The entries it added were voided. Import the file again to start over.',
     statementImportMappingHeading: 'Map columns',
     statementImportMappingIntro:
       'This statement needs an explicit column mapping. The original file is sent again with the mapping so the staged digest can be checked.',
@@ -122,8 +132,20 @@ export const statementImportMessages = {
     statementImportExpenseRecorded: 'Recorded as expense {expense} (journal {no}).',
     statementImportExpenseReplayed: 'This line was already recorded as expense {expense} (journal {no}).',
     statementImportShowOpenBills: 'Show open bills',
-    statementImportChooseRecordCategory: 'Choose a category or select a bill before recording.',
+    statementImportChooseRecordCategory: 'Choose a category, bill, or invoice before recording.',
     statementImportOpenBills: 'Open bills',
+    statementImportShowOpenInvoices: 'Show open invoices',
+    statementImportOpenInvoices: 'Open invoices',
+    statementImportOpenInvoicesLoading: 'Loading open invoices…',
+    statementImportOpenInvoicesEmpty: 'This contact has no open invoices in the account currency.',
+    statementImportOpenInvoicesHint:
+      'Choose an invoice whose balance matches this deposit, or enter amounts that add up to it exactly.',
+    statementImportOpenInvoiceLine: 'Invoice {invoice} · Due {due} · Open {amount}',
+    statementImportInvoiceInFull: 'Paid in full',
+    statementImportOpenInvoicesNone: 'No invoice',
+    statementImportInvoicesStale: 'An invoice balance changed. Review the open invoices and enter the payment again.',
+    statementImportReceiptRecorded: 'Recorded customer payment {receipt} as journal {no}.',
+    statementImportReceiptReplayed: 'This line was already recorded as customer payment {receipt} (journal {no}).',
     statementImportOpenBillsLoading: 'Loading open bills…',
     statementImportOpenBillsEmpty: 'This payee has no open bills in the account currency.',
     statementImportOpenBillsRetry: 'Try again',

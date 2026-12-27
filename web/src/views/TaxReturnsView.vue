@@ -552,6 +552,23 @@ async function voidReturn(): Promise<void> {
   })
 }
 
+async function deleteReturn(): Promise<void> {
+  const current = detail.value?.return
+  if (!current) return
+  const message = t(current.status === 'draft' ? 'taxDeleteDraftConfirm' : 'taxDeleteVoidedConfirm', { no: current.tax_return_no })
+  if (typeof window !== 'undefined' && !window.confirm(message)) return
+  await perform(async () => {
+    const claimed = await lock.begin(slug.value, 'tax_returns', recordID(current))
+    if (!claimed) return
+    try {
+      await api.deleteTaxReturn(slug.value, current.id, lock.credentials.value)
+    } finally {
+      await lock.release()
+    }
+    await router.push({ name: 'tax-returns', params: { company: slug.value } })
+  })
+}
+
 function recordID(filing: TaxFiling): string {
   return filing.record_id ?? ''
 }
@@ -1151,6 +1168,7 @@ onMounted(loadInitial)
         <RouterLink v-if="detail.return.status === 'draft'" :to="{ name: 'tax-returns-edit', params: { company: slug, id: String(detail.return.id) } }" class="ui-button ui-button-outline">{{ t('billPaymentsEdit') }}</RouterLink>
         <button v-if="detail.return.status === 'draft'" type="button" data-testid="file-tax-return" class="ui-button ui-button-primary" :disabled="busy" @click="fileReturn">{{ t('taxFileReturn') }}</button>
         <RouterLink v-if="detail.return.status === 'filed'" :to="{ name: 'tax-returns-payment-create', params: { company: slug, id: String(detail.return.id) } }" class="ui-button ui-button-primary">{{ t('taxPaymentNew') }}</RouterLink>
+        <button v-if="detail.return.status === 'draft' || detail.return.status === 'void'" type="button" data-testid="delete-tax-return" class="ui-button ui-button-outline text-destructive" :disabled="busy" @click="deleteReturn">{{ t('taxDelete') }}</button>
       </div>
 
       <div v-if="detail.return.status === 'filed'" class="rounded-lg border border-destructive p-4">

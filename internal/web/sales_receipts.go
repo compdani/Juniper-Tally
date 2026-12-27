@@ -143,6 +143,14 @@ func registerSalesReceiptRoutes(r *router.Router[*core.RequestEvent], base strin
 			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionSalesReceipts, id, func(s *ledger.Service) (ledger.SalesReceiptResult, error) {
 				return s.VoidSalesReceipt(ctx, tenant.Principal, tenant.Company.Id, id)
 			})
+		case "refund":
+			var input ledger.SalesReceiptRefundInput
+			if err := decodeStrictJSON(e, &input); err != nil {
+				return err
+			}
+			return runStaffLedgerAction(e, policy, tenant, ledger.CollectionSalesReceipts, id, func(s *ledger.Service) (ledger.SalesReceiptResult, error) {
+				return s.RefundSalesReceipt(ctx, tenant.Principal, tenant.Company.Id, id, input)
+			})
 		default:
 			return e.NotFoundError("The requested sales receipt action wasn't found.", nil)
 		}

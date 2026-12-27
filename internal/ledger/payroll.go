@@ -163,6 +163,7 @@ type PayRunItemResult struct {
 	RecurringEarnings          []PayrollManualEarning   `json:"recurring_earnings,omitempty"`
 	RecurringDeductions        []PayrollRecurringAmount `json:"recurring_deductions,omitempty"`
 	RecurringContributions     []PayrollRecurringAmount `json:"recurring_contributions,omitempty"`
+	StatementEmailedAt         string                   `json:"statement_emailed_at,omitempty"`
 }
 
 // PayRunResult is the full projection of a pay run and its employee items.
@@ -182,6 +183,8 @@ type PayRunResult struct {
 	BankAccountID              int64              `json:"bank_account_id,omitempty"`
 	JournalEntryID             int64              `json:"journal_entry_id,omitempty"`
 	Items                      []PayRunItemResult `json:"items"`
+	// Statements is set when posting also queued the pay statement emails.
+	Statements *EmailPayStatementsResult `json:"statements,omitempty"`
 }
 
 // PayRunPostingAccounts configures the expense and liability accounts for posting a pay run.
@@ -1250,6 +1253,13 @@ func (s *Service) PostPayRun(ctx context.Context, actor *access.Principal, compa
 			NetCents:                   Cents(netPay),
 			EmployerContributionsCents: Cents(runRec.GetInt64("employer_contributions_cents")),
 			JournalEntryID:             jePubID,
+		}
+		if tenant.Company.GetBool("payroll_email_statements") && txApp.Settings().SMTP.Enabled {
+			queued, err := queuePayStatementsInTx(txApp, tenant, runRec, itemRecs, nowUTC)
+			if err != nil {
+				return err
+			}
+			out.Statements = &queued
 		}
 		return nil
 	})

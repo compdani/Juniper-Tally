@@ -22,7 +22,8 @@ describe('planStatementBillPayment', () => {
   it('uses integer cents for one full bill or an exact split', () => {
     expect(statementOutflowCents(-2500)).toBe(2500)
     expect(statementOutflowCents(2500)).toBeNull()
-    expect(planStatementBillPayment(2500, bills, { fullBillId: 8, amounts: {} })).toEqual({ kind: 'none' })
+    expect(planStatementBillPayment(2500, bills, { fullBillId: 8, amounts: {} })).toEqual({ kind: 'bill', billId: 8 })
+    expect(planStatementBillPayment(0, bills, { fullBillId: 8, amounts: {} })).toEqual({ kind: 'none' })
     expect(planStatementBillPayment(-2500, bills, { fullBillId: 8, amounts: { 8: '  ' } })).toEqual({
       kind: 'bill',
       billId: 8,

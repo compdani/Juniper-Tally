@@ -268,6 +268,116 @@ func TestSalesReceiptUndepositedFundsAndReports(t *testing.T) {
 // Extends the balanced pay-now journal case in Laravel
 // tests/Feature/SalesReceipts/SalesReceiptPostingTest.php with the poster's
 // single locked rate and rounding plug for a foreign-currency receipt.
+// A refund credits what the receipt charged, returns the stock, pays the money
+// out, and holds the receipt still until it is taken back.
+func TestSalesReceiptRefund(t *testing.T) {
+	env := newSalesReceiptTest(t)
+	empty := editlock.Result{}
+	assets := env.insertAccount(env.company, 1401, "1401", "Inventory", "asset", "inventory", "debit", "")
+	cogs := env.insertAccount(env.company, 5011, "5011", "COGS", "expense", "cost_of_goods_sold", "debit", "")
+	ar := env.insertAccount(env.company, 1202, "1202", "Accounts receivable", "asset", "accounts_receivable", "debit", "")
+	ar.Set("is_system", true)
+	if err := env.app.Save(ar); err != nil {
+		t.Fatal(err)
+	}
+	tax := env.insertAccount(env.company, 2201, "2201", "Sales Tax Payable", "liability", "tax_payable", "credit", "")
+	agency := env.saveRecord(ledger.CollectionTaxAgencies, map[string]any{
+		"public_id": 187, "company": env.company.Id, "name": "State sales tax", "liability_account": tax.Id, "is_active": true,
+	})
+	code := env.saveRecord(ledger.CollectionTaxCodes, map[string]any{
+		"public_id": 188, "company": env.company.Id, "code": "STATE", "name": "State 8.25%", "tax_agency": agency.Id,
+		"rate": "8.25", "applies_to": "sale_only", "is_active": true,
+	})
+	env.saveRecord(ledger.CollectionContacts, map[string]any{
+		"public_id": 973, "company": env.company.Id, "display_name": "Counter Buyer", "is_customer": true, "is_active": true,
+	})
+	item, err := env.service.SaveItem(context.Background(), env.actor, env.company.Id, ledger.ItemInput{
+		Name: "Widget", Type: "inventory", Active: true, TrackInventory: true,
+		InventoryAssetAccountID: 1401, COGSAccountID: 5011, IncomeAccountID: 4001,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unitCost := int64(320)
+	adjustment, err := env.service.CreateStockAdjustment(context.Background(), env.actor, env.company.Id, ledger.StockAdjustmentInput{
+		AdjustmentDate: "2026-11-01", Reason: "recount",
+		Lines: []ledger.StockAdjustmentLineInput{{ItemID: item.ID, QtyChange: "5", UnitCostCents: &unitCost}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.service.PostStockAdjustment(context.Background(), env.actor, env.company.Id, adjustment.ID, 5011); err != nil {
+		t.Fatal(err)
+	}
+	// The stock came from an adjustment, so COGS starts at the credit it left.
+	env.balance(cogs, -1600)
+
+	sold := env.receipt(http.MethodPost, "/sales-receipts", fmt.Sprintf(`{"receipt_date":"2026-11-05","deposit_to_account_id":1201,"post":true,
+		"lines":[{"item_id":%d,"quantity":"2","unit_price_cents":1234,"line_discount_pct":"10","tax_code_id":188},
+		{"account_id":4001,"description":"Loyalty","quantity":"1","unit_price_cents":-100}]}`, item.ID), empty, 201)
+	if sold.TotalCents != 2304 || sold.Refund != nil {
+		t.Fatalf("sale = %+v", sold)
+	}
+	env.balance(env.uf, 2304)
+	env.balance(assets, 960)
+	// The rate has moved since the sale. The refund still gives back 183.
+	code.Set("rate", "9.5")
+	if err := env.app.Save(code); err != nil {
+		t.Fatal(err)
+	}
+
+	path := fmt.Sprintf("/sales-receipts/%d", sold.ID)
+	refuse := func(body string, want int, text string) {
+		t.Helper()
+		if got := env.do(http.MethodPost, path+"/actions/refund", body, env.ownerTok, empty, want); !strings.Contains(string(got), text) {
+			t.Fatalf("refusal = %s, want %q", got, text)
+		}
+		env.balance(env.uf, 2304)
+		env.balance(assets, 960)
+	}
+	refuse(`{"method":"card","refund_date":"2026-11-09","deposit_to_account_id":1201}`, 400, "choose the customer")
+	refuse(`{"method":"card","refund_date":"2026-11-04","deposit_to_account_id":1201,"contact_id":973}`, 400, "before the sales receipt")
+	// The refund account fails last, so this also proves the credit memo and
+	// the stock it returned roll back.
+	refuse(`{"method":"card","refund_date":"2026-11-09","deposit_to_account_id":4001,"contact_id":973}`, 400, "account to refund from")
+
+	refunded := env.receipt(http.MethodPost, path+"/actions/refund",
+		`{"method":"card","refund_date":"2026-11-09","deposit_to_account_id":1201,"contact_id":973}`, empty, 200)
+	if refunded.Status != "posted" || refunded.Refund == nil || len(refunded.Refund.Refunds) != 1 || refunded.Refund.Refunds[0].AmountCents != 2304 {
+		t.Fatalf("refunded = %+v", refunded)
+	}
+	for account, want := range map[*core.Record]int64{env.uf: 0, env.income: 0, tax: 0, ar: 0, assets: 1600, cogs: -1600} {
+		env.balance(account, want)
+	}
+	refuse2 := func(method, target, body, text string) {
+		t.Helper()
+		if got := env.do(method, target, body, env.ownerTok, empty, 409); !strings.Contains(string(got), text) {
+			t.Fatalf("%s %s = %s, want %q", method, target, got, text)
+		}
+	}
+	again := `{"method":"card","refund_date":"2026-11-09","deposit_to_account_id":1201,"contact_id":973}`
+	refuse2(http.MethodPost, path+"/actions/refund", again, refunded.Refund.CreditMemoNo)
+	refuse2(http.MethodPost, path+"/actions/void", "", refunded.Refund.CreditMemoNo)
+	refuse2(http.MethodPut, path, `{"receipt_date":"2026-11-05","deposit_to_account_id":1201,"lines":[{"account_id":4001,"quantity":"1","unit_price_cents":5}]}`, refunded.Refund.CreditMemoNo)
+
+	// Taking the refund and the credit memo back frees the receipt again.
+	env.do(http.MethodPost, fmt.Sprintf("/customer-receipts/%d/actions/void", refunded.Refund.Refunds[0].ID), "", env.ownerTok, empty, 200)
+	env.do(http.MethodPost, fmt.Sprintf("/credit-memos/%d/actions/void", refunded.Refund.CreditMemoID), "", env.ownerTok, empty, 200)
+	if freed := env.receipt(http.MethodGet, path, "", empty, 200); freed.Refund != nil {
+		t.Fatalf("freed receipt = %+v", freed.Refund)
+	}
+	env.balance(env.uf, 2304)
+
+	// By check, the money leaves when the draft check is posted.
+	byCheck := env.receipt(http.MethodPost, path+"/actions/refund",
+		`{"method":"cheque","refund_date":"2026-11-10","bank_account_id":1011,"contact_id":973}`, empty, 200)
+	if byCheck.Refund == nil || len(byCheck.Refund.Refunds) != 1 || byCheck.Refund.Refunds[0].Kind != "cheque" || byCheck.Refund.Refunds[0].Status != "draft" {
+		t.Fatalf("refund by check = %+v", byCheck.Refund)
+	}
+	env.balance(ar, -2304)
+	env.balance(assets, 1600)
+}
+
 func TestSalesReceiptForeignRateAndRounding(t *testing.T) {
 	env := newSalesReceiptTest(t)
 	empty := editlock.Result{}

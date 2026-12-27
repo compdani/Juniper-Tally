@@ -217,8 +217,12 @@ function makeFake() {
       { contact_id: 23, pay_type: 'salary', default_hours_per_period: '' },
     ],
   }))
+  const emailPayStatements = vi.fn(async (_slug: string, _id: number, ids: number[] = []) =>
+    ids.length ? { queued: 1, no_email: [] } : { queued: 1, no_email: ['Grace Hopper'] },
+  )
   const api = {
     listPayRuns,
+    emailPayStatements,
     payRunEarningTypes,
     listEmployeeProfiles,
     listPayrollCheques,
@@ -276,6 +280,7 @@ function makeFake() {
     voidPayRun,
     voidPayrollCheque,
     issuePayrollCheques,
+    emailPayStatements,
   }
 }
 
@@ -530,6 +535,43 @@ describe('PayRunsView', () => {
     const rows = wrapper.get('[data-testid="payroll-cheque-table"]').findAll('tbody tr')
     expect(rows.map((row) => row.attributes('data-testid'))).toEqual(['payroll-cheque-row-5'])
     expect(rows[0].text()).not.toContain('Other payroll run')
+  })
+
+  it('emails pay statements for a posted run, all at once or one by one', async () => {
+    const fake = makeFake()
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    fake.getPayRun.mockResolvedValue(
+      payRun(2, {
+        status: 'posted',
+        items: [line(22, { statement_emailed_at: '2026-03-21 10:00:00.000Z' }), line(23)],
+      }),
+    )
+    const { wrapper } = await mountView(fake, '/acme/pay-runs/2')
+    expect(wrapper.text()).toContain(`Emailed ${formatDate('2026-03-21')}`)
+
+    await wrapper.get('[data-testid="email-statements"]').trigger('click')
+    expect(fake.emailPayStatements).not.toHaveBeenCalled()
+    confirm.mockReturnValue(true)
+    await wrapper.get('[data-testid="email-statements"]').trigger('click')
+    await flushPromises()
+    expect(fake.emailPayStatements).toHaveBeenLastCalledWith('acme', 2, [])
+    expect(wrapper.get('[role="status"]').text()).toBe(
+      'One pay statement is on its way. No email address on file for: Grace Hopper.',
+    )
+
+    expect(wrapper.get('[data-testid="email-statement-220"]').text()).toBe('Email again')
+    await wrapper.get('[data-testid="email-statement-230"]').trigger('click')
+    await flushPromises()
+    expect(fake.emailPayStatements).toHaveBeenLastCalledWith('acme', 2, [230])
+    vi.unstubAllGlobals()
+  })
+
+  it('offers no pay statement emails before a run is posted', async () => {
+    const { wrapper } = await mountView(makeFake(), '/acme/pay-runs/1')
+    expect(wrapper.find('[data-testid="post-run"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="email-statements"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="email-statement-220"]').exists()).toBe(false)
   })
 
   it('writes cheques for a posted pay run from the chosen bank account', async () => {

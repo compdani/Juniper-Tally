@@ -241,18 +241,7 @@ func (s *Service) VoidTransfer(ctx context.Context, actor *access.Principal, com
 			return fmt.Errorf("%w: transfer is not posted", ErrDocumentConflict)
 		}
 		nowUTC := time.Now().UTC()
-		if _, err := voidSubledgerJournalInTx(txApp, tenant, rec.GetString("journal_entry"), "Void of transfer "+rec.GetString("transfer_no"), nowUTC); err != nil {
-			return err
-		}
-		rec.Set("status", "voided")
-		stampDocumentVoid(rec, tenant, nowUTC)
-		if err := txApp.Save(rec); err != nil {
-			return err
-		}
-		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "transfer.voided", "transfer", rec.Id, map[string]any{
-			"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, rec.GetString("journal_entry")),
-			"transfer_no":      rec.GetString("transfer_no"),
-		}); err != nil {
+		if err := voidTransferInTx(txApp, tenant, rec, nowUTC, companyToday(tenant.Company, nowUTC)); err != nil {
 			return err
 		}
 		out, err = loadTransferResultInTx(txApp, rec)
@@ -262,6 +251,21 @@ func (s *Service) VoidTransfer(ctx context.Context, actor *access.Principal, com
 		return TransferResult{}, txErr
 	}
 	return out, nil
+}
+
+func voidTransferInTx(txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record, nowUTC time.Time, voidDate DateOnly) error {
+	if _, err := voidSubledgerJournalAtInTx(txApp, tenant, rec.GetString("journal_entry"), "Void of transfer "+rec.GetString("transfer_no"), nowUTC, voidDate); err != nil {
+		return err
+	}
+	rec.Set("status", "voided")
+	stampDocumentVoid(rec, tenant, nowUTC)
+	if err := txApp.Save(rec); err != nil {
+		return err
+	}
+	return writeDocumentAuditRow(txApp, tenant, nowUTC, "transfer.voided", "transfer", rec.Id, map[string]any{
+		"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, rec.GetString("journal_entry")),
+		"transfer_no":      rec.GetString("transfer_no"),
+	})
 }
 
 // DeleteDraftTransfer soft-deletes a transfer that has not been posted.

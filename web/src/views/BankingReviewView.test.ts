@@ -90,14 +90,15 @@ function makeFake() {
   } as unknown as BankRulesApi
   const recordLine = vi.fn(async () => ({}))
   const listOpenBills = vi.fn<BankStatementImportApi['listOpenBills']>(async () => [])
-  const statement = { recordLine, listOpenBills } as unknown as BankStatementImportApi
+  const listOpenInvoices = vi.fn<BankStatementImportApi['listOpenInvoices']>(async () => [])
+  const statement = { recordLine, listOpenBills, listOpenInvoices } as unknown as BankStatementImportApi
   const accounts = {
     listAllAccounts: vi.fn(async () => [
       account(1, '1000', 'Chequing'),
       account(2, '1010', 'Savings'),
     ]),
   }
-  return { api, rules, statement, accounts, list, setExcluded, recordLine, listOpenBills, transferPairs, recordTransfer, split }
+  return { api, rules, statement, accounts, list, setExcluded, recordLine, listOpenBills, listOpenInvoices, transferPairs, recordTransfer, split }
 }
 
 async function mountView(fake: ReturnType<typeof makeFake>) {
@@ -177,6 +178,39 @@ describe('BankingReviewView', () => {
     await wrapper.get('[data-testid="add-line-51"]').trigger('click')
     await flushPromises()
     expect(fake.recordLine).toHaveBeenCalledWith('acme', 51, { account_id: 0, contact_id: 4, bill_id: 7 })
+  })
+
+  it('applies a deposit to one invoice or several', async () => {
+    const fake = makeFake()
+    fake.list.mockResolvedValue([line({ suggested_contact_id: 4, amount_cents: 2500 })])
+    fake.listOpenInvoices.mockResolvedValue([
+      { id: 7, bill_no: 'INV-7', bill_type: 'invoice', due_date: '2026-05-15', open_balance_cents: 2500 },
+      { id: 8, bill_no: 'INV-8', bill_type: 'invoice', due_date: '2026-05-20', open_balance_cents: 2600 },
+    ])
+    const wrapper = await mountView(fake)
+    const recordAs = wrapper.get('[data-testid="review-record-as-51"]')
+    expect(recordAs.text()).toContain('Pay invoice INV-7 (25.00)')
+    expect(recordAs.text()).not.toContain('INV-8')
+    await recordAs.setValue('7')
+    await wrapper.get('[data-testid="add-line-51"]').trigger('click')
+    await flushPromises()
+    expect(fake.recordLine).toHaveBeenLastCalledWith('acme', 51, {
+      account_id: 0, contact_id: 4, invoice_allocations: [{ invoice_id: 7, amount_cents: 2500 }],
+    })
+
+    await wrapper.get('[data-testid="pay-bills-51"]').trigger('click')
+    await flushPromises()
+    const amounts = wrapper.findAll('[data-testid="review-pay-bills-panel"] input')
+    await amounts[0].setValue('10.00')
+    await amounts[1].setValue('15.00')
+    await wrapper.get('[data-testid="review-pay-bills-save"]').trigger('click')
+    await flushPromises()
+    expect(fake.recordLine).toHaveBeenLastCalledWith('acme', 51, {
+      account_id: 0, contact_id: 4,
+      invoice_allocations: [{ invoice_id: 7, amount_cents: 1000 }, { invoice_id: 8, amount_cents: 1500 }],
+    })
+    expect(wrapper.text()).toContain('Customer payment recorded.')
+    expect(fake.listOpenBills).not.toHaveBeenCalled()
   })
 
   it('settles a possible match before offering anything else', async () => {

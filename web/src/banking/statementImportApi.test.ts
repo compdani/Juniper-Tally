@@ -296,6 +296,16 @@ describe('createBankStatementImportApi', () => {
 
     fetchImpl.mockResolvedValueOnce(jsonResponse(null))
     await expect(api.listOpenBills('juniper-co', 4, 12)).resolves.toEqual([])
+
+    fetchImpl.mockResolvedValueOnce(
+      jsonResponse([{ id: 3, invoice_no: 'INV-3', due_date: '2026-05-20', open_balance_cents: 900 }]),
+    )
+    await expect(api.listOpenInvoices('juniper-co', 4, 12)).resolves.toEqual([
+      { id: 3, bill_no: 'INV-3', bill_type: 'invoice', due_date: '2026-05-20', open_balance_cents: 900 },
+    ])
+    expect(String(fetchImpl.mock.lastCall?.[0])).toBe(
+      '/api/lineledger/companies/juniper-co/bank-statement-lines/4/open-invoices?contact_id=12',
+    )
   })
 
   it('treats only the period-warning payload as a confirmation prompt', () => {

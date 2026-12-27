@@ -228,6 +228,10 @@ function makeFake() {
     throw new Error('unexpected record')
   })
   const listOpenBills = vi.fn<BankStatementImportApi['listOpenBills']>(async () => [])
+  const listOpenInvoices = vi.fn<BankStatementImportApi['listOpenInvoices']>(async () => [])
+  const undo = vi.fn<BankStatementImportApi['undo']>(async () => {
+    throw new Error('unexpected undo')
+  })
   const api = {
     list,
     get,
@@ -240,6 +244,8 @@ function makeFake() {
     commit,
     recordLine,
     listOpenBills,
+    listOpenInvoices,
+    undo,
   } as unknown as BankStatementImportApi
   return {
     api,
@@ -254,6 +260,8 @@ function makeFake() {
     commit,
     recordLine,
     listOpenBills,
+    listOpenInvoices,
+    undo,
   }
 }
 
@@ -342,6 +350,43 @@ describe('BankStatementImportsView', () => {
     expect(fake.list).toHaveBeenCalledWith('acme', 2)
     expect(wrapper.get('[data-testid="import-row-8"]').text()).toContain('visa.csv')
     expect(wrapper.text()).not.toContain('Import & reconcile')
+  })
+
+  it('undoes a committed import after asking, and again past a period warning', async () => {
+    const fake = makeFake()
+    fake.list.mockResolvedValue([summary({ status: 'committed' }), summary({ id: 5, status: 'ready' })])
+    fake.undo.mockRejectedValueOnce(
+      new BankStatementImportApiError(409, 'Confirm the backdated entry.', { data: { confirmation_required: true } }),
+    )
+    fake.undo.mockImplementationOnce(async () => {
+      fake.list.mockResolvedValue([summary({ status: 'undone' })])
+      return {
+        import: summary({ status: 'undone' }),
+        voided_count: 3,
+        returned_to_review: 1,
+        reconciliation_removed: true,
+      }
+    })
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const { wrapper } = await mountView(fake)
+
+    expect(wrapper.find('[data-testid="undo-import-5"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="undo-import-4"]').trigger('click')
+    expect(fake.undo).not.toHaveBeenCalled()
+
+    confirm.mockReturnValue(true)
+    await wrapper.get('[data-testid="undo-import-4"]').trigger('click')
+    await flushPromises()
+    expect(fake.undo).toHaveBeenLastCalledWith('acme', 4, false)
+    await wrapper.get('[data-testid="statement-warning-confirm"]').trigger('click')
+    await flushPromises()
+    expect(fake.undo).toHaveBeenLastCalledWith('acme', 4, true)
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('3 entries were voided. One line on another statement went back to review.')
+    expect(wrapper.get('[data-testid="import-status-4"]').text()).toBe('Undone')
+    expect(wrapper.find('[data-testid="undo-import-4"]').exists()).toBe(false)
+    vi.unstubAllGlobals()
   })
 
   it('fills in the detected columns when only the date order is unclear', async () => {
@@ -859,6 +904,50 @@ describe('BankStatementImportsView', () => {
     )
     expect(wrapper.text()).toContain('BP-000015')
     expect(wrapper.text()).toContain('JE-000080')
+  })
+
+  it('pays an invoice in full from a deposit', async () => {
+    const committed = committedOutflow()
+    committed.lines[0].suggested_contact_id = 3
+    committed.lines[0].amount_cents = 2500
+    const fake = makeFake()
+    fake.get.mockResolvedValue(committed)
+    fake.listOpenInvoices.mockResolvedValue([
+      openBill({ id: 8, bill_no: 'INV-8', bill_type: 'invoice', open_balance_cents: 2500 }),
+    ])
+    fake.recordLine.mockResolvedValueOnce({
+      line: { ...committed.lines[0], match_status: 'created', created_journal_entry_id: 80 },
+      bank_statement_import_id: 11,
+      journal_entry_id: 80,
+      journal_entry_no: 'JE-000080',
+      customer_receipt_id: 15,
+      customer_receipt_no: 'REC-000015',
+      bank_journal_line_id: 90,
+      contra_journal_line_id: 91,
+      entry_date: '2026-05-20',
+      account_currency: 'USD',
+      home_currency: 'USD',
+      amount_cents: 2500,
+      home_amount_cents: 2500,
+    })
+    const { wrapper } = await mountView(fake, '/acme/banking/imports/11', {
+      contacts: [{ id: 3, display_name: 'Acme', active: true, is_vendor: false }],
+    })
+    await wrapper.get('[data-testid="load-open-bills-2"]').trigger('click')
+    await flushPromises()
+    expect(fake.listOpenInvoices).toHaveBeenCalledWith('acme', 2, 3)
+    expect(fake.listOpenBills).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="open-bill-2-8"]').text()).toContain('Invoice INV-8')
+    await wrapper.get('[data-testid="full-bill-2-8"]').trigger('change')
+    await wrapper.get('[data-testid="record-line-2"]').trigger('click')
+    await flushPromises()
+    expect(fake.recordLine).toHaveBeenCalledWith(
+      'acme',
+      2,
+      { contact_id: 3, invoice_allocations: [{ invoice_id: 8, amount_cents: 2500 }] },
+      expect.any(String),
+    )
+    expect(wrapper.text()).toContain('Recorded customer payment REC-000015')
   })
 
   it('posts a single full bill, confirms a backdated warning, and drops a stale balance', async () => {

@@ -48,6 +48,7 @@ const (
 	BankStatementImportStatusReady        = "ready"
 	BankStatementImportStatusCommitted    = "committed"
 	BankStatementImportStatusFailed       = "failed"
+	BankStatementImportStatusUndone       = "undone"
 
 	// StatementLineMatchStatus values mirroring App\Enums\StatementLineMatchStatus.
 	StatementLineMatchStatusUnmatched = "unmatched"
@@ -924,6 +925,9 @@ func (s *Service) ApplyBankStatementImportMapping(
 	if err != nil {
 		return BankStatementImportResult{}, err
 	}
+	if preImport.GetString("status") == BankStatementImportStatusUndone {
+		return BankStatementImportResult{}, fmt.Errorf("%w: undone import %d cannot be remapped", ErrBankStatementImportConflict, input.ImportID)
+	}
 	if preImport.GetString("status") == BankStatementImportStatusCommitted {
 		return BankStatementImportResult{}, fmt.Errorf("%w: committed import %d cannot be remapped", ErrBankStatementImportConflict, input.ImportID)
 	}
@@ -1035,6 +1039,9 @@ func (s *Service) ApplyBankStatementImportMapping(
 		impRec, findErr := findBankStatementImportByPublicID(txApp, tenant.Company.Id, input.ImportID)
 		if findErr != nil {
 			return findErr
+		}
+		if impRec.GetString("status") == BankStatementImportStatusUndone {
+			return fmt.Errorf("%w: undone import %d cannot be remapped", ErrBankStatementImportConflict, input.ImportID)
 		}
 		if impRec.GetString("status") == BankStatementImportStatusCommitted {
 			return fmt.Errorf("%w: committed import %d cannot be remapped", ErrBankStatementImportConflict, input.ImportID)

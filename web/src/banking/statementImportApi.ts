@@ -27,6 +27,7 @@ export type BankStatementImportStatus =
   | 'matching'
   | 'ready'
   | 'committed'
+  | 'undone'
   | 'failed'
   | (string & {})
 
@@ -258,6 +259,11 @@ export interface BankStatementBillAllocation {
   amount_cents: number
 }
 
+export interface BankStatementInvoiceAllocation {
+  invoice_id: number
+  amount_cents: number
+}
+
 /** Open home-currency bill the statement review screen may pay from an outflow. */
 export interface BankStatementOpenBill {
   id: number
@@ -267,12 +273,21 @@ export interface BankStatementOpenBill {
   open_balance_cents: number
 }
 
+/** What undoing a committed import took back out of the books. */
+export interface BankStatementUndoResult {
+  import: BankStatementImportSummary
+  voided_count: number
+  returned_to_review: number
+  reconciliation_removed: boolean
+}
+
 /** Record a direct journal, pay open bills, or post an expense. */
 export interface BankStatementRecordRequest {
   account_id?: number
   contact_id?: number
   bill_id?: number
   bill_allocations?: BankStatementBillAllocation[]
+  invoice_allocations?: BankStatementInvoiceAllocation[]
   tax_code_id?: number
   secondary_tax_code_id?: number
   remember_vendor_default?: boolean
@@ -287,6 +302,8 @@ export interface BankStatementLineRecordResult {
   bill_payment_id?: number
   bill_payment_no?: string
   expense_id?: number
+  customer_receipt_id?: number
+  customer_receipt_no?: string
   bank_journal_line_id: number
   contra_journal_line_id: number
   entry_date: string
@@ -333,6 +350,7 @@ export interface BankStatementImportApi {
     body: BankStatementCommitRequest,
     idempotencyKey?: string,
   ): Promise<BankStatementCommitResult>
+  undo(slug: string, id: number, confirmWarnings?: boolean): Promise<BankStatementUndoResult>
   recordLine(
     slug: string,
     lineId: number,
@@ -340,6 +358,8 @@ export interface BankStatementImportApi {
     idempotencyKey?: string,
   ): Promise<BankStatementLineRecordResult>
   listOpenBills(slug: string, lineId: number, contactId: number): Promise<BankStatementOpenBill[]>
+  /** Open invoices a deposit can settle, in the same shape with bill_type `invoice`. */
+  listOpenInvoices(slug: string, lineId: number, contactId: number): Promise<BankStatementOpenBill[]>
 }
 
 export interface BankStatementImportApiOptions {
@@ -514,6 +534,13 @@ export function createBankStatementImportApi(
       )
     },
 
+    async undo(slug, id, confirmWarnings = false) {
+      return request<BankStatementUndoResult>(`${itemPath(slug, id)}/undo`, {
+        method: 'POST',
+        body: { confirm_warnings: confirmWarnings } as unknown as BodyInit,
+      })
+    },
+
     async recordLine(slug, lineId, body, idempotencyKey) {
       return request<BankStatementLineRecordResult>(recordPath(slug, lineId), {
         method: 'POST',
@@ -527,6 +554,16 @@ export function createBankStatementImportApi(
         contact_id: String(contactId),
       }).toString()}`
       return normalizeOpenBills(await request<unknown>(path))
+    },
+
+    async listOpenInvoices(slug, lineId, contactId) {
+      const query = new URLSearchParams({ contact_id: String(contactId) }).toString()
+      const rows = await request<unknown>(`${statementLinePath(slug, lineId)}/open-invoices?${query}`)
+      return normalizeOpenBills(
+        Array.isArray(rows)
+          ? rows.map((row: Record<string, unknown>) => ({ ...row, bill_no: row?.invoice_no, bill_type: 'invoice' }))
+          : rows,
+      )
     },
   }
 }

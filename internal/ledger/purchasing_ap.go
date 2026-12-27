@@ -1589,82 +1589,8 @@ func (s *Service) voidBillPayment(ctx context.Context, actor *access.Principal, 
 		if requiredPaymentType != "" && rec.GetString("payment_type") != requiredPaymentType {
 			return ErrDocumentNotFound
 		}
-		if rec.GetString("status") != "posted" {
-			return fmt.Errorf("%w: bill payment %d cannot be voided in status %q", ErrDocumentConflict, paymentPublicID, rec.GetString("status"))
-		}
-
-		apps, err := txApp.FindRecordsByFilter(
-			CollectionBillPaymentApplications,
-			"company = {:company} && bill_payment = {:pay}",
-			"public_id",
-			0,
-			0,
-			dbx.Params{"company": tenant.Company.Id, "pay": rec.Id},
-		)
-		if err != nil {
-			return err
-		}
-
 		nowUTC := time.Now().UTC()
-		var reversalPubID int64
-		origJEID := strings.TrimSpace(rec.GetString("journal_entry"))
-		if origJEID != "" {
-			_, revPubID, err := voidBillJournalInTx(txApp, tenant, origJEID, "Void bill payment "+rec.GetString("payment_no"), nowUTC)
-			if err != nil {
-				return err
-			}
-			reversalPubID = revPubID
-		}
-
-		// Mark payment voided FIRST while preserving application history, then
-		// recompute each distinct affected bill from live posted applications
-		// (matching Laravel BillPaymentPoster::void()).
-		rec.Set("status", "voided")
-		rec.Set("voided_at", nowUTC)
-		if staffID := staffUserID(tenant.Principal); staffID != "" {
-			rec.Set("voided_by_user", staffID)
-		}
-		if err := txApp.Save(rec); err != nil {
-			return err
-		}
-
-		seenBills := make(map[string]struct{}, len(apps))
-		for _, appRec := range apps {
-			billID := appRec.GetString("bill")
-			if _, ok := seenBills[billID]; ok {
-				continue
-			}
-			seenBills[billID] = struct{}{}
-			if err := recomputeBillPaymentStateInTx(txApp, tenant.Company.Id, billID); err != nil {
-				return err
-			}
-		}
-
-		auditPayload := map[string]any{
-			"payment_no":   rec.GetString("payment_no"),
-			"amount_cents": int64(rec.GetFloat("amount_cents")),
-		}
-		if origJEID != "" {
-			auditPayload["journal_id"] = lookupRecordPublicID(txApp, CollectionJournalEntries, origJEID)
-		}
-		if reversalPubID > 0 {
-			auditPayload["reversal_journal_id"] = reversalPubID
-		}
-		if curr := strings.ToUpper(strings.TrimSpace(rec.GetString("currency_code"))); curr != "" {
-			auditPayload["currency_code"] = curr
-		}
-		if fxRate := strings.TrimSpace(rec.GetString("fx_rate")); fxRate != "" {
-			auditPayload["fx_rate"] = fxRate
-		}
-		if rec.GetBool("has_home_amount_cents") {
-			auditPayload["home_amount_cents"] = int64(rec.GetFloat("home_amount_cents"))
-		}
-		if normalizedBillType(rec.GetString("payment_type")) == "vendor" {
-			if err := billReconciliation.releaseInTx(ctx, txApp, tenant, rec.GetString("contact"), nowUTC); err != nil {
-				return err
-			}
-		}
-		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "bill_payment.voided", "bill_payment", rec.Id, auditPayload); err != nil {
+		if err := voidBillPaymentInTx(ctx, txApp, tenant, rec, nowUTC, companyToday(tenant.Company, nowUTC)); err != nil {
 			return err
 		}
 		out, err = loadBillPaymentResultInTx(txApp, tenant.Company.Id, rec)
@@ -1674,6 +1600,87 @@ func (s *Service) voidBillPayment(ctx context.Context, actor *access.Principal, 
 		return BillPaymentResult{}, txErr
 	}
 	return out, nil
+}
+
+func voidBillPaymentInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record, nowUTC time.Time, voidDate DateOnly) error {
+	if rec.GetString("status") != "posted" {
+		return fmt.Errorf("%w: bill payment %d cannot be voided in status %q", ErrDocumentConflict, rec.GetInt64("public_id"), rec.GetString("status"))
+	}
+
+	apps, err := txApp.FindRecordsByFilter(
+		CollectionBillPaymentApplications,
+		"company = {:company} && bill_payment = {:pay}",
+		"public_id",
+		0,
+		0,
+		dbx.Params{"company": tenant.Company.Id, "pay": rec.Id},
+	)
+	if err != nil {
+		return err
+	}
+
+	var reversalPubID int64
+	origJEID := strings.TrimSpace(rec.GetString("journal_entry"))
+	if origJEID != "" {
+		_, revPubID, err := voidBillJournalAtInTx(txApp, tenant, origJEID, "Void bill payment "+rec.GetString("payment_no"), nowUTC, voidDate)
+		if err != nil {
+			return err
+		}
+		reversalPubID = revPubID
+	}
+
+	// Mark payment voided FIRST while preserving application history, then
+	// recompute each distinct affected bill from live posted applications
+	// (matching Laravel BillPaymentPoster::void()).
+	rec.Set("status", "voided")
+	rec.Set("voided_at", nowUTC)
+	if staffID := staffUserID(tenant.Principal); staffID != "" {
+		rec.Set("voided_by_user", staffID)
+	}
+	if err := txApp.Save(rec); err != nil {
+		return err
+	}
+
+	seenBills := make(map[string]struct{}, len(apps))
+	for _, appRec := range apps {
+		billID := appRec.GetString("bill")
+		if _, ok := seenBills[billID]; ok {
+			continue
+		}
+		seenBills[billID] = struct{}{}
+		if err := recomputeBillPaymentStateInTx(txApp, tenant.Company.Id, billID); err != nil {
+			return err
+		}
+	}
+
+	auditPayload := map[string]any{
+		"payment_no":   rec.GetString("payment_no"),
+		"amount_cents": int64(rec.GetFloat("amount_cents")),
+	}
+	if origJEID != "" {
+		auditPayload["journal_id"] = lookupRecordPublicID(txApp, CollectionJournalEntries, origJEID)
+	}
+	if reversalPubID > 0 {
+		auditPayload["reversal_journal_id"] = reversalPubID
+	}
+	if curr := strings.ToUpper(strings.TrimSpace(rec.GetString("currency_code"))); curr != "" {
+		auditPayload["currency_code"] = curr
+	}
+	if fxRate := strings.TrimSpace(rec.GetString("fx_rate")); fxRate != "" {
+		auditPayload["fx_rate"] = fxRate
+	}
+	if rec.GetBool("has_home_amount_cents") {
+		auditPayload["home_amount_cents"] = int64(rec.GetFloat("home_amount_cents"))
+	}
+	if normalizedBillType(rec.GetString("payment_type")) == "vendor" {
+		if err := billReconciliation.releaseInTx(ctx, txApp, tenant, rec.GetString("contact"), nowUTC); err != nil {
+			return err
+		}
+	}
+	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "bill_payment.voided", "bill_payment", rec.Id, auditPayload); err != nil {
+		return err
+	}
+	return nil
 }
 
 type validatedBillPaymentApp struct {

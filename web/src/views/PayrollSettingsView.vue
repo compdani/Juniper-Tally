@@ -38,6 +38,7 @@ const form = reactive({
   overtimeThreshold: '',
   bankedLiability: false,
   portalTeamCalendar: true,
+  emailStatements: false,
   contactName: '',
   contactEmail: '',
   contactPhone: '',
@@ -53,6 +54,7 @@ function apply(settings: PayrollSettings): void {
   form.overtimeThreshold = settings.overtime_weekly_threshold_hours
   form.bankedLiability = settings.banked_overtime_liability
   form.portalTeamCalendar = settings.portal_team_calendar
+  form.emailStatements = settings.email_statements
   form.contactName = settings.payroll_contact_name
   form.contactEmail = settings.payroll_contact_email
   form.contactPhone = settings.payroll_contact_phone
@@ -101,6 +103,7 @@ async function save(): Promise<void> {
       overtimeThreshold: threshold,
       bankedLiability: form.bankedLiability,
       portalTeamCalendar: form.portalTeamCalendar,
+      emailStatements: form.emailStatements,
       contactName: form.contactName,
       contactEmail: form.contactEmail,
       contactPhone: form.contactPhone,
@@ -172,6 +175,10 @@ onMounted(load)
             <label class="flex items-center gap-2 text-sm">
               <input v-model="form.portalTeamCalendar" data-testid="payroll-team-calendar" type="checkbox" />
               {{ t('payrollSettingsTeamCalendar') }}
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input v-model="form.emailStatements" data-testid="payroll-email-statements" type="checkbox" />
+              {{ t('payrollSettingsEmailStatements') }}
             </label>
           </div>
         </section>

@@ -22,18 +22,27 @@ export function statementOutflowCents(amountCents: number): number | null {
   return Number.isSafeInteger(outflow) ? outflow : null
 }
 
+/** Absolute cents of a statement line in either direction. */
+export function statementAmountCents(amountCents: number): number | null {
+  if (!Number.isSafeInteger(amountCents) || amountCents === 0) {
+    return null
+  }
+  return Math.abs(amountCents)
+}
+
 /**
- * Chooses the record payload for one committed outflow.
- * A single bill is sent only when its open balance equals the outflow.
- * Typed amounts are integer cents and must add up to that outflow exactly.
+ * Chooses the record payload for one committed line: bills for money going
+ * out, invoices for money coming in.
+ * A single one is sent only when its open balance equals the amount.
+ * Typed amounts are integer cents and must add up to that amount exactly.
  */
 export function planStatementBillPayment(
   amountCents: number,
   bills: readonly BankStatementOpenBill[],
   selection: StatementBillSelection,
 ): StatementBillPlan {
-  const outflow = statementOutflowCents(amountCents)
-  if (outflow === null) {
+  const target = statementAmountCents(amountCents)
+  if (target === null) {
     return { kind: 'none' }
   }
 
@@ -69,7 +78,7 @@ export function planStatementBillPayment(
       sum += cents
       parsed.push({ bill_id: billId, amount_cents: cents })
     }
-    if (sum !== outflow) {
+    if (sum !== target) {
       return { kind: 'invalid', reason: 'total' }
     }
     parsed.sort((left, right) => left.bill_id - right.bill_id)
@@ -78,7 +87,7 @@ export function planStatementBillPayment(
 
   if (selection.fullBillId !== null) {
     const bill = byId.get(selection.fullBillId)
-    if (!bill || bill.open_balance_cents !== outflow) {
+    if (!bill || bill.open_balance_cents !== target) {
       return { kind: 'invalid', reason: 'stale' }
     }
     return { kind: 'bill', billId: bill.id }

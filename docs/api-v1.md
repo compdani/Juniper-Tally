@@ -39,7 +39,8 @@ can now refuse a request it used to accept; everything else is additive.
   unless the body's `accepted_difference_cents` names that exact difference in cents
   (the `422` doesn't carry the figure; work it out from the return and the payable
   account, and send it only once a person has accepted it). `POST /tax-returns/{id}/void`
-  also reverses the journal entry filing posted for the return's adjustments.
+  also reverses the journal entry filing posted for the return's adjustments. A voided
+  return can then be removed with `DELETE /tax-returns/{id}`, which frees its number.
 - **Tax returns take `adjustments`** on create and update: each has a `kind`
   (`collected`, `paid` or `other`), an `account_id`, a non-zero `amount_cents` and an
   optional `memo`. Coded to the agency's tax payable account, an adjustment only changes

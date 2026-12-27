@@ -495,7 +495,8 @@ func (s *Service) CreateBankRuleFromStatementLine(
 			if impErr != nil {
 				return fmt.Errorf("load bank statement import for bank rule: %w", impErr)
 			}
-			if imp.GetString("company") == tenant.Company.Id && imp.GetString("status") != BankStatementImportStatusCommitted {
+			if imp.GetString("company") == tenant.Company.Id && imp.GetString("status") != BankStatementImportStatusCommitted &&
+				imp.GetString("status") != BankStatementImportStatusUndone {
 				if err := applyStoredBankRulesToImport(txApp, tenant.Company.Id, imp.Id); err != nil {
 					return err
 				}

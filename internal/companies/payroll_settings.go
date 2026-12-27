@@ -25,11 +25,13 @@ type PayrollSettings struct {
 	OvertimeWeeklyThresholdHours string `json:"overtime_weekly_threshold_hours"`
 	BankedOvertimeLiability      bool   `json:"banked_overtime_liability"`
 	PortalTeamCalendar           bool   `json:"portal_team_calendar"`
-	PayrollContactName           string `json:"payroll_contact_name"`
-	PayrollContactEmail          string `json:"payroll_contact_email"`
-	PayrollContactPhone          string `json:"payroll_contact_phone"`
-	PayrollWorkLocation          string `json:"payroll_work_location"`
-	Updated                      string `json:"updated"`
+	// EmailStatements sends each employee their pay statement when a run posts.
+	EmailStatements     bool   `json:"email_statements"`
+	PayrollContactName  string `json:"payroll_contact_name"`
+	PayrollContactEmail string `json:"payroll_contact_email"`
+	PayrollContactPhone string `json:"payroll_contact_phone"`
+	PayrollWorkLocation string `json:"payroll_work_location"`
+	Updated             string `json:"updated"`
 }
 
 // UpdatePayrollSettingsInput is a full settings save. Omitted fields keep the
@@ -39,6 +41,7 @@ type UpdatePayrollSettingsInput struct {
 	OvertimeWeeklyThresholdHours *string `json:"overtime_weekly_threshold_hours"`
 	BankedOvertimeLiability      *bool   `json:"banked_overtime_liability"`
 	PortalTeamCalendar           *bool   `json:"portal_team_calendar"`
+	EmailStatements              *bool   `json:"email_statements"`
 	PayrollContactName           *string `json:"payroll_contact_name"`
 	PayrollContactEmail          *string `json:"payroll_contact_email"`
 	PayrollContactPhone          *string `json:"payroll_contact_phone"`
@@ -147,6 +150,9 @@ func (s *Service) UpdatePayrollSettings(ctx context.Context, actor *access.Princ
 		if input.PortalTeamCalendar != nil {
 			company.Set("portal_team_calendar", *input.PortalTeamCalendar)
 		}
+		if input.EmailStatements != nil {
+			company.Set("payroll_email_statements", *input.EmailStatements)
+		}
 		if input.PayrollContactName != nil {
 			company.Set("payroll_contact_name", strings.TrimSpace(*input.PayrollContactName))
 		}
@@ -182,6 +188,7 @@ func payrollSettingsView(company *core.Record) PayrollSettings {
 		OvertimeWeeklyThresholdHours: strings.TrimSpace(company.GetString("payroll_overtime_weekly_threshold_hours")),
 		BankedOvertimeLiability:      company.GetBool("payroll_banked_overtime_liability"),
 		PortalTeamCalendar:           company.GetBool("portal_team_calendar"),
+		EmailStatements:              company.GetBool("payroll_email_statements"),
 		PayrollContactName:           company.GetString("payroll_contact_name"),
 		PayrollContactEmail:          company.GetString("payroll_contact_email"),
 		PayrollContactPhone:          company.GetString("payroll_contact_phone"),

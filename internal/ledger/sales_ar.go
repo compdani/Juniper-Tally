@@ -1231,128 +1231,9 @@ func (s *Service) SaveCustomerReceipt(ctx context.Context, actor *access.Princip
 			out = replayed
 			return nil
 		}
-		if strings.TrimSpace(input.NewContactName) != "" {
-			contact, err := createDocumentContactInTx(txApp, tenant, actor, input.NewContactName, input.ContactID, documentContactCustomer)
-			if err != nil {
-				return err
-			}
-			input.ContactID = contact.GetInt64("public_id")
-		}
-		contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, input.ContactID)
+		rec, err := saveCustomerReceiptInTx(ctx, txApp, tenant, actor, input, recDate)
 		if err != nil {
 			return err
-		}
-		if !contactRec.GetBool("is_customer") {
-			return fmt.Errorf("%w: contact %d is not a customer", ErrInvalidDocument, input.ContactID)
-		}
-		depositAcc, err := findCompanyAccount(txApp, tenant.Company.Id, input.DepositToAccountID)
-		if err != nil || depositAcc == nil {
-			return fmt.Errorf("%w: deposit_to_account %d not found", ErrInvalidDocument, input.DepositToAccountID)
-		}
-
-		// A staff receipt may keep a saved clearing or import account.
-		// New selections use the same bank/Undeposited Funds rule as v1.
-		depositSubtype := depositAcc.GetString("subtype")
-		restrictedDeposit := actor.IsStaff() && depositSubtype != "bank" && depositSubtype != "undeposited_funds"
-		var rec *core.Record
-		var previousInvoiceIDs []string
-		recNo := strings.TrimSpace(input.ReceiptNo)
-		if input.ID != 0 {
-			rec, err = findCompanyRecordByPublicID(txApp, CollectionCustomerReceipts, tenant.Company.Id, input.ID)
-			if err != nil {
-				return err
-			}
-			if isRecordSoftDeleted(rec) {
-				return ErrDocumentNotFound
-			}
-			if restrictedDeposit && rec.GetString("deposit_to_account") != depositAcc.Id {
-				return fmt.Errorf("%w: deposit_to_account must be a bank or Undeposited Funds account", ErrInvalidDocument)
-			}
-			switch rec.GetString("status") {
-			case "voided":
-				return fmt.Errorf("%w: a voided receipt cannot be edited", ErrDocumentConflict)
-			case "draft", "posted":
-			default:
-				return fmt.Errorf("%w: only a draft receipt can be edited", ErrDocumentConflict)
-			}
-			if strings.TrimSpace(rec.GetString("credit_memo")) != "" || strings.TrimSpace(rec.GetString("refunded_receipt")) != "" {
-				return fmt.Errorf("%w: A refund can't be edited.", ErrDocumentConflict)
-			}
-			if recNo == "" {
-				recNo = rec.GetString("receipt_no")
-			}
-			previousInvoiceIDs, err = receiptApplicationInvoiceIDs(txApp, tenant.Company.Id, rec.Id)
-			if err != nil {
-				return err
-			}
-			if _, err := txApp.DB().NewQuery("DELETE FROM " + CollectionReceiptApplications + " WHERE company = {:company} AND customer_receipt = {:rec}").
-				Bind(dbx.Params{"company": tenant.Company.Id, "rec": rec.Id}).Execute(); err != nil {
-				return fmt.Errorf("clear receipt applications: %w", err)
-			}
-		} else {
-			if restrictedDeposit {
-				return fmt.Errorf("%w: deposit_to_account must be a bank or Undeposited Funds account", ErrInvalidDocument)
-			}
-			col, err := txApp.FindCollectionByNameOrId(CollectionCustomerReceipts)
-			if err != nil {
-				return err
-			}
-			pubID, err := NextSequence(txApp, "customer_receipts.public_id")
-			if err != nil {
-				return err
-			}
-			if recNo == "" {
-				seq, err := NextSequence(txApp, "company:"+tenant.Company.Id+":receipt_no")
-				if err != nil {
-					return err
-				}
-				recNo = fmt.Sprintf("REC-%06d", seq)
-			}
-			rec = core.NewRecord(col)
-			rec.Set("public_id", pubID)
-			rec.Set("company", tenant.Company.Id)
-			rec.Set("status", "draft")
-		}
-		if err := assignSalesCurrency(tenant.Company, rec, contactRec, input.CurrencyCode, input.FXRate); err != nil {
-			return err
-		}
-		if err := persistPaymentFunding(txApp, tenant.Company, rec, depositAcc, effectiveBillCurrency(tenant.Company, rec), input.FundingAmountCents); err != nil {
-			return err
-		}
-		rec.Set("contact", contactRec.Id)
-		rec.Set("receipt_no", recNo)
-		rec.Set("receipt_date", string(recDate))
-		rec.Set("deposit_to_account", depositAcc.Id)
-		if !input.Omitted.keeps("reference", input.ID) {
-			rec.Set("reference", strings.TrimSpace(input.Reference))
-		}
-		rec.Set("amount_cents", int64(input.AmountCents))
-		if err := refuseDepositedReceiptMoneyChange(txApp, tenant.Company.Id, rec); err != nil {
-			return err
-		}
-		if !input.Omitted.keeps("memo", input.ID) {
-			rec.Set("memo", strings.TrimSpace(input.Memo))
-		}
-		if !input.Omitted.keeps("payment_method_id", input.ID) {
-			if err := assignPaymentMethod(txApp, tenant.Company.Id, rec, input.PaymentMethodID); err != nil {
-				return err
-			}
-		}
-		if err := saveObservedDocument(txApp, tenant, rec, "customer_receipt"); err != nil {
-			if isUniqueConstraintError(err) {
-				return fmt.Errorf("%w: receipt_no %q already exists", ErrDocumentConflict, recNo)
-			}
-			return err
-		}
-
-		// Store applications. A posted receipt is reposted in place afterwards.
-		if err := saveReceiptApplicationsInTx(txApp, tenant.Company.Id, contactRec.Id, rec.Id, int64(input.AmountCents), input.Applications, false); err != nil {
-			return err
-		}
-		if strings.TrimSpace(rec.GetString("journal_entry")) != "" {
-			if err := repostCustomerReceiptRecordInTx(ctx, txApp, tenant, rec, previousInvoiceIDs); err != nil {
-				return err
-			}
 		}
 		out, err = loadCustomerReceiptResultInTx(txApp, tenant.Company.Id, rec)
 		if err != nil {
@@ -1371,6 +1252,135 @@ func (s *Service) SaveCustomerReceipt(ctx context.Context, actor *access.Princip
 		return CustomerReceiptResult{}, txErr
 	}
 	return out, nil
+}
+
+// saveCustomerReceiptInTx writes a receipt and its invoice applications for a
+// caller that has already authorized the change.
+func saveCustomerReceiptInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, actor *access.Principal, input CustomerReceiptInput, recDate DateOnly) (*core.Record, error) {
+	if strings.TrimSpace(input.NewContactName) != "" {
+		contact, err := createDocumentContactInTx(txApp, tenant, actor, input.NewContactName, input.ContactID, documentContactCustomer)
+		if err != nil {
+			return nil, err
+		}
+		input.ContactID = contact.GetInt64("public_id")
+	}
+	contactRec, err := findCompanyContactByPublicID(txApp, tenant.Company.Id, input.ContactID)
+	if err != nil {
+		return nil, err
+	}
+	if !contactRec.GetBool("is_customer") {
+		return nil, fmt.Errorf("%w: contact %d is not a customer", ErrInvalidDocument, input.ContactID)
+	}
+	depositAcc, err := findCompanyAccount(txApp, tenant.Company.Id, input.DepositToAccountID)
+	if err != nil || depositAcc == nil {
+		return nil, fmt.Errorf("%w: deposit_to_account %d not found", ErrInvalidDocument, input.DepositToAccountID)
+	}
+
+	// A staff receipt may keep a saved clearing or import account.
+	// New selections use the same bank/Undeposited Funds rule as v1.
+	depositSubtype := depositAcc.GetString("subtype")
+	restrictedDeposit := actor.IsStaff() && depositSubtype != "bank" && depositSubtype != "undeposited_funds"
+	var rec *core.Record
+	var previousInvoiceIDs []string
+	recNo := strings.TrimSpace(input.ReceiptNo)
+	if input.ID != 0 {
+		rec, err = findCompanyRecordByPublicID(txApp, CollectionCustomerReceipts, tenant.Company.Id, input.ID)
+		if err != nil {
+			return nil, err
+		}
+		if isRecordSoftDeleted(rec) {
+			return nil, ErrDocumentNotFound
+		}
+		if restrictedDeposit && rec.GetString("deposit_to_account") != depositAcc.Id {
+			return nil, fmt.Errorf("%w: deposit_to_account must be a bank or Undeposited Funds account", ErrInvalidDocument)
+		}
+		switch rec.GetString("status") {
+		case "voided":
+			return nil, fmt.Errorf("%w: a voided receipt cannot be edited", ErrDocumentConflict)
+		case "draft", "posted":
+		default:
+			return nil, fmt.Errorf("%w: only a draft receipt can be edited", ErrDocumentConflict)
+		}
+		if strings.TrimSpace(rec.GetString("credit_memo")) != "" || strings.TrimSpace(rec.GetString("refunded_receipt")) != "" {
+			return nil, fmt.Errorf("%w: A refund can't be edited.", ErrDocumentConflict)
+		}
+		if recNo == "" {
+			recNo = rec.GetString("receipt_no")
+		}
+		previousInvoiceIDs, err = receiptApplicationInvoiceIDs(txApp, tenant.Company.Id, rec.Id)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := txApp.DB().NewQuery("DELETE FROM " + CollectionReceiptApplications + " WHERE company = {:company} AND customer_receipt = {:rec}").
+			Bind(dbx.Params{"company": tenant.Company.Id, "rec": rec.Id}).Execute(); err != nil {
+			return nil, fmt.Errorf("clear receipt applications: %w", err)
+		}
+	} else {
+		if restrictedDeposit {
+			return nil, fmt.Errorf("%w: deposit_to_account must be a bank or Undeposited Funds account", ErrInvalidDocument)
+		}
+		col, err := txApp.FindCollectionByNameOrId(CollectionCustomerReceipts)
+		if err != nil {
+			return nil, err
+		}
+		pubID, err := NextSequence(txApp, "customer_receipts.public_id")
+		if err != nil {
+			return nil, err
+		}
+		if recNo == "" {
+			seq, err := NextSequence(txApp, "company:"+tenant.Company.Id+":receipt_no")
+			if err != nil {
+				return nil, err
+			}
+			recNo = fmt.Sprintf("REC-%06d", seq)
+		}
+		rec = core.NewRecord(col)
+		rec.Set("public_id", pubID)
+		rec.Set("company", tenant.Company.Id)
+		rec.Set("status", "draft")
+	}
+	if err := assignSalesCurrency(tenant.Company, rec, contactRec, input.CurrencyCode, input.FXRate); err != nil {
+		return nil, err
+	}
+	if err := persistPaymentFunding(txApp, tenant.Company, rec, depositAcc, effectiveBillCurrency(tenant.Company, rec), input.FundingAmountCents); err != nil {
+		return nil, err
+	}
+	rec.Set("contact", contactRec.Id)
+	rec.Set("receipt_no", recNo)
+	rec.Set("receipt_date", string(recDate))
+	rec.Set("deposit_to_account", depositAcc.Id)
+	if !input.Omitted.keeps("reference", input.ID) {
+		rec.Set("reference", strings.TrimSpace(input.Reference))
+	}
+	rec.Set("amount_cents", int64(input.AmountCents))
+	if err := refuseDepositedReceiptMoneyChange(txApp, tenant.Company.Id, rec); err != nil {
+		return nil, err
+	}
+	if !input.Omitted.keeps("memo", input.ID) {
+		rec.Set("memo", strings.TrimSpace(input.Memo))
+	}
+	if !input.Omitted.keeps("payment_method_id", input.ID) {
+		if err := assignPaymentMethod(txApp, tenant.Company.Id, rec, input.PaymentMethodID); err != nil {
+			return nil, err
+		}
+	}
+	if err := saveObservedDocument(txApp, tenant, rec, "customer_receipt"); err != nil {
+		if isUniqueConstraintError(err) {
+			return nil, fmt.Errorf("%w: receipt_no %q already exists", ErrDocumentConflict, recNo)
+		}
+		return nil, err
+	}
+
+	// Store applications. A posted receipt is reposted in place afterwards.
+	if err := saveReceiptApplicationsInTx(txApp, tenant.Company.Id, contactRec.Id, rec.Id, int64(input.AmountCents), input.Applications, false); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(rec.GetString("journal_entry")) != "" {
+		if err := repostCustomerReceiptRecordInTx(ctx, txApp, tenant, rec, previousInvoiceIDs); err != nil {
+			return nil, err
+		}
+	}
+	return rec, nil
 }
 
 // refuseDepositedReceiptMoneyChange keeps a receipt on a live deposit from
@@ -1459,93 +1469,7 @@ func (s *Service) PostCustomerReceipt(ctx context.Context, actor *access.Princip
 		if rec.GetString("status") != "draft" {
 			return fmt.Errorf("%w: receipt %d is already %s", ErrDocumentConflict, receiptPublicID, rec.GetString("status"))
 		}
-		recDate, err := ParseDateOnly(rec.GetString("receipt_date"))
-		if err != nil {
-			return fmt.Errorf("%w: invalid receipt_date", ErrInvalidDocument)
-		}
-		if err := enforceCompanyLockDate(tenant.Company, recDate); err != nil {
-			return err
-		}
-
-		book, err := loadAccountBook(ctx, txApp, tenant.Company.Id)
-		if err != nil {
-			return err
-		}
-		amount := int64(rec.GetFloat("amount_cents"))
-
-		// Validate stored applications and update invoice paid balances atomically.
-		apps, err := txApp.FindRecordsByFilter(
-			CollectionReceiptApplications,
-			"company = {:company} && customer_receipt = {:rec}",
-			"public_id",
-			0,
-			0,
-			dbx.Params{"company": tenant.Company.Id, "rec": rec.Id},
-		)
-		if err != nil {
-			return err
-		}
-		var totalApplied int64
-		for _, appRec := range apps {
-			amt := int64(appRec.GetFloat("amount_cents"))
-			totalApplied += amt
-			if totalApplied > amount {
-				return fmt.Errorf("%w: receipt applications exceed receipt amount", ErrInvalidDocument)
-			}
-			invRec, err := txApp.FindRecordById(CollectionInvoices, appRec.GetString("invoice"))
-			if err != nil || invRec.GetString("company") != tenant.Company.Id || isRecordSoftDeleted(invRec) {
-				return fmt.Errorf("%w: applied invoice not found", ErrInvalidDocument)
-			}
-			if invRec.GetString("contact") != rec.GetString("contact") {
-				return fmt.Errorf("%w: applied invoice belongs to a different customer", ErrInvalidDocument)
-			}
-			st := invRec.GetString("status")
-			if st != "posted" && st != "partial" {
-				return fmt.Errorf("%w: invoice %s in status %q cannot receive payment", ErrDocumentConflict, invRec.GetString("invoice_no"), st)
-			}
-			open := documentOpenCents(invRec)
-			if amt > open {
-				return fmt.Errorf("%w: application %d exceeds remaining balance %d on invoice %s", ErrDocumentConflict, amt, open, invRec.GetString("invoice_no"))
-			}
-			invRec.Set("amount_paid_cents", invRec.GetInt64("amount_paid_cents")+amt)
-			updateSettlementStatus(invRec)
-			if err := txApp.Save(invRec); err != nil {
-				return fmt.Errorf("update invoice paid amount: %w", err)
-			}
-		}
-
-		nowUTC := time.Now().UTC()
-		jLines, err := salesReceiptPosting(txApp, tenant.Company, book, rec, recDate)
-		if err != nil {
-			return err
-		}
-		jeRec, jePubID, err := postSubledgerJournalInTx(txApp, tenant, recDate, "Customer Receipt "+rec.GetString("receipt_no"), "customer_receipt", rec.Id, jLines, nowUTC)
-		if err != nil {
-			return err
-		}
-		rec.Set("status", "posted")
-		rec.Set("journal_entry", jeRec.Id)
-		rec.Set("posted_at", nowUTC)
-		if tenant.Principal.Kind == access.ActorStaff {
-			rec.Set("posted_by_user", tenant.Principal.ActorID)
-		}
-		if err := txApp.Save(rec); err != nil {
-			return err
-		}
-		// A refund uses up credit that may already have settled an invoice.
-		if rec.GetInt64("amount_cents") < 0 {
-			if err := releaseJournalReconciliation(ctx, txApp, tenant, jeRec.Id, nowUTC); err != nil {
-				return err
-			}
-		}
-		if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
-			return err
-		}
-		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "customer_receipt.posted", "customer_receipt", rec.Id, map[string]any{
-			"receipt_no":   rec.GetString("receipt_no"),
-			"amount_cents": amount,
-			"journal_id":   jePubID,
-		}); err != nil {
+		if err := postCustomerReceiptInTx(ctx, txApp, tenant, rec, time.Now().UTC()); err != nil {
 			return err
 		}
 		out, err = loadCustomerReceiptResultInTx(txApp, tenant.Company.Id, rec)
@@ -1555,6 +1479,100 @@ func (s *Service) PostCustomerReceipt(ctx context.Context, actor *access.Princip
 		return CustomerReceiptResult{}, txErr
 	}
 	return out, nil
+}
+
+// postCustomerReceiptInTx posts a draft receipt for a caller that has already
+// authorized the change.
+func postCustomerReceiptInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record, nowUTC time.Time) error {
+	recDate, err := ParseDateOnly(rec.GetString("receipt_date"))
+	if err != nil {
+		return fmt.Errorf("%w: invalid receipt_date", ErrInvalidDocument)
+	}
+	if err := enforceCompanyLockDate(tenant.Company, recDate); err != nil {
+		return err
+	}
+
+	book, err := loadAccountBook(ctx, txApp, tenant.Company.Id)
+	if err != nil {
+		return err
+	}
+	amount := int64(rec.GetFloat("amount_cents"))
+
+	// Validate stored applications and update invoice paid balances atomically.
+	apps, err := txApp.FindRecordsByFilter(
+		CollectionReceiptApplications,
+		"company = {:company} && customer_receipt = {:rec}",
+		"public_id",
+		0,
+		0,
+		dbx.Params{"company": tenant.Company.Id, "rec": rec.Id},
+	)
+	if err != nil {
+		return err
+	}
+	var totalApplied int64
+	for _, appRec := range apps {
+		amt := int64(appRec.GetFloat("amount_cents"))
+		totalApplied += amt
+		if totalApplied > amount {
+			return fmt.Errorf("%w: receipt applications exceed receipt amount", ErrInvalidDocument)
+		}
+		invRec, err := txApp.FindRecordById(CollectionInvoices, appRec.GetString("invoice"))
+		if err != nil || invRec.GetString("company") != tenant.Company.Id || isRecordSoftDeleted(invRec) {
+			return fmt.Errorf("%w: applied invoice not found", ErrInvalidDocument)
+		}
+		if invRec.GetString("contact") != rec.GetString("contact") {
+			return fmt.Errorf("%w: applied invoice belongs to a different customer", ErrInvalidDocument)
+		}
+		st := invRec.GetString("status")
+		if st != "posted" && st != "partial" {
+			return fmt.Errorf("%w: invoice %s in status %q cannot receive payment", ErrDocumentConflict, invRec.GetString("invoice_no"), st)
+		}
+		open := documentOpenCents(invRec)
+		if amt > open {
+			return fmt.Errorf("%w: application %d exceeds remaining balance %d on invoice %s", ErrDocumentConflict, amt, open, invRec.GetString("invoice_no"))
+		}
+		invRec.Set("amount_paid_cents", invRec.GetInt64("amount_paid_cents")+amt)
+		updateSettlementStatus(invRec)
+		if err := txApp.Save(invRec); err != nil {
+			return fmt.Errorf("update invoice paid amount: %w", err)
+		}
+	}
+
+	jLines, err := salesReceiptPosting(txApp, tenant.Company, book, rec, recDate)
+	if err != nil {
+		return err
+	}
+	jeRec, jePubID, err := postSubledgerJournalInTx(txApp, tenant, recDate, "Customer Receipt "+rec.GetString("receipt_no"), "customer_receipt", rec.Id, jLines, nowUTC)
+	if err != nil {
+		return err
+	}
+	rec.Set("status", "posted")
+	rec.Set("journal_entry", jeRec.Id)
+	rec.Set("posted_at", nowUTC)
+	if tenant.Principal.Kind == access.ActorStaff {
+		rec.Set("posted_by_user", tenant.Principal.ActorID)
+	}
+	if err := txApp.Save(rec); err != nil {
+		return err
+	}
+	// A refund uses up credit that may already have settled an invoice.
+	if rec.GetInt64("amount_cents") < 0 {
+		if err := releaseJournalReconciliation(ctx, txApp, tenant, jeRec.Id, nowUTC); err != nil {
+			return err
+		}
+	}
+	if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
+		return err
+	}
+	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "customer_receipt.posted", "customer_receipt", rec.Id, map[string]any{
+		"receipt_no":   rec.GetString("receipt_no"),
+		"amount_cents": amount,
+		"journal_id":   jePubID,
+	}); err != nil {
+		return err
+	}
+	return nil
 }
 
 // VoidCustomerReceipt voids a posted customer receipt, deletes its invoice
@@ -1574,74 +1592,8 @@ func (s *Service) VoidCustomerReceipt(ctx context.Context, actor *access.Princip
 		if err != nil {
 			return err
 		}
-		if rec.GetString("status") != "posted" {
-			return fmt.Errorf("%w: receipt %d cannot be voided in status %q", ErrDocumentConflict, receiptPublicID, rec.GetString("status"))
-		}
-		hasRefund, err := receiptHasLiveRefunds(txApp, tenant.Company.Id, rec.Id)
-		if err != nil {
-			return err
-		}
-		if hasRefund {
-			return fmt.Errorf("%w: This payment has been refunded. Remove its refunds first, then void the payment.", ErrInvalidDocument)
-		}
-		// A payment or refund on a live deposit must come off the deposit first,
-		// or the deposit keeps moving money the voided receipt no longer has.
-		depositNo, err := depositHoldingReceipt(txApp, tenant.Company.Id, rec.Id, "")
-		if err != nil {
-			return err
-		}
-		if depositNo != "" {
-			kind := "payment"
-			if strings.TrimSpace(rec.GetString("credit_memo")) != "" || strings.TrimSpace(rec.GetString("refunded_receipt")) != "" {
-				kind = "refund"
-			}
-			return fmt.Errorf("%w: This %s is on deposit %s. Remove it from the deposit first, then void the %s.", ErrInvalidDocument, kind, depositNo, kind)
-		}
-
 		nowUTC := time.Now().UTC()
-		if jeID := rec.GetString("journal_entry"); jeID != "" {
-			if _, err := voidSubledgerJournalInTx(txApp, tenant, jeID, "Void customer receipt "+rec.GetString("receipt_no"), nowUTC); err != nil {
-				return err
-			}
-		}
-		rec.Set("status", "voided")
-		stampDocumentVoid(rec, tenant, nowUTC)
-		if err := txApp.Save(rec); err != nil {
-			return err
-		}
-
-		// Like Laravel, keep the applications as history and recompute each
-		// applied invoice from live (posted) receipts only, now that this one
-		// is void.
-		apps, err := txApp.FindRecordsByFilter(
-			CollectionReceiptApplications,
-			"company = {:company} && customer_receipt = {:rec}",
-			"",
-			0,
-			0,
-			dbx.Params{"company": tenant.Company.Id, "rec": rec.Id},
-		)
-		if err != nil {
-			return err
-		}
-		seen := make(map[string]bool, len(apps))
-		for _, appRec := range apps {
-			invID := appRec.GetString("invoice")
-			if seen[invID] {
-				continue
-			}
-			seen[invID] = true
-			if err := recomputeInvoicePaymentStateInTx(txApp, tenant.Company.Id, invID); err != nil {
-				return err
-			}
-		}
-		if err := invoiceReconciliation.releaseInTx(ctx, txApp, tenant, rec.GetString("contact"), nowUTC); err != nil {
-			return err
-		}
-		if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "customer_receipt.voided", "customer_receipt", rec.Id, map[string]any{
-			"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, rec.GetString("journal_entry")),
-			"receipt_no":       rec.GetString("receipt_no"),
-		}); err != nil {
+		if err := voidCustomerReceiptInTx(ctx, txApp, tenant, rec, nowUTC, companyToday(tenant.Company, nowUTC)); err != nil {
 			return err
 		}
 		out, err = loadCustomerReceiptResultInTx(txApp, tenant.Company.Id, rec)
@@ -1651,6 +1603,79 @@ func (s *Service) VoidCustomerReceipt(ctx context.Context, actor *access.Princip
 		return CustomerReceiptResult{}, txErr
 	}
 	return out, nil
+}
+
+func voidCustomerReceiptInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record, nowUTC time.Time, voidDate DateOnly) error {
+	if rec.GetString("status") != "posted" {
+		return fmt.Errorf("%w: receipt %d cannot be voided in status %q", ErrDocumentConflict, rec.GetInt64("public_id"), rec.GetString("status"))
+	}
+	hasRefund, err := receiptHasLiveRefunds(txApp, tenant.Company.Id, rec.Id)
+	if err != nil {
+		return err
+	}
+	if hasRefund {
+		return fmt.Errorf("%w: This payment has been refunded. Remove its refunds first, then void the payment.", ErrInvalidDocument)
+	}
+	// A payment or refund on a live deposit must come off the deposit first,
+	// or the deposit keeps moving money the voided receipt no longer has.
+	depositNo, err := depositHoldingReceipt(txApp, tenant.Company.Id, rec.Id, "")
+	if err != nil {
+		return err
+	}
+	if depositNo != "" {
+		kind := "payment"
+		if strings.TrimSpace(rec.GetString("credit_memo")) != "" || strings.TrimSpace(rec.GetString("refunded_receipt")) != "" {
+			kind = "refund"
+		}
+		return fmt.Errorf("%w: This %s is on deposit %s. Remove it from the deposit first, then void the %s.", ErrInvalidDocument, kind, depositNo, kind)
+	}
+
+	if jeID := rec.GetString("journal_entry"); jeID != "" {
+		if _, err := voidSubledgerJournalAtInTx(txApp, tenant, jeID, "Void customer receipt "+rec.GetString("receipt_no"), nowUTC, voidDate); err != nil {
+			return err
+		}
+	}
+	rec.Set("status", "voided")
+	stampDocumentVoid(rec, tenant, nowUTC)
+	if err := txApp.Save(rec); err != nil {
+		return err
+	}
+
+	// Like Laravel, keep the applications as history and recompute each
+	// applied invoice from live (posted) receipts only, now that this one
+	// is void.
+	apps, err := txApp.FindRecordsByFilter(
+		CollectionReceiptApplications,
+		"company = {:company} && customer_receipt = {:rec}",
+		"",
+		0,
+		0,
+		dbx.Params{"company": tenant.Company.Id, "rec": rec.Id},
+	)
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(apps))
+	for _, appRec := range apps {
+		invID := appRec.GetString("invoice")
+		if seen[invID] {
+			continue
+		}
+		seen[invID] = true
+		if err := recomputeInvoicePaymentStateInTx(txApp, tenant.Company.Id, invID); err != nil {
+			return err
+		}
+	}
+	if err := invoiceReconciliation.releaseInTx(ctx, txApp, tenant, rec.GetString("contact"), nowUTC); err != nil {
+		return err
+	}
+	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "customer_receipt.voided", "customer_receipt", rec.Id, map[string]any{
+		"journal_entry_id": lookupRecordPublicID(txApp, CollectionJournalEntries, rec.GetString("journal_entry")),
+		"receipt_no":       rec.GetString("receipt_no"),
+	}); err != nil {
+		return err
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------

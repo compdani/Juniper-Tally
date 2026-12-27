@@ -198,6 +198,9 @@ func TestTaxHTTPRoutes(t *testing.T) {
 	if voided.Status != "voided" {
 		t.Fatalf("voided = %+v", voided)
 	}
+	do(http.MethodDelete, other+"/tax-returns/1", "", http.StatusNotFound)
+	do(http.MethodDelete, base+"/tax-returns/1", "", http.StatusNoContent)
+	do(http.MethodDelete, base+"/tax-returns/1", "", http.StatusNotFound)
 	var refiled ledger.TaxReturnResult
 	if err := json.Unmarshal(do(http.MethodPost, base+"/tax-returns/"+jsonID(overlap.ID)+"/actions/file", `{"settlement_account_id":1000}`, http.StatusOK).Body.Bytes(), &refiled); err != nil {
 		t.Fatal(err)
@@ -217,6 +220,7 @@ func TestTaxHTTPRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	do(http.MethodPost, base+"/tax-returns/"+jsonID(locked.ID)+"/actions/file", `{"settlement_account_id":1000}`, http.StatusLocked)
+	do(http.MethodDelete, base+"/tax-returns/"+jsonID(refiled.ID), "", http.StatusConflict)
 	company.Set("lock_date", "")
 	if err := app.Save(company); err != nil {
 		t.Fatal(err)

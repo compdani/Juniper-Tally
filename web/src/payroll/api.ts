@@ -275,6 +275,14 @@ export interface PayRunItemResult {
   gross_cents: number
   net_pay_cents: number
   manual_earnings?: PayRunManualEarning[]
+  /** When the statement was last emailed to the employee. */
+  statement_emailed_at?: string
+}
+
+export interface EmailPayStatementsResult {
+  queued: number
+  /** Employees with no usable email address. */
+  no_email: string[]
 }
 
 export interface PayRunSummary {
@@ -298,6 +306,8 @@ export interface PayRunResult extends PayRunSummary {
   bank_account_id?: number
   journal_entry_id?: number
   items: PayRunItemResult[]
+  /** Set when posting also queued the pay statement emails. */
+  statements?: EmailPayStatementsResult
 }
 
 export interface PayRunListResponse {
@@ -843,6 +853,8 @@ export interface PayrollApi {
     contactId: number,
   ): Promise<EmployeePortalInviteResult>
   payStubPDF(slug: string, payRunItemId: number): Promise<Blob>
+  /** Emails a posted run's statements: the given lines, or all of them. */
+  emailPayStatements(slug: string, payRunId: number, itemIds?: number[]): Promise<EmailPayStatementsResult>
   listTaxAgencies(slug: string): Promise<TaxAgencyListResponse>
   createTaxAgency(slug: string, payload: TaxAgencyWritePayload): Promise<TaxAgencyResult>
   listTaxCodes(slug: string): Promise<TaxCodeListResponse>
@@ -866,6 +878,7 @@ export interface PayrollApi {
   ): Promise<TaxFiling>
   voidTaxReturn(slug: string, id: number): Promise<TaxReturnSummary>
   cancelTaxReturn(slug: string, id: number, reason: string, lease?: EditLockCredentials): Promise<TaxFiling>
+  deleteTaxReturn(slug: string, id: number, lease?: EditLockCredentials): Promise<void>
   createTaxPayment(slug: string, returnId: number, payload: TaxPaymentWritePayload): Promise<TaxPayment>
   updateTaxPayment(
     slug: string,
@@ -1236,6 +1249,14 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
       )
     },
 
+    emailPayStatements(slug, payRunId, itemIds = []) {
+      return json<EmailPayStatementsResult>(
+        `${companyBase(slug)}/payroll/pay-runs/${encodeURIComponent(String(payRunId))}/actions/email-statements`,
+        'POST',
+        { item_ids: itemIds },
+      )
+    },
+
     listTaxAgencies(slug) {
       return request<TaxAgencyListResponse>(documentPath(slug, 'tax-agencies'))
     },
@@ -1297,6 +1318,13 @@ export function createPayrollApi(options: PayrollApiOptions = {}): PayrollApi {
         'POST',
         { reason },
         lock,
+      )
+    },
+
+    deleteTaxReturn(slug, id, lock) {
+      return request<void>(
+        documentPath(slug, 'tax-returns', id),
+        { method: 'DELETE', ...(lock ? { headers: { 'X-Edit-Lock-Token': lock.token, 'X-Edit-Lock-Version': lock.version } } : {}) },
       )
     },
 

@@ -295,9 +295,26 @@ func (s *Service) CancelTaxFiling(ctx context.Context, actor *access.Principal, 
 	})
 }
 
+// DeleteTaxFiling removes a draft for good. A voided return posted to the
+// ledger, so it is only hidden: its journal entry, the reversal and the audit
+// rows that name it stay readable.
 func (s *Service) DeleteTaxFiling(ctx context.Context, actor *access.Principal, company string, id int64) error {
 	_, err := s.mutateTaxFiling(ctx, actor, company, id, "delete", func(tx core.App, _ *access.AuthorizedTenant, record *core.Record) error {
-		return tx.Delete(record)
+		if record.GetString("status") != taxReturnVoided {
+			return tx.Delete(record)
+		}
+		var open int
+		if err := tx.DB().NewQuery(`
+			SELECT COUNT(*) FROM ` + CollectionTaxReturnPayments + `
+			WHERE company = {:company} AND tax_return = {:return} AND deleted_at = '' AND status != 'voided'
+		`).Bind(dbx.Params{"company": company, "return": record.Id}).Row(&open); err != nil {
+			return fmt.Errorf("check tax return payments: %w", err)
+		}
+		if open > 0 {
+			return fmt.Errorf("%w: delete this return's payments first", ErrDocumentConflict)
+		}
+		record.Set("deleted_at", time.Now().UTC())
+		return tx.Save(record)
 	})
 	return err
 }
@@ -340,7 +357,9 @@ func (s *Service) mutateTaxFiling(ctx context.Context, actor *access.Principal, 
 		if action == "void" {
 			expected = taxReturnFiled
 		}
-		if record.GetString("status") != expected {
+		allowed := record.GetString("status") == expected ||
+			action == "delete" && record.GetString("status") == taxReturnVoided
+		if !allowed {
 			return fmt.Errorf("%w: the tax return cannot be changed in its current status", ErrDocumentConflict)
 		}
 		before, created := record.Fresh(), record.IsNew()

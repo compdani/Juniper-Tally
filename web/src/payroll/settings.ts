@@ -16,6 +16,7 @@ export interface PayrollSettings {
   overtime_weekly_threshold_hours: string
   banked_overtime_liability: boolean
   portal_team_calendar: boolean
+  email_statements: boolean
   payroll_contact_name: string
   payroll_contact_email: string
   payroll_contact_phone: string
@@ -28,6 +29,7 @@ export interface PayrollSettingsWritePayload {
   overtime_weekly_threshold_hours?: string
   banked_overtime_liability?: boolean
   portal_team_calendar?: boolean
+  email_statements?: boolean
   payroll_contact_name?: string
   payroll_contact_email?: string
   payroll_contact_phone?: string

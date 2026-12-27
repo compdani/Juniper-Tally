@@ -152,6 +152,7 @@ function makeFake() {
   const createTaxReturn = vi.fn(async () => taxReturn(17, { status: 'prepared' }))
   const postTaxReturn = vi.fn(async (_slug: string, id: number) => filing(id, { status: 'filed' }))
   const cancelTaxReturn = vi.fn(async (_slug: string, id: number) => filing(id, { status: 'void' }))
+  const deleteTaxReturn = vi.fn(async () => undefined)
   const createTaxAgency = vi.fn(async (_slug: string, payload: { name: string }) => {
     const created = agency(5, payload.name)
     agencies = [...agencies, created]
@@ -209,6 +210,7 @@ function makeFake() {
     createTaxReturn,
     postTaxReturn,
     cancelTaxReturn,
+    deleteTaxReturn,
     createTaxAgency,
     createTaxCode,
     createTaxPayment,
@@ -229,6 +231,7 @@ function makeFake() {
     createTaxReturn,
     postTaxReturn,
     cancelTaxReturn,
+    deleteTaxReturn,
     createTaxAgency,
     createTaxCode,
     createTaxPayment,
@@ -375,6 +378,30 @@ describe('TaxReturnsView', () => {
     await flushPromises()
     await flushPromises()
     expect(fake.cancelTaxReturn).toHaveBeenCalledWith('acme', 16, 'Wrong period', { token: 'lease', version: '1' })
+  })
+
+  it('deletes a voided return and leaves a filed one alone', async () => {
+    const fake = makeFake()
+    const filed = await mountView(fake, '/acme/tax-returns/16')
+    await flushPromises()
+    expect(filed.wrapper.find('[data-testid="delete-tax-return"]').exists()).toBe(false)
+
+    fake.getTaxReturn.mockImplementation(async (_slug: string, id: number) => detail({ id, status: 'void' }))
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const { wrapper, router } = await mountView(fake, '/acme/tax-returns/18')
+    await flushPromises()
+    await wrapper.get('[data-testid="delete-tax-return"]').trigger('click')
+    await flushPromises()
+    expect(fake.deleteTaxReturn).not.toHaveBeenCalled()
+
+    confirm.mockReturnValue(true)
+    await wrapper.get('[data-testid="delete-tax-return"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(fake.deleteTaxReturn).toHaveBeenCalledWith('acme', 18, { token: 'lease', version: '1' })
+    expect(router.currentRoute.value.name).toBe('tax-returns')
+    vi.unstubAllGlobals()
   })
 
   it('creates an agency and a recoverable tax code', async () => {

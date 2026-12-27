@@ -24,6 +24,7 @@ function settings(overrides: Partial<PayrollSettings> = {}): PayrollSettings {
     overtime_weekly_threshold_hours: '',
     banked_overtime_liability: false,
     portal_team_calendar: true,
+    email_statements: false,
     payroll_contact_name: '',
     payroll_contact_email: '',
     payroll_contact_phone: '',
@@ -86,6 +87,7 @@ describe('PayrollSettingsView', () => {
     await wrapper.get('[data-testid="payroll-overtime-threshold"]').setValue('44')
     await wrapper.get('[data-testid="payroll-banked-liability"]').setValue(true)
     await wrapper.get('[data-testid="payroll-team-calendar"]').setValue(false)
+    await wrapper.get('[data-testid="payroll-email-statements"]').setValue(true)
     await wrapper.get('[data-testid="payroll-contact-name"]').setValue('Pat Payroll')
     await wrapper.get('[data-testid="payroll-contact-email"]').setValue('pay@example.test')
     await wrapper.get('[data-testid="payroll-contact-phone"]').setValue('613-555-0101')
@@ -98,6 +100,7 @@ describe('PayrollSettingsView', () => {
       overtime_weekly_threshold_hours: '44',
       banked_overtime_liability: true,
       portal_team_calendar: false,
+      email_statements: true,
       payroll_contact_name: 'Pat Payroll',
       payroll_contact_email: 'pay@example.test',
       payroll_contact_phone: '613-555-0101',

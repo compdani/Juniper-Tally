@@ -17,6 +17,7 @@ import {
 import {
   planStatementBillPayment,
   sameStatementOpenBills,
+  statementAmountCents,
   statementOutflowCents,
   type StatementBillPlan,
   type StatementBillSelection,
@@ -149,7 +150,7 @@ let billRequestSerial = 0
 const leaveUnconfirmed = ref(false)
 const unconfirmedCount = ref<number | null>(null)
 const committedReconciliation = ref<BankStatementReconciliationLink | null>(null)
-const pendingWarning = ref<{ kind: 'commit' } | { kind: 'record'; lineId: number } | null>(null)
+const pendingWarning = ref<{ kind: 'commit' } | { kind: 'undo'; importId: number } | { kind: 'record'; lineId: number } | null>(null)
 
 const categoryAccounts = computed(() =>
   accounts.value
@@ -301,6 +302,8 @@ function statusLabel(status: string): string {
       return t('statementImportStatusReady')
     case 'committed':
       return t('statementImportStatusCommitted')
+    case 'undone':
+      return t('statementImportStatusUndone')
     case 'failed':
       return t('statementImportStatusFailed')
     default:
@@ -804,7 +807,7 @@ function resolvedCategory(line: BankStatementLine): number | null {
 }
 
 function canCategorizeLine(): boolean {
-  return Boolean(detail.value && detail.value.status !== 'committed')
+  return Boolean(detail.value && detail.value.status !== 'committed' && detail.value.status !== 'undone')
 }
 
 function canRecordLine(line: BankStatementLine): boolean {
@@ -815,7 +818,7 @@ function canRecordLine(line: BankStatementLine): boolean {
 }
 
 const showLineActions = computed(() => {
-  if (!detail.value || reviewRows.value.length === 0) {
+  if (!detail.value || detail.value.status === 'undone' || reviewRows.value.length === 0) {
     return false
   }
   if (detail.value.status === 'committed') {
@@ -1135,6 +1138,33 @@ async function commitImport(confirmWarnings = false): Promise<void> {
   })
 }
 
+async function undoImport(id: number, confirmWarnings = false): Promise<void> {
+  if (!confirmWarnings && !window.confirm(t('statementImportUndoConfirm'))) {
+    return
+  }
+  await perform(async () => {
+    try {
+      const result = await api.undo(slug.value, id, confirmWarnings)
+      pendingWarning.value = null
+      statusText.value = [
+        t('statementImportUndone', { count: result.voided_count }, result.voided_count),
+        result.returned_to_review > 0
+          ? t('statementImportUndoReturned', { count: result.returned_to_review }, result.returned_to_review)
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+      await loadHistory()
+    } catch (err) {
+      if (statementImportRequiresWarning(err)) {
+        pendingWarning.value = { kind: 'undo', importId: id }
+        return
+      }
+      throw err
+    }
+  })
+}
+
 function resetBillPaymentState(): void {
   billRequestSerial += 1
   billRequestTokens.clear()
@@ -1169,10 +1199,22 @@ function payableContactId(line: BankStatementLine): number | null {
 }
 
 function candidateBillPayeeId(line: BankStatementLine): number | null {
-  if (!canRecordLine(line) || statementOutflowCents(line.amount_cents) === null) {
+  if (!canRecordLine(line) || statementAmountCents(line.amount_cents) === null) {
     return null
   }
   return positiveId(draftFor(line.id).contactId)
+}
+
+/** Money coming in settles invoices; money going out settles bills. */
+function settlesInvoices(line: BankStatementLine): boolean {
+  return line.amount_cents > 0
+}
+
+function listOpenDocuments(companySlug: string, lineId: number, contactId: number): Promise<BankStatementOpenBill[]> {
+  const row = reviewRows.value.find((item) => item.line.id === lineId)
+  return row && settlesInvoices(row.line)
+    ? api.listOpenInvoices(companySlug, lineId, contactId)
+    : api.listOpenBills(companySlug, lineId, contactId)
 }
 
 function openBillKey(lineId: number, contactId: number, amountCents: number): string {
@@ -1249,7 +1291,7 @@ async function fetchOpenBills(lineId: number, contactId: number, key: string): P
     [lineId]: { key, contactId, status: 'loading', bills: [], message: '' },
   }
   try {
-    const bills = await api.listOpenBills(requestSlug, lineId, contactId)
+    const bills = await listOpenDocuments(requestSlug, lineId, contactId)
     if (requestSlug !== slug.value || !billRequestCurrent(lineId, token)) {
       return false
     }
@@ -1331,6 +1373,13 @@ function openBillKind(bill: BankStatementOpenBill): string {
 }
 
 function openBillText(bill: BankStatementOpenBill): string {
+  if (bill.bill_type === 'invoice') {
+    return t('statementImportOpenInvoiceLine', {
+      invoice: bill.bill_no.trim() || `#${bill.id}`,
+      due: bill.due_date,
+      amount: formatCents(bill.open_balance_cents),
+    })
+  }
   return t('statementImportOpenBillLine', {
     bill: bill.bill_no.trim() || `#${bill.id}`,
     kind: openBillKind(bill),
@@ -1339,18 +1388,26 @@ function openBillText(bill: BankStatementOpenBill): string {
   })
 }
 
-function billPlanMessage(plan: Extract<StatementBillPlan, { kind: 'invalid' }>, outflow: number): string {
+function staleBillsMessage(line: BankStatementLine): string {
+  return settlesInvoices(line) ? t('statementImportInvoicesStale') : t('statementImportBillsStale')
+}
+
+function billPlanMessage(
+  plan: Extract<StatementBillPlan, { kind: 'invalid' }>,
+  target: number,
+  staleMessage: string,
+): string {
   switch (plan.reason) {
     case 'amount':
       return t('statementImportAllocationInvalid')
     case 'exceeds':
       return t('statementImportAllocationExceeds')
     case 'total':
-      return t('statementImportAllocationTotal', { amount: formatCents(outflow) })
+      return t('statementImportAllocationTotal', { amount: formatCents(target) })
     case 'mixed':
       return t('statementImportAllocationMixed')
     default:
-      return t('statementImportBillsStale')
+      return staleMessage
   }
 }
 
@@ -1359,6 +1416,10 @@ function recordedStatus(result: BankStatementLineRecordResult): string {
     return result.replayed
       ? t('statementImportBillPaymentReplayed', { payment: result.bill_payment_no, no: result.journal_entry_no })
       : t('statementImportBillPaymentRecorded', { payment: result.bill_payment_no, no: result.journal_entry_no })
+  }
+  if (result.customer_receipt_no) {
+    const values = { receipt: result.customer_receipt_no, no: result.journal_entry_no }
+    return result.replayed ? t('statementImportReceiptReplayed', values) : t('statementImportReceiptRecorded', values)
   }
   const expenseId = positiveId(result.expense_id)
   if (expenseId) {
@@ -1381,12 +1442,13 @@ async function recordLine(line: BankStatementLine, confirmWarnings = false): Pro
   const contactId = positiveId(draftFor(line.id).contactId)
   const panel = openBillPanel(line)
   const outflow = statementOutflowCents(line.amount_cents)
+  const target = statementAmountCents(line.amount_cents)
   if (hasBillSelection(line.id) && panel?.status !== 'ready') {
-    setBillPayError(line.id, t('statementImportBillsStale'))
+    setBillPayError(line.id, staleBillsMessage(line))
     return
   }
-  let billBody: Pick<BankStatementRecordRequest, 'bill_id' | 'bill_allocations'> = {}
-  if (panel?.status === 'ready' && outflow !== null) {
+  let billBody: Pick<BankStatementRecordRequest, 'bill_id' | 'bill_allocations' | 'invoice_allocations'> = {}
+  if (panel?.status === 'ready' && target !== null) {
     const plan = planStatementBillPayment(line.amount_cents, panel.bills, billSelection(line.id))
     if (plan.kind === 'invalid') {
       if (plan.reason === 'stale' && contactId) {
@@ -1395,21 +1457,32 @@ async function recordLine(line: BankStatementLine, confirmWarnings = false): Pro
           return
         }
       }
-      setBillPayError(line.id, billPlanMessage(plan, outflow))
+      setBillPayError(line.id, billPlanMessage(plan, target, staleBillsMessage(line)))
       return
     }
-    if (plan.kind === 'bill') {
+    if (settlesInvoices(line)) {
+      if (plan.kind === 'bill') {
+        billBody = { invoice_allocations: [{ invoice_id: plan.billId, amount_cents: target }] }
+      } else if (plan.kind === 'allocations') {
+        billBody = {
+          invoice_allocations: plan.allocations.map((row) => ({
+            invoice_id: row.bill_id,
+            amount_cents: row.amount_cents,
+          })),
+        }
+      }
+    } else if (plan.kind === 'bill') {
       billBody = { bill_id: plan.billId }
     } else if (plan.kind === 'allocations') {
       billBody = { bill_allocations: plan.allocations }
     }
   }
-  if (!accountId && !billBody.bill_id && !billBody.bill_allocations) {
+  const payingBill = Object.keys(billBody).length > 0
+  if (!accountId && !payingBill) {
     formError.value = t('statementImportChooseRecordCategory')
     return
   }
   const offeredBills = panel?.status === 'ready' ? panel.bills : null
-  const payingBill = Boolean(billBody.bill_id || billBody.bill_allocations)
   const taxBody = statementExpenseTaxBody({
     isOutflow: outflow !== null,
     payingBill,
@@ -1452,14 +1525,14 @@ async function recordLine(line: BankStatementLine, confirmWarnings = false): Pro
       if (
         offeredBills &&
         contactId &&
-        (billBody.bill_id || billBody.bill_allocations) &&
+        payingBill &&
         err instanceof BankStatementImportApiError &&
         err.status === 409
       ) {
         const token = billRequestTokens.get(line.id)
         const requestSlug = slug.value
         try {
-          const fresh = await api.listOpenBills(requestSlug, line.id, contactId)
+          const fresh = await listOpenDocuments(requestSlug, line.id, contactId)
           if (
             requestSlug === slug.value &&
             token !== undefined &&
@@ -1474,7 +1547,7 @@ async function recordLine(line: BankStatementLine, confirmWarnings = false): Pro
               }
             }
             clearBillDraft(line.id)
-            setBillPayError(line.id, t('statementImportBillsStale'))
+            setBillPayError(line.id, staleBillsMessage(line))
             return
           }
         } catch {
@@ -1494,6 +1567,10 @@ async function confirmWarning(): Promise<void> {
   }
   if (pending.kind === 'commit') {
     await commitImport(true)
+    return
+  }
+  if (pending.kind === 'undo') {
+    await undoImport(pending.importId, true)
     return
   }
   const row = reviewRows.value.find((item) => item.line.id === pending.lineId)
@@ -1704,6 +1781,16 @@ onMounted(() => {
                   >
                     {{ t('statementImportReview') }}
                   </button>
+                  <button
+                    v-if="row.status === 'committed'"
+                    type="button"
+                    class="ml-3 text-sm font-medium text-destructive underline-offset-2 hover:underline"
+                    :data-testid="`undo-import-${row.id}`"
+                    :disabled="busy"
+                    @click="undoImport(row.id)"
+                  >
+                    {{ t('statementImportUndo') }}
+                  </button>
                 </td>
               </tr>
             </tbody>
@@ -1725,7 +1812,13 @@ onMounted(() => {
             {{ detail.original_filename || t('statementImportReviewHeading') }}
           </h2>
           <p class="mt-1 text-sm text-muted-foreground">
-            {{ detail.status === 'committed' ? t('statementImportCommittedNote') : t('statementImportReviewNote') }}
+            {{
+              detail.status === 'committed'
+                ? t('statementImportCommittedNote')
+                : detail.status === 'undone'
+                  ? t('statementImportUndoneNote')
+                  : t('statementImportReviewNote')
+            }}
           </p>
           <p v-if="detail.status === 'committed'" class="mt-2">
             <RouterLink
@@ -2192,20 +2285,20 @@ onMounted(() => {
                       :disabled="busy"
                       @click="setDraft(row.line, { loadBills: true })"
                     >
-                      {{ t('statementImportShowOpenBills') }}
+                      {{ settlesInvoices(row.line) ? t('statementImportShowOpenInvoices') : t('statementImportShowOpenBills') }}
                     </button>
                     <div
                       v-if="openBillPanel(row.line)"
                       class="rounded-md border border-border p-2"
                       :data-testid="`open-bills-${row.line.id}`"
                     >
-                      <p class="text-xs font-medium">{{ t('statementImportOpenBills') }}</p>
+                      <p class="text-xs font-medium">{{ settlesInvoices(row.line) ? t('statementImportOpenInvoices') : t('statementImportOpenBills') }}</p>
                       <p
                         v-if="openBillPanel(row.line)?.status === 'loading'"
                         class="mt-1 text-xs text-muted-foreground"
                         :data-testid="`open-bills-loading-${row.line.id}`"
                       >
-                        {{ t('statementImportOpenBillsLoading') }}
+                        {{ settlesInvoices(row.line) ? t('statementImportOpenInvoicesLoading') : t('statementImportOpenBillsLoading') }}
                       </p>
                       <template v-else-if="openBillPanel(row.line)?.status === 'error'">
                         <p class="mt-1 text-xs text-destructive" :data-testid="`open-bills-error-${row.line.id}`">
@@ -2226,10 +2319,10 @@ onMounted(() => {
                         class="mt-1 text-xs text-muted-foreground"
                         :data-testid="`open-bills-empty-${row.line.id}`"
                       >
-                        {{ t('statementImportOpenBillsEmpty') }}
+                        {{ settlesInvoices(row.line) ? t('statementImportOpenInvoicesEmpty') : t('statementImportOpenBillsEmpty') }}
                       </p>
                       <template v-else>
-                        <p class="mt-1 text-xs text-muted-foreground">{{ t('statementImportOpenBillsHint') }}</p>
+                        <p class="mt-1 text-xs text-muted-foreground">{{ settlesInvoices(row.line) ? t('statementImportOpenInvoicesHint') : t('statementImportOpenBillsHint') }}</p>
                         <label class="mt-2 flex items-center gap-2 text-xs">
                           <input
                             type="radio"
@@ -2239,7 +2332,7 @@ onMounted(() => {
                             :disabled="busy"
                             @change="clearFullBill(row.line)"
                           />
-                          {{ t('statementImportOpenBillsNone') }}
+                          {{ settlesInvoices(row.line) ? t('statementImportOpenInvoicesNone') : t('statementImportOpenBillsNone') }}
                         </label>
                         <div
                           v-for="bill in openBillPanel(row.line)?.bills ?? []"
@@ -2249,7 +2342,7 @@ onMounted(() => {
                         >
                           <p class="text-xs">{{ openBillText(bill) }}</p>
                           <label
-                            v-if="bill.open_balance_cents === statementOutflowCents(row.line.amount_cents)"
+                            v-if="bill.open_balance_cents === statementAmountCents(row.line.amount_cents)"
                             class="mt-1 flex items-center gap-2 text-xs font-medium"
                           >
                             <input
@@ -2261,7 +2354,7 @@ onMounted(() => {
                               :disabled="busy"
                               @change="selectFullBill(row.line, bill.id)"
                             />
-                            {{ t('statementImportPayBillInFull') }}
+                            {{ settlesInvoices(row.line) ? t('statementImportInvoiceInFull') : t('statementImportPayBillInFull') }}
                           </label>
                           <label class="mt-1 block text-xs font-medium" :for="`bill-allocation-${row.line.id}-${bill.id}`">
                             {{ t('statementImportAllocation') }}

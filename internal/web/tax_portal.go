@@ -53,6 +53,9 @@ func RegisterTaxAndPortalRoutes(r *router.Router[*core.RequestEvent], policy *ac
 	r.POST(taxReturnsPath+"/{id}/actions/void", func(e *core.RequestEvent) error {
 		return voidTaxReturn(e, policy, service)
 	})
+	r.DELETE(taxReturnsPath+"/{id}", func(e *core.RequestEvent) error {
+		return deleteTaxReturn(e, policy, service)
+	})
 	registerTaxReturnPageRoutes(r, policy, service)
 	registerPortalRoutes(r, policy, paymentService)
 	registerEmployeePortalRoutes(r, policy, service)
@@ -138,6 +141,38 @@ func fileTaxReturn(e *core.RequestEvent, policy *access.Access, service *ledger.
 		return taxAPIError(e, err)
 	}
 	return e.JSON(http.StatusOK, result)
+}
+
+func deleteTaxReturn(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {
+	tenant, err := authorizeTaxSection(e, policy, auth.SectionReports)
+	if err != nil {
+		return err
+	}
+	if service == nil {
+		return e.InternalServerError("Tax routes are not configured.", nil)
+	}
+	id, err := positivePublicID(e.Request.PathValue("id"))
+	if err != nil {
+		return e.NotFoundError("The requested tax return wasn't found.", nil)
+	}
+	err = e.App.RunInTransaction(func(tx core.App) error {
+		record, err := tx.FindFirstRecordByFilter(ledger.CollectionTaxReturns,
+			"company = {:company} && public_id = {:id} && deleted_at = ''",
+			dbx.Params{"company": tenant.Company.Id, "id": id})
+		if err != nil {
+			return ledger.ErrDocumentNotFound
+		}
+		// The lock is only checked: once the return is gone there is nothing
+		// left to keep it on.
+		if _, err := beginStaffActionLease(e, tx, tenant, ledger.CollectionTaxReturns, record.Id); err != nil {
+			return err
+		}
+		return ledger.NewService(tx, policy).DeleteTaxFiling(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+	})
+	if err != nil {
+		return taxFilingAPIError(e, err)
+	}
+	return e.NoContent(http.StatusNoContent)
 }
 
 func voidTaxReturn(e *core.RequestEvent, policy *access.Access, service *ledger.Service) error {

@@ -76,6 +76,36 @@ func TestStaffCanRecordCommittedBankStatementLineOnce(t *testing.T) {
 	}
 }
 
+func TestStaffCanUndoACommittedBankStatement(t *testing.T) {
+	env := newBankRecTestEnv(t)
+	bank := env.insertAccount(env.company, 101, "1000", "Checking", "asset", "bank", "debit", "")
+	env.insertAccount(env.company, 102, "6000", "Utilities", "expense", "expense", "debit", "")
+	const base = "/api/lineledger/companies/juniper-co"
+	staged := decodeBankStatementResponse[ledger.BankStatementImportResult](t, uploadBankStatement(t, env, http.MethodPost,
+		base+"/bank-statement-imports", "Date,Description,Amount\n2026-05-20,Electricity,-25.00\n", `{"account_id":101}`, "", http.StatusCreated))
+	importPath := fmt.Sprintf("%s/bank-statement-imports/%d", base, staged.ID)
+
+	resp := env.doJSON(http.MethodPost, importPath+"/undo", `{}`, env.ownerTok, http.StatusConflict)
+	if !strings.Contains(resp.Body.String(), "Only a committed import can be undone.") {
+		t.Fatalf("undo before commit: %s", resp.Body)
+	}
+	env.doJSON(http.MethodPost, importPath+"/matches", `{}`, env.ownerTok, http.StatusOK)
+	env.doJSON(http.MethodPost, importPath+"/commit", `{}`, env.ownerTok, http.StatusOK)
+	env.doJSON(http.MethodPost, fmt.Sprintf("%s/bank-statement-lines/%d/record", base, staged.Lines[0].ID), `{"account_id":102}`, env.ownerTok, http.StatusOK)
+
+	env.doJSON(http.MethodPost, importPath+"/undo", `{}`, "", http.StatusUnauthorized)
+	env.doJSON(http.MethodPost, base+"/bank-statement-imports/999/undo", `{}`, env.ownerTok, http.StatusNotFound)
+	result := decodeBankStatementResponse[ledger.BankStatementUndoResult](t,
+		env.doJSON(http.MethodPost, importPath+"/undo", `{}`, env.ownerTok, http.StatusOK))
+	if result.VoidedCount != 1 || result.Import.Status != ledger.BankStatementImportStatusUndone {
+		t.Fatalf("undo result = %+v", result)
+	}
+	account, err := env.app.FindRecordById(ledger.CollectionAccounts, bank.Id)
+	if err != nil || account.GetInt64("balance_cents") != 0 {
+		t.Fatalf("bank balance = %v, %v", account, err)
+	}
+}
+
 func TestBankingOnlyStaffCanPayBillFromCommittedStatement(t *testing.T) {
 	env := newBankRecTestEnv(t)
 	env.insertAccount(env.company, 101, "1000", "Chequing", "asset", "bank", "debit", "")

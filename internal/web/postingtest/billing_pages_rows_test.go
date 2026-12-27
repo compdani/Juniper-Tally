@@ -2422,10 +2422,10 @@ func TestBillingPagesIsolationRow(t *testing.T) {
 		"/bank-statement-lines/{id}/actions/exclude", "/bank-statement-lines/{id}/actions/confirm-match", "/bank-statement-lines/{id}/actions/reject-match", "/bank-statement-lines/{id}/bill-suggestion",
 		"/bank-statement-lines/{id}/split", "/bank-statement-lines/actions/bulk-categorize",
 		"/bank-statement-lines/actions/bulk-excluded", "/bank-statement-lines/{id}/record",
-		"/bank-statement-lines/{id}/open-bills",
+		"/bank-statement-lines/{id}/open-bills", "/bank-statement-lines/{id}/open-invoices",
 		"/bank-statement-imports", "/bank-statement-imports/{id}", "/bank-statement-imports/{id}/original",
 		"/bank-statement-imports/{id}/mapping", "/bank-statement-imports/{id}/matches",
-		"/bank-statement-imports/{id}/matches/confirm", "/bank-statement-imports/{id}/commit",
+		"/bank-statement-imports/{id}/matches/confirm", "/bank-statement-imports/{id}/commit", "/bank-statement-imports/{id}/undo",
 		"/bank-statement-imports/{id}/unconfirmed-suggestions",
 		"/bank-reconciliations", "/bank-reconciliations/{id}", "/bank-reconciliations/{id}/details",
 		"/bank-reconciliations/{id}/marked-lines", "/bank-reconciliations/{id}/actions/{action}",
@@ -2500,6 +2500,7 @@ func TestBillingPagesIsolationRow(t *testing.T) {
 		{http.MethodGet, fmt.Sprintf("/bank-reconciliations/%d", rec.ID)},
 		{http.MethodGet, fmt.Sprintf("/bank-reconciliations/%d/export/csv", rec.ID)},
 		{http.MethodGet, fmt.Sprintf("/bank-statement-imports/%d", imp.GetInt64("public_id"))},
+		{http.MethodGet, fmt.Sprintf("/bank-statement-lines/%d/open-invoices?contact_id=%d", lines[0].GetInt64("public_id"), p.vendorA.GetInt64("public_id"))},
 		{http.MethodGet, fmt.Sprintf("/bank-statement-lines/%d/open-bills?contact_id=%d", lines[0].GetInt64("public_id"), p.vendorA.GetInt64("public_id"))},
 		{http.MethodGet, fmt.Sprintf("/payroll-cheques/%d/print", 8401)},
 		{http.MethodGet, "/accounts/7001/register"},
@@ -2507,6 +2508,7 @@ func TestBillingPagesIsolationRow(t *testing.T) {
 	for _, probe := range details {
 		p.do(t, probe.method, otherBase+probe.path, "", otherToken, http.StatusNotFound)
 	}
+	p.do(t, http.MethodPost, fmt.Sprintf("%s/bank-statement-imports/%d/undo", otherBase, imp.GetInt64("public_id")), `{}`, otherToken, http.StatusNotFound)
 	// Cross-company body ids are refused rather than resolved into this tenant.
 	crossBody := []struct{ method, path, body string }{
 		{http.MethodPost, "/bills", fmt.Sprintf(`{"contact_id":%d,"bill_no":"X","bill_date":"2026-05-01","due_date":"2026-05-02","lines":[]}`, p.vendorA.GetInt64("public_id"))},

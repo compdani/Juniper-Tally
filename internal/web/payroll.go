@@ -205,6 +205,16 @@ func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.
 				return documentAPIError(e, err)
 			}
 			return e.JSON(http.StatusOK, res)
+		case "email-statements":
+			var input ledger.EmailPayStatementsInput
+			if err := decodeStrictJSON(e, &input); err != nil {
+				return err
+			}
+			res, err := service.EmailPayStatements(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, input)
+			if err != nil {
+				return documentAPIError(e, err)
+			}
+			return e.JSON(http.StatusOK, res)
 		case "void":
 			res, err := service.VoidPayRun(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
 			if err != nil {

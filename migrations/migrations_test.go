@@ -42,8 +42,8 @@ func TestBaselineFreshInstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply app migrations on fresh DB: %v", err)
 	}
-	if !slices.Equal(applied, []string{"1795700000_baseline.go", "1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go", "1795700004_users_signup_rules.go", "1795700005_payroll_cheques_partial_unique.go", "1795700006_account_payroll_roles.go", "1795700007_invoice_tax_after_discount.go"}) {
-		t.Fatalf("applied migrations = %v, want baseline, file cleanup, staff passkey and account 1099 box migrations", applied)
+	if !slices.Equal(applied, []string{"1795700000_baseline.go", "1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go", "1795700004_users_signup_rules.go", "1795700005_payroll_cheques_partial_unique.go", "1795700006_account_payroll_roles.go", "1795700007_invoice_tax_after_discount.go", "1795700008_reuse_deleted_tax_return_no.go", "1795700009_sales_receipt_refund.go", "1795700010_undone_statement_imports.go", "1795700011_email_pay_statements.go"}) {
+		t.Fatalf("applied migrations = %v, want every migration in order", applied)
 	}
 	if users, err := app.FindCollectionByNameOrId("users"); err != nil {
 		t.Fatalf("find users: %v", err)
@@ -98,7 +98,7 @@ func TestBaselineFreshInstall(t *testing.T) {
 		{"credit_memos", []string{"customer_message"}},
 		{"companies", []string{"auto_apply_customer_credits", "warn_duplicate_bill_no", "require_two_factor"}},
 		{"bill_lines", []string{"has_tax_override", "tax_override_cents", "has_secondary_tax_override", "secondary_tax_override_cents"}},
-		{"companies", []string{"payroll_overtime_weekly_threshold_hours", "portal_team_calendar", "payroll_contact_name", "payroll_contact_email", "payroll_contact_phone", "payroll_work_location"}},
+		{"companies", []string{"payroll_overtime_weekly_threshold_hours", "portal_team_calendar", "payroll_email_statements", "payroll_contact_name", "payroll_contact_email", "payroll_contact_phone", "payroll_work_location"}},
 		{"employee_payroll_profiles", []string{"approver"}},
 	} {
 		collection, err := app.FindCollectionByNameOrId(check.collection)
@@ -431,6 +431,11 @@ func TestBaselineFreshInstall(t *testing.T) {
 	if !slices.Contains(cheques.Indexes, "CREATE UNIQUE INDEX `idx_payroll_cheques_run_item` ON `payroll_cheques` (pay_run_item) WHERE status != 'voided'") {
 		t.Fatalf("payroll cheque run-item index is not partial: %v", cheques.Indexes)
 	}
+	for _, name := range []string{"pay statement email", "undone statement import", "sales receipt refund", "tax return number"} {
+		if _, err := runner.Down(1); err != nil {
+			t.Fatalf("roll back %s migration: %v", name, err)
+		}
+	}
 	if _, err := runner.Down(1); err != nil {
 		t.Fatalf("roll back invoice discount tax migration: %v", err)
 	}
@@ -462,7 +467,7 @@ func TestBaselineFreshInstall(t *testing.T) {
 	if _, err := runner.Down(1); err == nil || !strings.Contains(err.Error(), "baseline cannot be rolled back") {
 		t.Fatalf("baseline rollback error = %v", err)
 	}
-	if reapplied, err := runner.Up(); err != nil || !slices.Equal(reapplied, []string{"1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go", "1795700004_users_signup_rules.go", "1795700005_payroll_cheques_partial_unique.go", "1795700006_account_payroll_roles.go", "1795700007_invoice_tax_after_discount.go"}) {
+	if reapplied, err := runner.Up(); err != nil || !slices.Equal(reapplied, []string{"1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go", "1795700004_users_signup_rules.go", "1795700005_payroll_cheques_partial_unique.go", "1795700006_account_payroll_roles.go", "1795700007_invoice_tax_after_discount.go", "1795700008_reuse_deleted_tax_return_no.go", "1795700009_sales_receipt_refund.go", "1795700010_undone_statement_imports.go", "1795700011_email_pay_statements.go"}) {
 		t.Fatalf("migration history changed after rejected rollback: %v, %v", reapplied, err)
 	}
 }

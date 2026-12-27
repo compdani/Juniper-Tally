@@ -40,20 +40,20 @@ func TestPayrollSettingsGateSaveReloadAndPullEffect(t *testing.T) {
 	got := payrollDo(t, mux, http.MethodGet, path, "", settingsToken, http.StatusOK, nil)
 	var initial map[string]any
 	payrollJSON(t, got, &initial)
-	if initial["standard_annual_hours"].(float64) != 2080 || initial["portal_team_calendar"] != true ||
+	if initial["standard_annual_hours"].(float64) != 2080 || initial["portal_team_calendar"] != true || initial["email_statements"] != false ||
 		initial["overtime_weekly_threshold_hours"] != "" {
 		t.Fatalf("initial payroll settings = %+v", initial)
 	}
 
 	// An admin and a custom Settings-only member both hold Laravel's page gate.
-	body := `{"standard_annual_hours":2000,"overtime_weekly_threshold_hours":"44","banked_overtime_liability":true,"portal_team_calendar":false,` +
+	body := `{"standard_annual_hours":2000,"overtime_weekly_threshold_hours":"44","banked_overtime_liability":true,"portal_team_calendar":false,"email_statements":true,` +
 		`"payroll_contact_name":"Pat Payroll","payroll_contact_email":"pay@example.test","payroll_contact_phone":"613-555-0101","payroll_work_location":"Main St"}`
 	payrollDo(t, mux, http.MethodPut, path, body, adminToken, http.StatusOK, nil)
 	saved := payrollDo(t, mux, http.MethodPut, path, body, settingsToken, http.StatusOK, nil)
 	var settings map[string]any
 	payrollJSON(t, saved, &settings)
 	if settings["standard_annual_hours"].(float64) != 2000 || settings["overtime_weekly_threshold_hours"] != "44.00" ||
-		settings["banked_overtime_liability"] != true || settings["portal_team_calendar"] != false ||
+		settings["banked_overtime_liability"] != true || settings["portal_team_calendar"] != false || settings["email_statements"] != true ||
 		settings["payroll_contact_name"] != "Pat Payroll" || settings["payroll_contact_email"] != "pay@example.test" ||
 		settings["payroll_contact_phone"] != "613-555-0101" || settings["payroll_work_location"] != "Main St" {
 		t.Fatalf("saved payroll settings = %+v", settings)

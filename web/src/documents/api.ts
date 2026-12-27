@@ -290,7 +290,24 @@ export interface SalesReceipt {
   total_cents: number
   journal_entry_id?: number
   updated: string
+  /** The live credit memo that refunded this receipt, and the money paid out. */
+  refund?: {
+    credit_memo_id: number
+    credit_memo_no: string
+    credit_memo_date: string
+    refunds: { kind: string; id: number; number: string; date: string; amount_cents: number; status: string }[]
+  }
   lines?: SalesReceiptLine[]
+}
+
+export interface SalesReceiptRefundPayload {
+  method: 'card' | 'cheque'
+  refund_date: string
+  deposit_to_account_id?: number
+  bank_account_id?: number
+  payment_method_id?: number
+  reference?: string
+  contact_id?: number
 }
 
 export interface DocumentLease {
@@ -321,6 +338,7 @@ export interface SalesReceiptsApi {
   createSalesReceipt(slug: string, payload: SalesReceiptWritePayload): Promise<SalesReceipt>
   updateSalesReceipt(slug: string, id: number, payload: SalesReceiptWritePayload, lease?: SalesReceiptLease): Promise<SalesReceipt>
   runSalesReceiptAction(slug: string, id: number, action: DocumentAction, lease?: SalesReceiptLease): Promise<SalesReceipt>
+  refundSalesReceipt(slug: string, id: number, payload: SalesReceiptRefundPayload, lease?: SalesReceiptLease): Promise<SalesReceipt>
   deleteSalesReceipt(slug: string, id: number, lease?: SalesReceiptLease): Promise<void>
 }
 
@@ -1299,6 +1317,10 @@ export function createDocumentsApi(options: DocumentsApiOptions = {}): Documents
 
     runSalesReceiptAction(slug, id, action, lease) {
       return json(actionPath(slug, 'sales-receipts', id, action), 'POST', undefined, lease)
+    },
+
+    refundSalesReceipt(slug, id, payload, lease) {
+      return json(actionPath(slug, 'sales-receipts', id, 'refund'), 'POST', payload, lease)
     },
 
     deleteSalesReceipt(slug, id, lease) {

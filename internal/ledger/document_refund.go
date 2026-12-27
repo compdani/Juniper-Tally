@@ -49,16 +49,9 @@ func (s *Service) RefundCustomerCredit(ctx context.Context, actor *access.Princi
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return CustomerRefundResult{}, access.ErrInvalidActor
 	}
-	method := strings.TrimSpace(input.Method)
-	if method != "card" && method != "cheque" {
-		return CustomerRefundResult{}, fmt.Errorf("%w: Choose to refund by check or by credit card.", ErrInvalidDocument)
-	}
-	if input.AmountCents <= 0 {
-		return CustomerRefundResult{}, fmt.Errorf("%w: Refund amount must be greater than zero.", ErrInvalidDocument)
-	}
-	refundDate, err := ParseDateOnly(strings.TrimSpace(input.RefundDate))
+	refundDate, err := validateCustomerRefund(&input)
 	if err != nil {
-		return CustomerRefundResult{}, fmt.Errorf("%w: Enter a valid refund date.", ErrInvalidDocument)
+		return CustomerRefundResult{}, err
 	}
 	if input.CreditMemoID > 0 && input.RefundedReceiptID > 0 {
 		return CustomerRefundResult{}, fmt.Errorf("%w: a refund has one source", ErrInvalidDocument)
@@ -80,113 +73,133 @@ func (s *Service) RefundCustomerCredit(ctx context.Context, actor *access.Princi
 		if err != nil {
 			return err
 		}
-		if err := enforceCompanyLockDate(tenant.Company, refundDate); err != nil {
-			return err
-		}
-		var sourceContact string
-		var sourceColumn string
-		var sourceID string
-		var currency string
-		var remaining int64
-		var defaultMemo string
-		if input.CreditMemoID > 0 {
-			memo, err := findCompanyRecordByPublicID(txApp, CollectionCreditMemos, tenant.Company.Id, input.CreditMemoID)
-			if err != nil {
-				return err
-			}
-			if memo.GetString("status") != "posted" {
-				return fmt.Errorf("%w: Only a posted credit memo can be refunded.", ErrDocumentConflict)
-			}
-			refunded, err := refundedCentsFor(txApp, tenant.Company.Id, "credit_memo", memo.Id)
-			if err != nil {
-				return err
-			}
-			remaining = int64(memo.GetFloat("total_cents")) - refunded
-			if remaining < 0 {
-				remaining = 0
-			}
-			sourceContact = memo.GetString("contact")
-			sourceColumn = "credit_memo"
-			sourceID = memo.Id
-			currency = effectiveBillCurrency(tenant.Company, memo)
-			defaultMemo = "Refund of credit memo " + memo.GetString("credit_memo_no")
-		} else {
-			payment, err := findCompanyRecordByPublicID(txApp, CollectionCustomerReceipts, tenant.Company.Id, input.RefundedReceiptID)
-			if err != nil {
-				return err
-			}
-			if payment.GetString("status") != "posted" {
-				return fmt.Errorf("%w: Only a posted payment can be refunded.", ErrInvalidDocument)
-			}
-			if strings.TrimSpace(payment.GetString("credit_memo")) != "" || strings.TrimSpace(payment.GetString("refunded_receipt")) != "" || int64(payment.GetFloat("amount_cents")) <= 0 {
-				return fmt.Errorf("%w: A refund can't itself be refunded.", ErrInvalidDocument)
-			}
-			paidOn := payment.GetString("receipt_date")
-			if string(refundDate) < paidOn {
-				return fmt.Errorf("%w: A refund can't be dated before the payment it refunds (%s).", ErrInvalidDocument, paidOn)
-			}
-			applied, err := receiptAppliedCents(txApp, tenant.Company.Id, payment.Id)
-			if err != nil {
-				return err
-			}
-			refunded, err := refundedCentsFor(txApp, tenant.Company.Id, "refunded_receipt", payment.Id)
-			if err != nil {
-				return err
-			}
-			remaining = int64(payment.GetFloat("amount_cents")) - applied - refunded
-			if remaining < 0 {
-				remaining = 0
-			}
-			sourceContact = payment.GetString("contact")
-			sourceColumn = "refunded_receipt"
-			sourceID = payment.Id
-			currency = effectiveBillCurrency(tenant.Company, payment)
-			defaultMemo = "Refund of receipt " + payment.GetString("receipt_no")
-		}
-		if input.AmountCents > remaining {
-			return fmt.Errorf("%w: Refund cannot exceed the remaining %s.", ErrInvalidDocument, formatCentsDecimal(remaining))
-		}
-		var fromInvoice string
-		if input.FromInvoiceID > 0 {
-			invoice, err := findCompanyRecordByPublicID(txApp, CollectionInvoices, tenant.Company.Id, input.FromInvoiceID)
-			if err != nil {
-				return fmt.Errorf("%w: from_invoice_id was not found", ErrInvalidDocument)
-			}
-			if effectiveBillCurrency(tenant.Company, invoice) != currency {
-				return fmt.Errorf("%w: Refund source and invoice currency must match.", ErrInvalidDocument)
-			}
-			if invoice.GetString("contact") != sourceContact {
-				return fmt.Errorf("%w: That payment belongs to a different customer than this invoice.", ErrInvalidDocument)
-			}
-			status := invoice.GetString("status")
-			if status != "posted" && status != "partial" && status != "paid" {
-				return fmt.Errorf("%w: Only a posted invoice can issue a refund.", ErrDocumentConflict)
-			}
-			fromInvoice = invoice.Id
-		}
-		memo := strings.TrimSpace(input.Memo)
-		if memo == "" {
-			memo = defaultMemo
-		}
-		if method == "cheque" {
-			chequeID, chequeNo, err := createRefundChequeInTx(txApp, tenant, sourceContact, sourceColumn, sourceID, fromInvoice, currency, input, refundDate, memo)
-			if err != nil {
-				return err
-			}
-			out = CustomerRefundResult{Kind: "cheque", ChequeID: chequeID, ChequeNo: chequeNo}
-			return nil
-		}
-		receipt, err := createCardRefundInTx(ctx, txApp, tenant, sourceContact, sourceColumn, sourceID, fromInvoice, currency, input, refundDate, memo)
-		if err != nil {
-			return err
-		}
-		out = CustomerRefundResult{Kind: "card", Receipt: receipt}
-		return nil
+		out, err = refundCustomerCreditInTx(ctx, txApp, tenant, input, refundDate)
+		return err
 	})
 	if txErr != nil {
 		return CustomerRefundResult{}, txErr
 	}
 	return out, nil
+}
+
+// validateCustomerRefund checks the parts of a refund that need no lookup and
+// trims its method.
+func validateCustomerRefund(input *CustomerRefundInput) (DateOnly, error) {
+	input.Method = strings.TrimSpace(input.Method)
+	if input.Method != "card" && input.Method != "cheque" {
+		return "", fmt.Errorf("%w: Choose to refund by check or by credit card.", ErrInvalidDocument)
+	}
+	if input.AmountCents <= 0 {
+		return "", fmt.Errorf("%w: Refund amount must be greater than zero.", ErrInvalidDocument)
+	}
+	refundDate, err := ParseDateOnly(strings.TrimSpace(input.RefundDate))
+	if err != nil {
+		return "", fmt.Errorf("%w: Enter a valid refund date.", ErrInvalidDocument)
+	}
+	return refundDate, nil
+}
+
+func refundCustomerCreditInTx(ctx context.Context, txApp core.App, tenant *access.AuthorizedTenant, input CustomerRefundInput, refundDate DateOnly) (CustomerRefundResult, error) {
+	if err := enforceCompanyLockDate(tenant.Company, refundDate); err != nil {
+		return CustomerRefundResult{}, err
+	}
+	var sourceContact string
+	var sourceColumn string
+	var sourceID string
+	var currency string
+	var remaining int64
+	var defaultMemo string
+	if input.CreditMemoID > 0 {
+		memo, err := findCompanyRecordByPublicID(txApp, CollectionCreditMemos, tenant.Company.Id, input.CreditMemoID)
+		if err != nil {
+			return CustomerRefundResult{}, err
+		}
+		if memo.GetString("status") != "posted" {
+			return CustomerRefundResult{}, fmt.Errorf("%w: Only a posted credit memo can be refunded.", ErrDocumentConflict)
+		}
+		refunded, err := refundedCentsFor(txApp, tenant.Company.Id, "credit_memo", memo.Id)
+		if err != nil {
+			return CustomerRefundResult{}, err
+		}
+		remaining = int64(memo.GetFloat("total_cents")) - refunded
+		if remaining < 0 {
+			remaining = 0
+		}
+		sourceContact = memo.GetString("contact")
+		sourceColumn = "credit_memo"
+		sourceID = memo.Id
+		currency = effectiveBillCurrency(tenant.Company, memo)
+		defaultMemo = "Refund of credit memo " + memo.GetString("credit_memo_no")
+	} else {
+		payment, err := findCompanyRecordByPublicID(txApp, CollectionCustomerReceipts, tenant.Company.Id, input.RefundedReceiptID)
+		if err != nil {
+			return CustomerRefundResult{}, err
+		}
+		if payment.GetString("status") != "posted" {
+			return CustomerRefundResult{}, fmt.Errorf("%w: Only a posted payment can be refunded.", ErrInvalidDocument)
+		}
+		if strings.TrimSpace(payment.GetString("credit_memo")) != "" || strings.TrimSpace(payment.GetString("refunded_receipt")) != "" || int64(payment.GetFloat("amount_cents")) <= 0 {
+			return CustomerRefundResult{}, fmt.Errorf("%w: A refund can't itself be refunded.", ErrInvalidDocument)
+		}
+		paidOn := payment.GetString("receipt_date")
+		if string(refundDate) < paidOn {
+			return CustomerRefundResult{}, fmt.Errorf("%w: A refund can't be dated before the payment it refunds (%s).", ErrInvalidDocument, paidOn)
+		}
+		applied, err := receiptAppliedCents(txApp, tenant.Company.Id, payment.Id)
+		if err != nil {
+			return CustomerRefundResult{}, err
+		}
+		refunded, err := refundedCentsFor(txApp, tenant.Company.Id, "refunded_receipt", payment.Id)
+		if err != nil {
+			return CustomerRefundResult{}, err
+		}
+		remaining = int64(payment.GetFloat("amount_cents")) - applied - refunded
+		if remaining < 0 {
+			remaining = 0
+		}
+		sourceContact = payment.GetString("contact")
+		sourceColumn = "refunded_receipt"
+		sourceID = payment.Id
+		currency = effectiveBillCurrency(tenant.Company, payment)
+		defaultMemo = "Refund of receipt " + payment.GetString("receipt_no")
+	}
+	if input.AmountCents > remaining {
+		return CustomerRefundResult{}, fmt.Errorf("%w: Refund cannot exceed the remaining %s.", ErrInvalidDocument, formatCentsDecimal(remaining))
+	}
+	var fromInvoice string
+	if input.FromInvoiceID > 0 {
+		invoice, err := findCompanyRecordByPublicID(txApp, CollectionInvoices, tenant.Company.Id, input.FromInvoiceID)
+		if err != nil {
+			return CustomerRefundResult{}, fmt.Errorf("%w: from_invoice_id was not found", ErrInvalidDocument)
+		}
+		if effectiveBillCurrency(tenant.Company, invoice) != currency {
+			return CustomerRefundResult{}, fmt.Errorf("%w: Refund source and invoice currency must match.", ErrInvalidDocument)
+		}
+		if invoice.GetString("contact") != sourceContact {
+			return CustomerRefundResult{}, fmt.Errorf("%w: That payment belongs to a different customer than this invoice.", ErrInvalidDocument)
+		}
+		status := invoice.GetString("status")
+		if status != "posted" && status != "partial" && status != "paid" {
+			return CustomerRefundResult{}, fmt.Errorf("%w: Only a posted invoice can issue a refund.", ErrDocumentConflict)
+		}
+		fromInvoice = invoice.Id
+	}
+	memo := strings.TrimSpace(input.Memo)
+	if memo == "" {
+		memo = defaultMemo
+	}
+	if input.Method == "cheque" {
+		chequeID, chequeNo, err := createRefundChequeInTx(txApp, tenant, sourceContact, sourceColumn, sourceID, fromInvoice, currency, input, refundDate, memo)
+		if err != nil {
+			return CustomerRefundResult{}, err
+		}
+		return CustomerRefundResult{Kind: "cheque", ChequeID: chequeID, ChequeNo: chequeNo}, nil
+	}
+	receipt, err := createCardRefundInTx(ctx, txApp, tenant, sourceContact, sourceColumn, sourceID, fromInvoice, currency, input, refundDate, memo)
+	if err != nil {
+		return CustomerRefundResult{}, err
+	}
+	return CustomerRefundResult{Kind: "card", Receipt: receipt}, nil
 }
 
 func createCardRefundInTx(

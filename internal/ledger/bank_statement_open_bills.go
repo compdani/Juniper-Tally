@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 )
 
@@ -63,135 +64,15 @@ func (s *Service) ListBankStatementLineOpenBills(
 		return nil, fmt.Errorf("%w: choose the payee before listing open bills", ErrInvalidBankStatementImport)
 	}
 
-	tenant, err := s.authorizer.AuthorizeCompanyByID(s.app, actor, companyID, bankStatementImportReadAuthOptions)
+	line, err := s.loadStatementLineForSettlement(actor, companyID, statementLinePublicID, contactPublicID)
 	if err != nil {
 		return nil, err
 	}
-	company := tenant.Company
-	out := make([]BankStatementOpenBillResult, 0)
-
-	lineRec, err := findBankStatementLineByPublicID(s.app, company.Id, statementLinePublicID)
-	if err != nil {
-		return nil, err
-	}
-	linePubID, err := int64FromRecord(lineRec, "public_id")
-	if err != nil {
-		return nil, err
-	}
-
-	impRecID := strings.TrimSpace(lineRec.GetString("bank_statement_import"))
-	impRec, err := s.app.FindRecordById(CollectionBankStatementImports, impRecID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("%w: statement import for line %d no longer exists", ErrBankStatementImportConflict, linePubID)
-		}
-		return nil, fmt.Errorf("load bank statement import %s: %w", impRecID, err)
-	}
-	if impRec.GetString("company") != company.Id {
-		return nil, ErrBankStatementLineNotFound
-	}
-	importPubID, err := int64FromRecord(impRec, "public_id")
-	if err != nil {
-		return nil, err
-	}
-
-	// Only committed imports hand lines to the For Review queue; staged lines
-	// remain zero-posting until commit, so they have no bill selector.
-	importStatus := strings.TrimSpace(impRec.GetString("status"))
-	if importStatus != BankStatementImportStatusCommitted {
-		return nil, fmt.Errorf(
-			"%w: statement import %d in status %q must be committed before listing open bills",
-			ErrBankStatementImportConflict,
-			importPubID,
-			importStatus,
-		)
-	}
-
-	// Same already-recorded / review-status eligibility as the recording branch.
-	if strings.TrimSpace(lineRec.GetString("created_journal_entry")) != "" {
-		return nil, fmt.Errorf("%w: statement line %d has already been added to the books", ErrBankStatementImportConflict, linePubID)
-	}
-	prevStatus := strings.TrimSpace(lineRec.GetString("match_status"))
-	existingMatchedJL := strings.TrimSpace(lineRec.GetString("matched_journal_line"))
-	switch prevStatus {
-	case StatementLineMatchStatusUnmatched:
-		if existingMatchedJL != "" {
-			return nil, fmt.Errorf("%w: unmatched statement line %d has a stale matched journal line link", ErrBankStatementImportConflict, linePubID)
-		}
-	case StatementLineMatchStatusSuggested:
-		// The bills stay visible, but recording waits until the possible match
-		// is confirmed or rejected.
-	case StatementLineMatchStatusCreated:
-		return nil, fmt.Errorf("%w: statement line %d has already been marked as created", ErrBankStatementImportConflict, linePubID)
-	case StatementLineMatchStatusMatched:
-		return nil, fmt.Errorf("%w: statement line %d is already matched to an existing journal line", ErrBankStatementImportConflict, linePubID)
-	case StatementLineMatchStatusDuplicate:
-		return nil, fmt.Errorf("%w: statement line %d is marked as a duplicate", ErrBankStatementImportConflict, linePubID)
-	case StatementLineMatchStatusIgnored:
-		return nil, fmt.Errorf("%w: statement line %d is ignored", ErrBankStatementImportConflict, linePubID)
-	default:
-		return nil, fmt.Errorf("%w: statement line %d has unsupported match_status %q", ErrInvalidBankStatementImport, linePubID, prevStatus)
-	}
-
-	// Bank/credit-card account ownership and eligibility, matching the
-	// recording branch because both determine the payable currency.
-	bankAccRecID := strings.TrimSpace(impRec.GetString("account"))
-	if strings.TrimSpace(lineRec.GetString("account")) != bankAccRecID {
-		return nil, fmt.Errorf("%w: statement line %d account does not match import %d", ErrBankStatementImportConflict, linePubID, importPubID)
-	}
-	bankAcc, err := s.app.FindRecordById(CollectionAccounts, bankAccRecID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("%w: statement bank account is no longer available", ErrBankStatementImportConflict)
-		}
-		return nil, fmt.Errorf("load statement bank account %s: %w", bankAccRecID, err)
-	}
-	if err := validateAccountEligibility(bankAcc, company.Id, true); err != nil {
-		return nil, fmt.Errorf("%w: statement bank account is unavailable: %v", ErrBankStatementImportConflict, err)
-	}
-	bankSubtype := strings.TrimSpace(bankAcc.GetString("subtype"))
-	if bankSubtype != "bank" && bankSubtype != "credit_card" {
-		return nil, fmt.Errorf("%w: account subtype %q is not bank or credit_card", ErrInvalidBankStatementImport, bankSubtype)
-	}
-
-	amountCents, err := CentsFromRecord(lineRec.GetFloat("amount_cents"))
-	if err != nil {
-		return nil, err
-	}
-	if amountCents == 0 {
-		return nil, fmt.Errorf("%w: statement line %d amount_cents must be non-zero", ErrInvalidBankStatementImport, linePubID)
-	}
-	if amountCents > 0 {
+	if line.amountCents > 0 {
 		return nil, fmt.Errorf("%w: a bill can only be paid by money going out", ErrInvalidBankStatementImport)
 	}
-
-	homeCurrency := strings.ToUpper(strings.TrimSpace(company.GetString("currency_code")))
-	if homeCurrency == "" {
-		homeCurrency = "USD"
-	}
-	bankRawCurrency := strings.ToUpper(strings.TrimSpace(bankAcc.GetString("currency_code")))
-	isForeign := bankRawCurrency != "" && bankRawCurrency != homeCurrency
-	accountCurrency := homeCurrency
-	if isForeign {
-		accountCurrency = bankRawCurrency
-	}
-
-	// Statement currency parity is part of line eligibility for recording.
-	var meta BankStatementImportParseMeta
-	if rawMeta := strings.TrimSpace(impRec.GetString("parse_meta")); rawMeta != "" && rawMeta != "null" {
-		if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
-			return nil, fmt.Errorf("%w: invalid staged statement metadata", ErrBankStatementImportConflict)
-		}
-	}
-	if stmtCurrency := strings.ToUpper(strings.TrimSpace(meta.Currency)); stmtCurrency != "" && stmtCurrency != accountCurrency {
-		return nil, fmt.Errorf("%w: statement currency %s does not match account currency %s", ErrInvalidBankStatementImport, stmtCurrency, accountCurrency)
-	}
-
-	// Explicit payee, resolved with the same tenant-scoped helper as recording.
-	contactRec, err := resolveRecordStatementContactInTx(s.app, company.Id, contactPublicID)
-	if err != nil {
-		return nil, err
-	}
+	company, contactRec, isForeign, accountCurrency, linePubID := line.company, line.contact, line.isForeign, line.currency, line.publicID
+	out := make([]BankStatementOpenBillResult, 0)
 
 	// A payee can only settle bills of the kinds their roles allow. Employee
 	// reimbursements are always settled in the company home currency, so a
@@ -268,4 +149,149 @@ func (s *Service) ListBankStatementLineOpenBills(
 	}
 
 	return out, nil
+}
+
+// statementSettlementLine is a statement line that is ready to settle one
+// contact's open bills or invoices.
+type statementSettlementLine struct {
+	company, contact *core.Record
+	publicID         int64
+	amountCents      Cents
+	currency         string
+	isForeign        bool
+	bankSubtype      string
+}
+
+// loadStatementLineForSettlement runs the checks that recording the line makes,
+// without writing anything.
+func (s *Service) loadStatementLineForSettlement(actor *access.Principal, companyID string, statementLinePublicID, contactPublicID int64) (*statementSettlementLine, error) {
+	tenant, err := s.authorizer.AuthorizeCompanyByID(s.app, actor, companyID, bankStatementImportReadAuthOptions)
+	if err != nil {
+		return nil, err
+	}
+	company := tenant.Company
+
+	lineRec, err := findBankStatementLineByPublicID(s.app, company.Id, statementLinePublicID)
+	if err != nil {
+		return nil, err
+	}
+	linePubID, err := int64FromRecord(lineRec, "public_id")
+	if err != nil {
+		return nil, err
+	}
+
+	impRecID := strings.TrimSpace(lineRec.GetString("bank_statement_import"))
+	impRec, err := s.app.FindRecordById(CollectionBankStatementImports, impRecID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("%w: statement import for line %d no longer exists", ErrBankStatementImportConflict, linePubID)
+		}
+		return nil, fmt.Errorf("load bank statement import %s: %w", impRecID, err)
+	}
+	if impRec.GetString("company") != company.Id {
+		return nil, ErrBankStatementLineNotFound
+	}
+	importPubID, err := int64FromRecord(impRec, "public_id")
+	if err != nil {
+		return nil, err
+	}
+
+	// Only committed imports hand lines to the For Review queue; staged lines
+	// remain zero-posting until commit, so nothing can be settled from them.
+	importStatus := strings.TrimSpace(impRec.GetString("status"))
+	if importStatus != BankStatementImportStatusCommitted {
+		return nil, fmt.Errorf(
+			"%w: statement import %d in status %q must be committed before listing open documents",
+			ErrBankStatementImportConflict,
+			importPubID,
+			importStatus,
+		)
+	}
+
+	// Same already-recorded / review-status eligibility as the recording branch.
+	if strings.TrimSpace(lineRec.GetString("created_journal_entry")) != "" {
+		return nil, fmt.Errorf("%w: statement line %d has already been added to the books", ErrBankStatementImportConflict, linePubID)
+	}
+	prevStatus := strings.TrimSpace(lineRec.GetString("match_status"))
+	existingMatchedJL := strings.TrimSpace(lineRec.GetString("matched_journal_line"))
+	switch prevStatus {
+	case StatementLineMatchStatusUnmatched:
+		if existingMatchedJL != "" {
+			return nil, fmt.Errorf("%w: unmatched statement line %d has a stale matched journal line link", ErrBankStatementImportConflict, linePubID)
+		}
+	case StatementLineMatchStatusSuggested:
+		// The bills stay visible, but recording waits until the possible match
+		// is confirmed or rejected.
+	case StatementLineMatchStatusCreated:
+		return nil, fmt.Errorf("%w: statement line %d has already been marked as created", ErrBankStatementImportConflict, linePubID)
+	case StatementLineMatchStatusMatched:
+		return nil, fmt.Errorf("%w: statement line %d is already matched to an existing journal line", ErrBankStatementImportConflict, linePubID)
+	case StatementLineMatchStatusDuplicate:
+		return nil, fmt.Errorf("%w: statement line %d is marked as a duplicate", ErrBankStatementImportConflict, linePubID)
+	case StatementLineMatchStatusIgnored:
+		return nil, fmt.Errorf("%w: statement line %d is ignored", ErrBankStatementImportConflict, linePubID)
+	default:
+		return nil, fmt.Errorf("%w: statement line %d has unsupported match_status %q", ErrInvalidBankStatementImport, linePubID, prevStatus)
+	}
+
+	// Bank/credit-card account ownership and eligibility, matching the
+	// recording branch because both determine the payable currency.
+	bankAccRecID := strings.TrimSpace(impRec.GetString("account"))
+	if strings.TrimSpace(lineRec.GetString("account")) != bankAccRecID {
+		return nil, fmt.Errorf("%w: statement line %d account does not match import %d", ErrBankStatementImportConflict, linePubID, importPubID)
+	}
+	bankAcc, err := s.app.FindRecordById(CollectionAccounts, bankAccRecID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("%w: statement bank account is no longer available", ErrBankStatementImportConflict)
+		}
+		return nil, fmt.Errorf("load statement bank account %s: %w", bankAccRecID, err)
+	}
+	if err := validateAccountEligibility(bankAcc, company.Id, true); err != nil {
+		return nil, fmt.Errorf("%w: statement bank account is unavailable: %v", ErrBankStatementImportConflict, err)
+	}
+	bankSubtype := strings.TrimSpace(bankAcc.GetString("subtype"))
+	if bankSubtype != "bank" && bankSubtype != "credit_card" {
+		return nil, fmt.Errorf("%w: account subtype %q is not bank or credit_card", ErrInvalidBankStatementImport, bankSubtype)
+	}
+
+	amountCents, err := CentsFromRecord(lineRec.GetFloat("amount_cents"))
+	if err != nil {
+		return nil, err
+	}
+	if amountCents == 0 {
+		return nil, fmt.Errorf("%w: statement line %d amount_cents must be non-zero", ErrInvalidBankStatementImport, linePubID)
+	}
+
+	homeCurrency := strings.ToUpper(strings.TrimSpace(company.GetString("currency_code")))
+	if homeCurrency == "" {
+		homeCurrency = "USD"
+	}
+	bankRawCurrency := strings.ToUpper(strings.TrimSpace(bankAcc.GetString("currency_code")))
+	isForeign := bankRawCurrency != "" && bankRawCurrency != homeCurrency
+	accountCurrency := homeCurrency
+	if isForeign {
+		accountCurrency = bankRawCurrency
+	}
+
+	// Statement currency parity is part of line eligibility for recording.
+	var meta BankStatementImportParseMeta
+	if rawMeta := strings.TrimSpace(impRec.GetString("parse_meta")); rawMeta != "" && rawMeta != "null" {
+		if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
+			return nil, fmt.Errorf("%w: invalid staged statement metadata", ErrBankStatementImportConflict)
+		}
+	}
+	if stmtCurrency := strings.ToUpper(strings.TrimSpace(meta.Currency)); stmtCurrency != "" && stmtCurrency != accountCurrency {
+		return nil, fmt.Errorf("%w: statement currency %s does not match account currency %s", ErrInvalidBankStatementImport, stmtCurrency, accountCurrency)
+	}
+
+	// Explicit payee, resolved with the same tenant-scoped helper as recording.
+	contactRec, err := resolveRecordStatementContactInTx(s.app, company.Id, contactPublicID)
+	if err != nil {
+		return nil, err
+	}
+	return &statementSettlementLine{
+		company: company, contact: contactRec, publicID: linePubID, amountCents: amountCents,
+		currency: accountCurrency, isForeign: isForeign, bankSubtype: bankSubtype,
+	}, nil
 }

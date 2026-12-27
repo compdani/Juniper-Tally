@@ -39,4 +39,16 @@ func RegisterBankStatementLineOpenBillRoutes(r *router.Router[*core.RequestEvent
 		)
 		return bankStatementResponse(e, http.StatusOK, bills, err)
 	}))
+	r.GET(APIPrefix+"/companies/{slug}/bank-statement-lines/{id}/open-invoices", bankStatementRoute(policy, func(e *core.RequestEvent, tenant *access.AuthorizedTenant) error {
+		lineID, err := positivePublicID(e.Request.PathValue("id"))
+		if err != nil {
+			return bankStatementResponse(e, 0, nil, ledger.ErrBankStatementLineNotFound)
+		}
+		contactID, err := positivePublicID(strings.TrimSpace(e.Request.URL.Query().Get("contact_id")))
+		if err != nil {
+			return e.BadRequestError("Choose the customer before listing open invoices.", nil)
+		}
+		invoices, err := service.ListBankStatementLineOpenInvoices(e.Request.Context(), tenant.Principal, tenant.Company.Id, lineID, contactID)
+		return bankStatementResponse(e, http.StatusOK, invoices, err)
+	}))
 }

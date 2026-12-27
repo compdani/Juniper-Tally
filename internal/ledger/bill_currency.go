@@ -1056,6 +1056,19 @@ func voidBillJournalInTx(
 	memo string,
 	nowUTC time.Time,
 ) (*core.Record, int64, error) {
+	// Like JournalPoster::void: the reversal is dated on the company's current
+	// date, and that date is what the lock date is checked against.
+	return voidBillJournalAtInTx(txApp, tenant, origJournalID, memo, nowUTC, companyToday(tenant.Company, nowUTC))
+}
+
+func voidBillJournalAtInTx(
+	txApp core.App,
+	tenant *access.AuthorizedTenant,
+	origJournalID string,
+	memo string,
+	nowUTC time.Time,
+	voidDate DateOnly,
+) (*core.Record, int64, error) {
 	companyID := tenant.Company.Id
 	orig, err := txApp.FindRecordById(CollectionJournalEntries, origJournalID)
 	if err != nil {
@@ -1079,9 +1092,6 @@ func voidBillJournalInTx(
 		return nil, 0, fmt.Errorf("bill journal revision overflow: %w", ErrAmountRange)
 	}
 
-	// Like JournalPoster::void: the reversal is dated on the company's current
-	// date, and that date is what the lock date is checked against.
-	voidDate := companyToday(tenant.Company, nowUTC)
 	if err := enforceCompanyLockDate(tenant.Company, voidDate); err != nil {
 		return nil, 0, err
 	}

@@ -15,7 +15,7 @@ Upstream: <https://github.com/lineledger/lineledger/releases/tag/v1.6.0>
 
 ## Done
 
-Implemented 2026-12-27 with tests: **38, 39, 40, 41, 24 and 1-8** (committed in `6dfd2da3`), then **9, 14, 17, 22 and 43-47** (committed in `cb995604`), then **10-13, 15, 16, 18-21 and 23** (not yet committed). The tables below keep the original findings. Where the result differs:
+Implemented 2026-12-27 with tests: **38, 39, 40, 41, 24 and 1-8** (committed in `6dfd2da3`), then **9, 14, 17, 22 and 43-47** (committed in `cb995604`), then **10-13, 15, 16, 18-21 and 23** (committed in `998eb648`), then features **26, 28, 29, 52 and 53** (not yet committed). The tables below keep the original findings. Where the result differs:
 
 - **38:** `payroll:check-accounts [company]` lists unrelated accounts payroll already posted to. It only reports.
 - **41:** Only the customer portal was affected. The employee portal already checked the mailbox.
@@ -43,13 +43,18 @@ Implemented 2026-12-27 with tests: **38, 39, 40, 41, 24 and 1-8** (committed in 
 - **43:** There is no separate no-reply setting. To send from `no-reply@`, make that the sender address.
 - **47:** Also covers vendor credits. It fills only lines without an account, when the vendor is chosen.
 - **Extra:** Global search never returned journal entries. It does now.
+- **26:** The refund posts a credit memo and its refund together, dated and paid from the account you pick.
+- **28:** Off by default, and does nothing until the server has outgoing mail. Statements can also be sent or resent from a posted run. The PDF isn't password protected.
+- **29:** Works for voided returns, as it already did for drafts. A deleted return is hidden but its journal entries stay, and its number can be used again.
+- **52:** An expense that began as an inbox receipt is kept and goes back to being unmatched. Everything else the import created is voided.
+- **53:** The invoice amounts must add up to the whole deposit. Overpayments still go through Receive payment.
 
 ## Suggested order
 
 1. **Wrong postings and access:** done.
 2. **Small fixes:** done.
 3. **Remaining bugs:** done.
-4. **Features:** 52, 53, 26, 28, 29, then whichever others are wanted.
+4. **Features:** 52, 53, 26, 28 and 29 done, then whichever others are wanted.
 
 ## A. Bugs found here
 

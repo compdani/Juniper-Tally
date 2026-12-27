@@ -550,6 +550,7 @@ export interface PayrollSettingsFormValues {
   overtimeThreshold: string
   bankedLiability: boolean
   portalTeamCalendar: boolean
+  emailStatements: boolean
   contactName: string
   contactEmail: string
   contactPhone: string
@@ -562,6 +563,7 @@ export function payrollSettingsPayload(values: PayrollSettingsFormValues) {
     overtime_weekly_threshold_hours: values.overtimeThreshold.trim(),
     banked_overtime_liability: values.bankedLiability,
     portal_team_calendar: values.portalTeamCalendar,
+    email_statements: values.emailStatements,
     payroll_contact_name: values.contactName.trim(),
     payroll_contact_email: values.contactEmail.trim(),
     payroll_contact_phone: values.contactPhone.trim(),

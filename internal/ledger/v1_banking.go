@@ -1376,6 +1376,10 @@ func repostChequeInTx(ctx context.Context, txApp core.App, tenant *access.Author
 }
 
 func voidPostedDepositInTx(txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record) error {
+	return voidPostedDepositAtInTx(txApp, tenant, rec, companyToday(tenant.Company, time.Now().UTC()))
+}
+
+func voidPostedDepositAtInTx(txApp core.App, tenant *access.AuthorizedTenant, rec *core.Record, voidDate DateOnly) error {
 	if rec.GetBool("is_opening_balance") {
 		if err := guardOpeningSourceLines(txApp, tenant.Company.Id, rec); err != nil {
 			return err
@@ -1387,7 +1391,7 @@ func voidPostedDepositInTx(txApp core.App, tenant *access.AuthorizedTenant, rec 
 		if err != nil {
 			return err
 		}
-		reversal, err := voidSubledgerJournalInTx(txApp, tenant, jeID, "Void deposit "+rec.GetString("deposit_no"), nowUTC)
+		reversal, err := voidSubledgerJournalAtInTx(txApp, tenant, jeID, "Void deposit "+rec.GetString("deposit_no"), nowUTC, voidDate)
 		if err != nil {
 			return err
 		}

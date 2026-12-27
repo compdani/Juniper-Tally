@@ -82,6 +82,13 @@ func (s *Service) MatchInboxBankLine(ctx context.Context, actor *access.Principa
 		if strings.TrimSpace(lineRec.GetString("created_journal_entry")) != "" {
 			return fmt.Errorf("%w: that bank transaction has already been recorded", ErrDocumentConflict)
 		}
+		importRec, err := txApp.FindRecordById(CollectionBankStatementImports, lineRec.GetString("bank_statement_import"))
+		if err != nil {
+			return err
+		}
+		if importRec.GetString("status") == BankStatementImportStatusUndone {
+			return fmt.Errorf("%w: that transaction's statement import was undone", ErrDocumentConflict)
+		}
 		accountID := lookupRecordPublicID(txApp, CollectionAccounts, lineRec.GetString("account"))
 		if accountID == 0 {
 			return fmt.Errorf("%w: the bank transaction has no account", ErrInvalidDocument)

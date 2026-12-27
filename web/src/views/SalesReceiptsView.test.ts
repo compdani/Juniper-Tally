@@ -43,6 +43,7 @@ describe('SalesReceiptsView', () => {
         ],
       })),
       createSalesReceipt, updateSalesReceipt, runSalesReceiptAction,
+      refundSalesReceipt: vi.fn(),
       deleteSalesReceipt: vi.fn(),
     }
     const locks: EditLocksApi = {
@@ -111,6 +112,69 @@ describe('SalesReceiptsView', () => {
       await click('Confirm void')
       expect(runSalesReceiptAction).toHaveBeenLastCalledWith('acme', 17, 'void', { token: 'held-token', version: 'held-version' })
       expect(wrapper.findAll('dd').map((field) => field.text())).toContain('Void')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('refunds a cash sale to a chosen customer and then stops offering changes', async () => {
+    let live: SalesReceipt = {
+      id: 21, record_id: 'receipt-21', sales_receipt_no: 'SR-000021', receipt_date: '2026-11-05',
+      deposit_to_account_id: 2, reference: '', memo: '', status: 'posted', subtotal_cents: 5000,
+      updated: '2026-11-05 00:00:00.000Z', tax_cents: 0, total_cents: 5000, lines: [],
+    }
+    const refundSalesReceipt = vi.fn(async () => {
+      live = { ...live, refund: { credit_memo_id: 8, credit_memo_no: 'CM-000008', credit_memo_date: '2026-11-09',
+        refunds: [{ kind: 'card', id: 4, number: 'REC-000004', date: '2026-11-09', amount_cents: 5000, status: 'posted' }] } }
+      return live
+    })
+    const api = {
+      getSalesReceipt: vi.fn(async () => live),
+      getSalesReceiptOptions: vi.fn(async () => ({
+        today: '2026-11-09', next_number: 'SR-000022', payment_methods: [], tax_codes: [], bundle_components: [], items: [],
+        customers: [{ id: 31, display_name: 'Pat Doe', active: true }],
+        accounts: [{ id: 2, code: '1200', name: 'Undeposited Funds', type: 'asset', subtype: 'undeposited_funds', active: true }],
+      })),
+      refundSalesReceipt,
+    } as unknown as SalesReceiptsApi
+    const locks = {
+      acquire: vi.fn(async () => ({ acquired: true, enabled: true, token: 'held-token', version: 'held-version' })),
+      heartbeat: vi.fn(), release: vi.fn(async () => undefined),
+    } as unknown as EditLocksApi
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/:company/sales-receipts', name: 'sales-receipts', component: SalesReceiptsView },
+        { path: '/:company/sales-receipts/:id', name: 'sales-receipts-show', component: SalesReceiptsView },
+        { path: '/:company/sales-receipts/:id/edit', name: 'sales-receipts-edit', component: SalesReceiptsView },
+        { path: '/:rest(.*)*', name: 'other', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/acme/sales-receipts/21')
+    const wrapper = mount(SalesReceiptsView, {
+      props: { api, locks },
+      global: { plugins: [router], stubs: {
+        AppShell: { template: '<main><slot /></main>' }, UiModal: { template: '<div><slot /></div>' },
+        UiRowActions: { template: '<div><slot /></div>' }, AttachmentsPanel: true, DocumentPrintButton: true,
+      } },
+    })
+    try {
+      await flushPromises()
+      await wrapper.get('[data-testid="refund-sales-receipt"]').trigger('click')
+      await flushPromises()
+      const form = () => wrapper.get('[data-testid="sales-receipt-refund-form"]')
+      await form().trigger('submit')
+      expect(refundSalesReceipt).not.toHaveBeenCalled()
+      expect(form().text()).toContain('Choose the customer to refund.')
+      await selectCombo(wrapper.get('[data-testid="sales-receipt-refund-customer"]'), '31')
+      await form().trigger('submit')
+      await flushPromises()
+      expect(refundSalesReceipt).toHaveBeenCalledWith('acme', 21, {
+        method: 'card', refund_date: '2026-11-09', deposit_to_account_id: 2, contact_id: 31,
+      }, { token: 'held-token', version: 'held-version' })
+      expect(wrapper.get('[data-testid="sales-receipt-refund"]').text()).toContain('CM-000008')
+      expect(wrapper.find('[data-testid="refund-sales-receipt"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('Refunded')
     } finally {
       wrapper.unmount()
     }

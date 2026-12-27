@@ -30,6 +30,8 @@ const (
 	// journal entry branch.
 	BankStatementRecordBranchExpense     = "expense"
 	BankStatementRecordBranchBillPayment = "bill_payment"
+	// BankStatementRecordBranchReceipt applies a deposit to customer invoices.
+	BankStatementRecordBranchReceipt = "customer_receipt"
 
 	// Idempotency operation name scoped in ll_command_results.
 	opBankStatementLineRecord = "bank_statement_line.record"
@@ -87,7 +89,9 @@ func (e *BankStatementRecordBranchError) Unwrap() []error {
 //     authorization, signed exact-cent tax-inclusive allocation, recoverable
 //     vs non-recoverable tax routing, stored FX rate locking + rounding plug,
 //     filed-period lock guard, and vendor default learning).
-//   - inflow (amount_cents > 0) with or without a contact -> direct journal
+//   - inflow (amount_cents > 0) + customer + invoice_allocations -> customer
+//     payment deposited straight to the bank account.
+//   - other inflow (amount_cents > 0) with or without a contact -> direct journal
 //     entry (contact is placed on the contra leg only, matching
 //     AddStatementLineEntry).
 //   - outflow (amount_cents < 0) with no contact, no tax codes, and no bill /
@@ -107,16 +111,19 @@ func (e *BankStatementRecordBranchError) Unwrap() []error {
 //     reconciliation untouched so the new uncleared bank line appears on the
 //     account's next reconciliation.
 type BankStatementLineRecordInput struct {
-	StatementLineID       int64                         `json:"statement_line_id"`
-	AccountID             int64                         `json:"account_id"`
-	ContactID             *int64                        `json:"contact_id,omitempty"`
-	BillID                *int64                        `json:"bill_id,omitempty"`
-	BillAllocations       []BankStatementBillAllocation `json:"bill_allocations,omitempty"`
-	TaxCodeID             *int64                        `json:"tax_code_id,omitempty"`
-	SecondaryTaxCodeID    *int64                        `json:"secondary_tax_code_id,omitempty"`
-	RememberVendorDefault *bool                         `json:"remember_vendor_default,omitempty"`
-	ConfirmWarnings       bool                          `json:"confirm_warnings,omitempty"`
-	IdempotencyKey        string                        `json:"idempotency_key,omitempty"`
+	StatementLineID int64                         `json:"statement_line_id"`
+	AccountID       int64                         `json:"account_id"`
+	ContactID       *int64                        `json:"contact_id,omitempty"`
+	BillID          *int64                        `json:"bill_id,omitempty"`
+	BillAllocations []BankStatementBillAllocation `json:"bill_allocations,omitempty"`
+	// InvoiceAllocations applies a deposit to the contact's open invoices. The
+	// amounts must add up to the deposit.
+	InvoiceAllocations    []BankStatementInvoiceAllocation `json:"invoice_allocations,omitempty"`
+	TaxCodeID             *int64                           `json:"tax_code_id,omitempty"`
+	SecondaryTaxCodeID    *int64                           `json:"secondary_tax_code_id,omitempty"`
+	RememberVendorDefault *bool                            `json:"remember_vendor_default,omitempty"`
+	ConfirmWarnings       bool                             `json:"confirm_warnings,omitempty"`
+	IdempotencyKey        string                           `json:"idempotency_key,omitempty"`
 }
 
 // BankStatementLineRecordResult summarizes a recorded bank statement line and
@@ -131,6 +138,8 @@ type BankStatementLineRecordResult struct {
 	BillPaymentID       *int64                  `json:"bill_payment_id,omitempty"`
 	BillPaymentNo       string                  `json:"bill_payment_no,omitempty"`
 	ExpenseID           *int64                  `json:"expense_id,omitempty"`
+	CustomerReceiptID   *int64                  `json:"customer_receipt_id,omitempty"`
+	CustomerReceiptNo   string                  `json:"customer_receipt_no,omitempty"`
 	EntryDate           string                  `json:"entry_date"`
 	AccountCurrency     string                  `json:"account_currency"`
 	HomeCurrency        string                  `json:"home_currency"`
@@ -150,6 +159,8 @@ type bankStatementLineRecordReceipt struct {
 	BillPaymentID       *int64                  `json:"bill_payment_id,omitempty"`
 	BillPaymentNo       string                  `json:"bill_payment_no,omitempty"`
 	ExpenseID           *int64                  `json:"expense_id,omitempty"`
+	CustomerReceiptID   *int64                  `json:"customer_receipt_id,omitempty"`
+	CustomerReceiptNo   string                  `json:"customer_receipt_no,omitempty"`
 	EntryDate           string                  `json:"entry_date"`
 	AccountCurrency     string                  `json:"account_currency"`
 	HomeCurrency        string                  `json:"home_currency"`
@@ -203,21 +214,25 @@ func (s *Service) RecordBankStatementLine(
 	}
 
 	canonicalPayload := struct {
-		StatementLineID       int64                         `json:"statement_line_id"`
-		AccountID             int64                         `json:"account_id"`
-		ContactID             *int64                        `json:"contact_id,omitempty"`
-		BillID                *int64                        `json:"bill_id,omitempty"`
-		BillAllocations       []BankStatementBillAllocation `json:"bill_allocations,omitempty"`
-		TaxCodeID             *int64                        `json:"tax_code_id,omitempty"`
-		SecondaryTaxCodeID    *int64                        `json:"secondary_tax_code_id,omitempty"`
-		RememberVendorDefault *bool                         `json:"remember_vendor_default,omitempty"`
-		ConfirmWarnings       bool                          `json:"confirm_warnings,omitempty"`
+		StatementLineID int64                         `json:"statement_line_id"`
+		AccountID       int64                         `json:"account_id"`
+		ContactID       *int64                        `json:"contact_id,omitempty"`
+		BillID          *int64                        `json:"bill_id,omitempty"`
+		BillAllocations []BankStatementBillAllocation `json:"bill_allocations,omitempty"`
+		// InvoiceAllocations applies a deposit to the contact's open invoices. The
+		// amounts must add up to the deposit.
+		InvoiceAllocations    []BankStatementInvoiceAllocation `json:"invoice_allocations,omitempty"`
+		TaxCodeID             *int64                           `json:"tax_code_id,omitempty"`
+		SecondaryTaxCodeID    *int64                           `json:"secondary_tax_code_id,omitempty"`
+		RememberVendorDefault *bool                            `json:"remember_vendor_default,omitempty"`
+		ConfirmWarnings       bool                             `json:"confirm_warnings,omitempty"`
 	}{
 		StatementLineID:       input.StatementLineID,
 		AccountID:             input.AccountID,
 		ContactID:             input.ContactID,
 		BillID:                input.BillID,
 		BillAllocations:       input.BillAllocations,
+		InvoiceAllocations:    input.InvoiceAllocations,
 		TaxCodeID:             input.TaxCodeID,
 		SecondaryTaxCodeID:    input.SecondaryTaxCodeID,
 		RememberVendorDefault: input.RememberVendorDefault,
@@ -272,6 +287,8 @@ func (s *Service) RecordBankStatementLine(
 				BillPaymentID:       receiptBillPayID,
 				BillPaymentNo:       res.BillPaymentNo,
 				ExpenseID:           receiptExpenseID,
+				CustomerReceiptID:   res.CustomerReceiptID,
+				CustomerReceiptNo:   res.CustomerReceiptNo,
 				EntryDate:           res.EntryDate,
 				AccountCurrency:     res.AccountCurrency,
 				HomeCurrency:        res.HomeCurrency,
@@ -305,6 +322,9 @@ func validateRecordStatementLineInputShape(input BankStatementLineRecordInput) e
 	}
 	if input.SecondaryTaxCodeID != nil && (*input.SecondaryTaxCodeID <= 0 || *input.SecondaryTaxCodeID > MaxSafeCents) {
 		return fmt.Errorf("%w: secondary_tax_code_id is invalid", ErrInvalidBankStatementImport)
+	}
+	if err := validateInvoiceAllocationShape(input); err != nil {
+		return err
 	}
 	if len(input.BillAllocations) > v1BankingMaxLines {
 		return fmt.Errorf("%w: bill_allocations exceeds maximum size of %d", ErrInvalidBankStatementImport, v1BankingMaxLines)
@@ -550,6 +570,14 @@ func recordBankStatementLineInTx(
 			input,
 			nowUTC,
 		)
+	}
+
+	if len(input.InvoiceAllocations) > 0 {
+		return recordBankStatementLineReceiptInTx(ctx, txApp, tenant, statementReceiptWork{
+			line: lineRec, linePublicID: linePubID, importRec: impRec, importPublicID: importPubID,
+			bank: bankAcc, bankPublicID: bankAccPubID, contact: contactRec, previousStatus: prevStatus,
+			amountCents: amountCents, date: txnDate, homeCurrency: homeCurrency, currency: accountCurrency,
+		}, input, nowUTC)
 	}
 
 	hasTax := input.TaxCodeID != nil || input.SecondaryTaxCodeID != nil
@@ -1753,6 +1781,8 @@ func replayBankStatementLineRecordInTx(
 		BillPaymentID:       bpID,
 		BillPaymentNo:       receipt.BillPaymentNo,
 		ExpenseID:           expID,
+		CustomerReceiptID:   receipt.CustomerReceiptID,
+		CustomerReceiptNo:   receipt.CustomerReceiptNo,
 		EntryDate:           receipt.EntryDate,
 		AccountCurrency:     receipt.AccountCurrency,
 		HomeCurrency:        receipt.HomeCurrency,

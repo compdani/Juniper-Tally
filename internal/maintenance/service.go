@@ -127,6 +127,7 @@ func (s *Service) Bind(additional ...jobs.Handler) error {
 		{Queue: jobs.Outbox, Kind: ledger.TimeOffSubmittedOutboxKind, Run: s.sendTimeOffSubmitted},
 		{Queue: jobs.Outbox, Kind: ledger.TimeOffAwaitingOutboxKind, Run: s.sendTimeOffAwaitingConfirmation},
 		{Queue: jobs.Outbox, Kind: ledger.TimeOffDecidedOutboxKind, Run: s.sendTimeOffDecided},
+		{Queue: jobs.Outbox, Kind: ledger.PayStatementOutboxKind, Run: s.sendPayStatement},
 		{Queue: jobs.Job, Serial: true, Kind: ReportEmailsKind, Run: s.fanOutReportEmails},
 		{Queue: jobs.Job, Serial: true, Kind: ReportEmailsCompanyKind, Run: s.reportEmailsForCompany},
 		{Queue: jobs.Outbox, Serial: true, Kind: ReportEmailKind, Run: s.sendScheduledReport},

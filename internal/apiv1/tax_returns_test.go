@@ -159,4 +159,22 @@ func TestTaxReturnAndPaymentV1Lifecycle(t *testing.T) {
 	if voided.Status != "void" || voided.VoidReason == nil || *voided.VoidReason != "Correction" {
 		t.Fatalf("voided filing = %+v", voided)
 	}
+
+	// A voided return can be deleted: it leaves the API, its journal entry and
+	// the audit trail stay, and its number is free for the replacement.
+	a.request(http.MethodDelete, idPath, returns.Plaintext, "", "", http.StatusNoContent)
+	a.request(http.MethodGet, idPath, returns.Plaintext, "", "", http.StatusNotFound)
+	a.request(http.MethodDelete, idPath, returns.Plaintext, "", "", http.StatusNotFound)
+	if deleted := recorded("tax_return.deleted", returns.ID, 2)[1]; !strings.Contains(string(deleted["attributes"]), `"status":"voided"`) {
+		t.Fatalf("voided return deletion observer = %s", deleted["attributes"])
+	}
+	recorded("tax_return.void", returns.ID, 1)
+	if entry := bankingRecord(t, a, ledger.CollectionJournalEntries, *filed.JournalEntryID); entry.GetInt64("source_public_id") != filed.ID {
+		t.Fatal("deleting the voided return changed its journal entry")
+	}
+	again := readData[ledger.TaxFiling](t, a.request(http.MethodPost, path, returns.Plaintext, "",
+		fmt.Sprintf(`{%s,"tax_return_no":"TR-fixture"}`, base), http.StatusCreated))
+	if again.TaxReturnNo != "TR-fixture" {
+		t.Fatalf("replacement return = %+v", again)
+	}
 }

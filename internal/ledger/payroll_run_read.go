@@ -58,6 +58,7 @@ func payrollRunResult(app core.App, run *core.Record) (PayRunResult, error) {
 		}
 		item := PayRunItemResult{
 			PayBasis:                   i.GetString("pay_basis"),
+			StatementEmailedAt:         i.GetString("statement_emailed_at"),
 			TaxWithheldCents:           Cents(i.GetInt64("tax_withheld_cents")),
 			EmployerTaxCents:           Cents(i.GetInt64("employer_tax_cents")),
 			EmployeeDeductionsCents:    Cents(i.GetInt64("employee_deductions_cents")),

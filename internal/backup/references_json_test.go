@@ -60,7 +60,7 @@ func TestBackupJSONReferencesMapTheNamedTableAndLeaveEverythingElse(t *testing.T
 		"item_id": jn("7"), "payment_method_id": jn("7"), "journal_id": jn("7"), "journal_entry_id": jn("7"),
 		"journal_line_id": jn("7"), "bill_id": jn("7"), "invoice_id": jn("7"), "source_import_id": jn("7"),
 		"reversal_id": jn("7"), "reversal_record_id": "jenold000000000",
-		"before_ids": []any{jn("7"), jn("8")}, "after_ids": []any{jn("7")},
+		"before_ids": []any{jn("7"), jn("8")}, "voided_journal_entry_ids": []any{jn("7")}, "after_ids": []any{jn("7")},
 		"journal_before": map[string]any{
 			"entry": map[string]any{
 				"id": jn("7"), "record_id": "jenold000000000", "entry_no": "JE-1",
@@ -90,10 +90,11 @@ func TestBackupJSONReferencesMapTheNamedTableAndLeaveEverythingElse(t *testing.T
 		"item_id": pub("items"), "payment_method_id": pub("payment_methods"), "journal_id": pub("journal_entries"),
 		"journal_entry_id": pub("journal_entries"), "journal_line_id": pub("journal_lines"), "bill_id": pub("bills"),
 		"invoice_id": pub("invoices"), "source_import_id": pub("bank_statement_imports"), "reversal_id": pub("journal_entries"),
-		"reversal_record_id": rec("journal_entries"),
-		"before_ids":         []any{pub("journal_lines"), pub("journal_lines") + 1},
-		"after_ids":          []any{pub("journal_lines")},
-		"memo":               "invold000000000", "code": "7", "amount_cents": jn("7"), "year": jn("7"),
+		"reversal_record_id":       rec("journal_entries"),
+		"before_ids":               []any{pub("journal_lines"), pub("journal_lines") + 1},
+		"voided_journal_entry_ids": []any{pub("journal_entries")},
+		"after_ids":                []any{pub("journal_lines")},
+		"memo":                     "invold000000000", "code": "7", "amount_cents": jn("7"), "year": jn("7"),
 		"count": jn("7"), "name": "7", "source": "7", "before": "7", "after": "7",
 	}
 	for key, expected := range want {

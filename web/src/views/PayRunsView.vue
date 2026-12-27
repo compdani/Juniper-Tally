@@ -20,6 +20,7 @@ import {
   PayrollApiError,
   payrollApi,
   type PayFrequency,
+  type EmailPayStatementsResult,
   type PayRunItemResult,
   type PayRunManualEarning,
   type PayRunLineInput,
@@ -321,6 +322,25 @@ async function downloadPayStub(item: PayRunItemResult): Promise<void> {
     link.download = `pay-statement-${detail.pay_run_no}-${item.contact_id}.pdf`
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(objectURL), 0)
+  })
+}
+
+function statementsStatus(result: EmailPayStatementsResult): string {
+  return [
+    t('payrollStatementsQueued', { count: result.queued }, result.queued),
+    result.no_email.length ? t('payrollStatementsNoEmail', { names: result.no_email.join(', ') }) : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+const statementsReady = computed(() => run.value?.status === 'posted' || run.value?.status === 'paid')
+
+async function emailStatements(item?: PayRunItemResult): Promise<void> {
+  const detail = run.value
+  if (!detail || (!item && !window.confirm(t('payrollEmailStatementsConfirm')))) return
+  await perform(async () => {
+    statusText.value = statementsStatus(await api.emailPayStatements(slug.value, detail.id, item ? [item.id] : []))
   })
 }
 
@@ -665,7 +685,12 @@ async function submitPosting(): Promise<void> {
   }
   await perform(async () => {
     const result = await api.postPayRun(slug.value, run.value?.id ?? 0, payload)
-    statusText.value = t('payrollPosted', { no: result.pay_run_no })
+    statusText.value = [
+      t('payrollPosted', { no: result.pay_run_no }),
+      result.statements ? statementsStatus(result.statements) : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
     run.value = result
     closePosting()
     await loadList()
@@ -1270,6 +1295,16 @@ async function recalculate(): Promise<void> {
             {{ t('payrollWriteCheques') }}
           </button>
           <button
+            v-if="statementsReady"
+            type="button"
+            data-testid="email-statements"
+            class="inline-flex h-10 items-center justify-center rounded-md border border-border bg-card px-4 text-sm font-medium disabled:opacity-60"
+            :disabled="busy"
+            @click="emailStatements()"
+          >
+            {{ t('payrollEmailStatements') }}
+          </button>
+          <button
             v-if="run.status === 'draft' || run.status === 'calculated' || run.status === 'posted'"
             type="button"
             data-testid="void-run"
@@ -1422,6 +1457,19 @@ async function recalculate(): Promise<void> {
                   >
                     {{ t('payrollPayStub') }}
                   </button>
+                  <button
+                    v-if="statementsReady"
+                    type="button"
+                    class="ml-2 inline-flex h-8 items-center rounded-md border border-border px-3 text-xs font-medium disabled:opacity-60"
+                    :data-testid="`email-statement-${item.id}`"
+                    :disabled="busy"
+                    @click="emailStatements(item)"
+                  >
+                    {{ item.statement_emailed_at ? t('payrollEmailStatementAgain') : t('payrollEmailStatement') }}
+                  </button>
+                  <p v-if="item.statement_emailed_at" class="mt-1 text-xs text-muted-foreground">
+                    {{ t('payrollStatementEmailed', { date: formatDate(item.statement_emailed_at.slice(0, 10)) }) }}
+                  </p>
                 </td>
               </tr>
             </tbody>

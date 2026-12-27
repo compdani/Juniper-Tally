@@ -31,7 +31,7 @@ import { formatDate } from '@/format'
 const props = defineProps<{
   api?: BankingReviewApi
   rules?: Pick<BankRulesApi, 'listOptions' | 'createFromStatementLine'>
-  statement?: Pick<BankStatementImportApi, 'recordLine' | 'listOpenBills'>
+  statement?: Pick<BankStatementImportApi, 'recordLine' | 'listOpenBills' | 'listOpenInvoices'>
   accounts?: Pick<AccountingApi, 'listAllAccounts'>
 }>()
 
@@ -118,16 +118,23 @@ function draft(line: BankStatementReviewLine) {
   return drafts.value[line.id]
 }
 
+/** Open invoices for money coming in, open bills for money going out. */
+function listOpenDocuments(companySlug: string, line: BankStatementReviewLine, contactId: number): Promise<BankStatementOpenBill[]> {
+  return line.amount_cents > 0
+    ? statement.listOpenInvoices(companySlug, line.id, contactId)
+    : statement.listOpenBills(companySlug, line.id, contactId)
+}
+
 async function loadBillOptions(line: BankStatementReviewLine): Promise<void> {
   const contact = draft(line).contact
   const slugAtStart = slug.value
   const loadAtStart = reviewLoad
   delete billOptions.value[line.id]
   recordAs.value[line.id] = ''
-  if (!contact || line.amount_cents >= 0 || line.match_status === 'ignored' || possibleMatch(line)) return
-  const options = await statement.listOpenBills(slugAtStart, line.id, contact)
+  if (!contact || line.match_status === 'ignored' || possibleMatch(line)) return
+  const options = await listOpenDocuments(slugAtStart, line, contact)
   if (slug.value === slugAtStart && loadAtStart === reviewLoad && draft(line).contact === contact) {
-    billOptions.value[line.id] = options.filter((bill) => bill.open_balance_cents === -line.amount_cents)
+    billOptions.value[line.id] = options.filter((bill) => bill.open_balance_cents === Math.abs(line.amount_cents))
   }
 }
 
@@ -229,9 +236,13 @@ async function add(line: BankStatementReviewLine): Promise<void> {
       await statement.recordLine(slug.value, line.id, {
         account_id: 0,
         ...(selected.contact ? { contact_id: selected.contact } : {}),
-        ...(selection === 'allocations' ? { bill_allocations: line.suggested_bill_allocations } : { bill_id: Number(selection) }),
+        ...(line.amount_cents > 0
+          ? { invoice_allocations: [{ invoice_id: Number(selection), amount_cents: line.amount_cents }] }
+          : selection === 'allocations'
+            ? { bill_allocations: line.suggested_bill_allocations }
+            : { bill_id: Number(selection) }),
       })
-      statusText.value = t('reviewBillPaid')
+      statusText.value = line.amount_cents > 0 ? t('reviewInvoicePaid') : t('reviewBillPaid')
       await load()
     })
     return
@@ -425,7 +436,7 @@ async function openPayBills(line: BankStatementReviewLine): Promise<void> {
     return
   }
   await perform(async () => {
-    const bills = await statement.listOpenBills(slug.value, line.id, contactId)
+    const bills = await listOpenDocuments(slug.value, line, contactId)
     const target = Math.abs(line.amount_cents)
     let remaining = target
     payBillsRows.value = bills.map((bill) => {
@@ -461,15 +472,18 @@ async function savePayBills(): Promise<void> {
   }
   const contactId = draft(line).contact
   await perform(async () => {
-    await api.setBillSuggestion(slug.value, line.id, { allocations })
+    const deposit = line.amount_cents > 0
+    if (!deposit) await api.setBillSuggestion(slug.value, line.id, { allocations })
     await statement.recordLine(slug.value, line.id, {
       account_id: 0,
       ...(contactId ? { contact_id: contactId } : {}),
-      bill_allocations: allocations,
+      ...(deposit
+        ? { invoice_allocations: allocations.map((row) => ({ invoice_id: row.bill_id, amount_cents: row.amount_cents })) }
+        : { bill_allocations: allocations }),
     })
     payBillsLine.value = null
     payBillsRows.value = []
-    statusText.value = t('reviewBillPaid')
+    statusText.value = deposit ? t('reviewInvoicePaid') : t('reviewBillPaid')
     await load()
   })
 }
@@ -559,9 +573,9 @@ onMounted(load)
       </section>
     </UiModal>
 
-    <UiModal v-if="payBillsLine" open :label="t('reviewPayBillsTitle')" size="2xl" @close="payBillsLine = null">
+    <UiModal v-if="payBillsLine" open :label="payBillsLine.amount_cents > 0 ? t('reviewApplyInvoicesTitle') : t('reviewPayBillsTitle')" size="2xl" @close="payBillsLine = null">
       <section class="p-4" data-testid="review-pay-bills-panel">
-        <h2 class="text-lg font-semibold">{{ t('reviewPayBillsTitle') }} · {{ payBillsLine.description }}</h2>
+        <h2 class="text-lg font-semibold">{{ payBillsLine.amount_cents > 0 ? t('reviewApplyInvoicesTitle') : t('reviewPayBillsTitle') }} · {{ payBillsLine.description }}</h2>
         <div class="ui-table-scroll mt-3">
         <table class="ui-table">
           <thead class="bg-muted"><tr><th class="px-2 py-1">{{ t('billPaymentsNumber') }}</th><th class="px-2 py-1 text-right">{{ t('reviewBalance') }}</th><th class="px-2 py-1 text-right">{{ t('reviewApply') }}</th></tr></thead>
@@ -576,7 +590,7 @@ onMounted(load)
         </div>
         <p class="mt-2 text-sm text-muted-foreground">{{ t('reviewApplyTotal') }}: {{ formatCents(payBillsTotal()) }} / {{ formatCents(payBillsTarget) }}</p>
         <div class="mt-3 flex gap-2">
-          <button type="button" class="ui-button ui-button-primary ui-button-sm" data-testid="review-pay-bills-save" @click="savePayBills">{{ t('reviewPayBillsSave') }}</button>
+          <button type="button" class="ui-button ui-button-primary ui-button-sm" data-testid="review-pay-bills-save" @click="savePayBills">{{ payBillsLine.amount_cents > 0 ? t('reviewApplyInvoicesSave') : t('reviewPayBillsSave') }}</button>
           <button type="button" class="text-sm underline" @click="payBillsLine = null">{{ t('billPaymentsCancel') }}</button>
         </div>
       </section>
@@ -677,12 +691,12 @@ onMounted(load)
                 :data-testid="`review-record-as-${line.id}`"
                 aria-label="Record as"
               >
-                <option value="">Record as expense</option>
+                <option value="">{{ line.amount_cents > 0 ? 'Record to the category' : 'Record as expense' }}</option>
                 <option v-if="line.suggested_bill_allocations?.length && draft(line).contact === line.suggested_contact_id" value="allocations">
                   Pay {{ line.suggested_bill_allocations.length }} bills
                 </option>
                 <option v-for="bill in billOptions[line.id]" :key="bill.id" :value="String(bill.id)">
-                  Pay bill {{ bill.bill_no || `#${bill.id}` }} ({{ formatCents(bill.open_balance_cents) }})
+                  {{ line.amount_cents > 0 ? 'Pay invoice' : 'Pay bill' }} {{ bill.bill_no || `#${bill.id}` }} ({{ formatCents(bill.open_balance_cents) }})
                 </option>
               </select>
             </td>
@@ -719,8 +733,8 @@ onMounted(load)
               <button v-if="line.match_status !== 'ignored'" type="button" class="text-primary hover:underline text-sm" :data-testid="`split-line-${line.id}`" @click="openSplit(line)">
                 {{ t('reviewSplit') }}
               </button>
-              <button v-if="line.amount_cents < 0 && line.match_status !== 'ignored'" type="button" class="text-primary hover:underline text-sm" :data-testid="`pay-bills-${line.id}`" @click="openPayBills(line)">
-                {{ t('reviewPayBills') }}
+              <button v-if="line.match_status !== 'ignored'" type="button" class="text-primary hover:underline text-sm" :data-testid="`pay-bills-${line.id}`" @click="openPayBills(line)">
+                {{ line.amount_cents > 0 ? t('reviewApplyInvoices') : t('reviewPayBills') }}
               </button>
               <button v-if="line.match_status !== 'ignored'" type="button" class="text-primary hover:underline text-sm" :data-testid="`exclude-line-${line.id}`" @click="setExcluded(line, true)">
                 {{ t('reviewExclude') }}
