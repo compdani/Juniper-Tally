@@ -560,7 +560,7 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
             <input v-model="number" maxlength="40" :class="field">
           </label>
           <label class="space-y-1 text-sm">Date
-            <input v-model="date" data-testid="receipt-date" type="date" required :class="field">
+            <input v-model="date" data-testid="receipt-date" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
           </label>
           <label class="space-y-1 text-sm">Amount
             <input v-amount v-model="amount" data-testid="receipt-amount" inputmode="decimal" required :class="field" @input="onAmountInput">
@@ -702,7 +702,7 @@ const { scheduleSearch } = useSalesListSearch(applyReceiptSearch)
               <input v-model="refundAmount" inputmode="decimal" required :class="field">
             </label>
             <label class="text-sm">Date
-              <input v-model="refundDate" type="date" required :class="field">
+              <input v-model="refundDate" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
             </label>
             <label v-if="refundMethod === 'card'" class="text-sm">Refund from
               <UiAccountCombo v-model="refundDeposit" required :class="field"

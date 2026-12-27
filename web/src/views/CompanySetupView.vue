@@ -598,7 +598,7 @@ onMounted(async () => {
           </fieldset>
           <label v-if="form.startMode === 'fresh'" class="grid gap-1 text-sm font-medium">
             <span>{{ t('companySetupStartDate') }}</span>
-            <input v-model="form.startDate" data-testid="start-date" class="ui-field w-auto max-w-xs" type="date" />
+            <input v-model="form.startDate" data-testid="start-date" class="ui-field w-auto max-w-xs" type="date" min="1900-01-01" max="9999-12-31" />
             <span v-if="errorFor('start_date')" class="mt-1 block text-sm font-normal text-destructive">{{ errorFor('start_date') }}</span>
             <span class="mt-1 block text-xs font-normal text-muted-foreground">{{ t('companySetupStartDateHint') }}</span>
           </label>

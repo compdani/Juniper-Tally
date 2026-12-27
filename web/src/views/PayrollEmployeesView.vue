@@ -741,6 +741,8 @@ async function sendPortalInvite(): Promise<void> {
                   data-testid="profile-date-of-birth"
                   class="mt-1 ui-field px-3 py-2"
                   type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
                 />
               </div>
               <div>
@@ -751,11 +753,13 @@ async function sendPortalInvite(): Promise<void> {
                   data-testid="profile-hire-date"
                   class="mt-1 ui-field px-3 py-2"
                   type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
                 />
               </div>
               <div>
                 <label class="text-sm font-medium" for="profile-termination-date">Termination date</label>
-                <input id="profile-termination-date" v-model="profileTerminationDate" data-testid="profile-termination-date" class="mt-1 ui-field px-3 py-2" type="date" />
+                <input id="profile-termination-date" v-model="profileTerminationDate" data-testid="profile-termination-date" class="mt-1 ui-field px-3 py-2" type="date" min="1900-01-01" max="9999-12-31" />
               </div>
               <div>
                 <label class="text-sm font-medium" for="profile-employee-id">
@@ -931,7 +935,7 @@ async function sendPortalInvite(): Promise<void> {
           <div v-if="profileBankedOvertimeEnabled" class="mt-4 grid gap-4 sm:grid-cols-2">
             <label class="text-sm">
               {{ t('payrollBankedOvertimeAgreementDate') }}
-              <input v-model="profileBankedOvertimeAgreementDate" data-testid="profile-banked-agreement-date" type="date" class="mt-1 ui-field px-3 py-2" />
+              <input v-model="profileBankedOvertimeAgreementDate" data-testid="profile-banked-agreement-date" type="date" min="1900-01-01" max="9999-12-31" class="mt-1 ui-field px-3 py-2" />
             </label>
             <label class="text-sm">
               {{ t('payrollBankedOvertimeMultiplier') }}
@@ -999,7 +1003,7 @@ async function sendPortalInvite(): Promise<void> {
               </div>
               <label class="block text-sm">
                 Effective date
-                <input v-model="row.effective_date" :data-testid="`policy-effective-${index}`" type="date"
+                <input v-model="row.effective_date" :data-testid="`policy-effective-${index}`" type="date" min="1900-01-01" max="9999-12-31"
                   class="mt-1 block rounded-md border border-border bg-card px-3 py-2" />
               </label>
               <label class="block text-sm">

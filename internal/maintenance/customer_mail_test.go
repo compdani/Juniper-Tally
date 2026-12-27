@@ -47,7 +47,7 @@ func TestRecurringInvoiceEmailUsesSharedSenderWithPDFAndPortalLink(t *testing.T)
 	}
 	for _, want := range []string{
 		"Subject: Invoice INV-MAIL-1 from Recurring Books",
-		"no-reply@example.test",
+		"<sender@example.test>",
 		"multipart/mixed",
 		"invoice-INV-MAIL-1.pdf",
 		"https://books.test/pay/recurring-books/invoices/41",

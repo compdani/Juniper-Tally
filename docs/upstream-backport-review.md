@@ -15,7 +15,7 @@ Upstream: <https://github.com/lineledger/lineledger/releases/tag/v1.6.0>
 
 ## Done
 
-Implemented 2026-12-27 with tests, not yet committed: **38, 39, 40, 41, 24 and 1-8**. The tables below keep the original findings. Where the result differs:
+Implemented 2026-12-27 with tests: **38, 39, 40, 41, 24 and 1-8** (committed in `6dfd2da3`), then **9, 14, 17, 22 and 43-47** (not yet committed). The tables below keep the original findings. Where the result differs:
 
 - **38:** `payroll:check-accounts [company]` lists unrelated accounts payroll already posted to. It only reports.
 - **41:** Only the customer portal was affected. The employee portal already checked the mailbox.
@@ -26,12 +26,17 @@ Implemented 2026-12-27 with tests, not yet committed: **38, 39, 40, 41, 24 and 1
 - **6:** A bank transaction id repeated in one file is still a duplicate. Files committed before the fix are still recognized, so a repeat they skipped is not brought back.
 - **7:** The API doesn't send line ids, so its lines are matched by item, account and description. Editing an invoice above the ordered quantity is not refused.
 - **8:** Purchase orders ignored line discounts on bills entirely. They now carry them, shared by quantity.
+- **9:** If the books are now locked for the statement's month, the correction is refused. It used to post today instead.
+- **14:** Covers invoices and sales receipts, not credit memos. A free invoice shows as paid. It gets a journal entry only when there is a discount or stock cost to record. A sale already in the ledger can't be edited down to nothing; it has to be voided.
+- **22:** Only the REST API was affected. `customer_po` on invoices, and `reference` and `payment_method_id` on receipts, are kept too. A credit memo's customer message, which the API can't send, was erased by every API edit and is now kept. Bills and other documents still clear what is left out.
+- **43:** There is no separate no-reply setting. To send from `no-reply@`, make that the sender address.
+- **47:** Also covers vendor credits. It fills only lines without an account, when the vendor is chosen.
 - **Extra:** Global search never returned journal entries. It does now.
 
 ## Suggested order
 
 1. **Wrong postings and access:** done.
-2. **Small fixes:** 9, 14, 17, 22, 43-47.
+2. **Small fixes:** done.
 3. **Remaining bugs:** 10-13, 15, 16, 18-21, 23.
 4. **Features:** 52, 53, 26, 28, 29, then whichever others are wanted.
 

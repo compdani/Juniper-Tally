@@ -594,6 +594,8 @@ watch(
                   v-model="draftDate"
                   class="rounded-md border border-border bg-card px-2 py-1"
                   type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
                   :data-testid="`journal-template-draft-date-${template.id}`"
                 />
               </td>

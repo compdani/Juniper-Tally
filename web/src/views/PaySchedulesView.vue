@@ -186,7 +186,7 @@ void load()
           </label>
           <label class="text-sm">
             {{ t('payrollScheduleAnchor') }}
-            <input v-model="form.anchor_period_end_date" type="date" data-testid="schedule-anchor" class="mt-1 ui-field px-3 py-2" />
+            <input v-model="form.anchor_period_end_date" type="date" min="1900-01-01" max="9999-12-31" data-testid="schedule-anchor" class="mt-1 ui-field px-3 py-2" />
           </label>
           <label class="text-sm">
             {{ t('payrollScheduleOffset') }}

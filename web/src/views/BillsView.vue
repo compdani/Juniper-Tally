@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fillDefaultExpenseAccount } from '@/documents/vendorDefaults'
 import { tabToAddLine } from '@/documents/lineEditor'
 import PurchaseTotals from '@/documents/PurchaseTotals.vue'
 import { useLiveSearch } from '@/documents/liveSearch'
@@ -484,6 +485,7 @@ function applyVendorDefaults(): void {
       }
     }
   }
+  fillDefaultExpenseAccount(formLines.value, vendor.default_expense_account_id, accounts.value, selectLineAccount)
 }
 
 function applyTerms(): void {
@@ -1037,6 +1039,8 @@ onMounted(loadInitial)
             data-testid="bill-date"
             class="mt-1 ui-field px-3 py-2"
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
           />
         </div>
         <div>
@@ -1047,6 +1051,8 @@ onMounted(loadInitial)
             data-testid="bill-due"
             class="mt-1 ui-field px-3 py-2"
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
           />
         </div>
         <div class="md:col-span-2">
@@ -1395,6 +1401,8 @@ onMounted(loadInitial)
               data-testid="payment-date"
               class="mt-1 ui-field px-3 py-2"
               type="date"
+              min="1900-01-01"
+              max="9999-12-31"
             />
           </div>
           <div>

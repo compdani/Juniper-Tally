@@ -101,6 +101,8 @@ onMounted(load)
           data-testid="trial-date"
           class="mt-1 rounded-md border border-border bg-card px-3 py-2"
           type="date"
+          min="1900-01-01"
+          max="9999-12-31"
           required
         />
       </div>

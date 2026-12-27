@@ -803,6 +803,8 @@ onMounted(loadInitial)
                 data-testid="asset-acquired"
                 class="ui-field mt-1 px-3 py-2"
                 type="date"
+                min="1900-01-01"
+                max="9999-12-31"
               />
             </div>
             <div>
@@ -813,6 +815,8 @@ onMounted(loadInitial)
                 data-testid="asset-in-service"
                 class="ui-field mt-1 px-3 py-2"
                 type="date"
+                min="1900-01-01"
+                max="9999-12-31"
               />
             </div>
             <div>
@@ -967,6 +971,8 @@ onMounted(loadInitial)
                 data-testid="asset-disposed-at"
                 class="ui-field mt-1 px-3 py-2"
                 type="date"
+                min="1900-01-01"
+                max="9999-12-31"
               />
             </div>
             <div v-if="formStatus !== 'in-service' || formDisposedAt || formDisposalNotes" class="sm:col-span-2">
@@ -1076,6 +1082,8 @@ onMounted(loadInitial)
             data-testid="disposal-date"
             class="ui-field mt-1 px-3 py-2"
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
           />
         </div>
         <div>

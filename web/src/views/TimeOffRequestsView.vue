@@ -249,11 +249,11 @@ void load()
           </label>
           <label class="text-sm">
             {{ t('timeOffFirstDay') }}
-            <input v-model="form.start_date" type="date" class="mt-1 ui-field px-3 py-2" />
+            <input v-model="form.start_date" type="date" min="1900-01-01" max="9999-12-31" class="mt-1 ui-field px-3 py-2" />
           </label>
           <label class="text-sm">
             {{ t('timeOffLastDay') }}
-            <input v-model="form.end_date" type="date" class="mt-1 ui-field px-3 py-2" />
+            <input v-model="form.end_date" type="date" min="1900-01-01" max="9999-12-31" class="mt-1 ui-field px-3 py-2" />
           </label>
           <label class="text-sm">
             {{ t('timeOffHoursPerDay') }}

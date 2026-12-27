@@ -891,6 +891,8 @@ onMounted(loadInitial)
                 data-testid="deposit-date"
                 class="ui-field mt-1 px-3 py-2"
                 type="date"
+                min="1900-01-01"
+                max="9999-12-31"
               />
             </div>
             <div class="sm:col-span-2 lg:col-span-4">
@@ -1174,6 +1176,8 @@ onMounted(loadInitial)
                 data-testid="cheque-date"
                 class="ui-field mt-1 px-3 py-2"
                 type="date"
+                min="1900-01-01"
+                max="9999-12-31"
               />
             </div>
             <div class="sm:col-span-2">
@@ -1411,6 +1415,8 @@ onMounted(loadInitial)
               data-testid="register-from"
               class="mt-1 rounded-md border border-border bg-card px-3 py-2"
               type="date"
+              min="1900-01-01"
+              max="9999-12-31"
             />
           </div>
           <div>
@@ -1421,6 +1427,8 @@ onMounted(loadInitial)
               data-testid="register-to"
               class="mt-1 rounded-md border border-border bg-card px-3 py-2"
               type="date"
+              min="1900-01-01"
+              max="9999-12-31"
             />
           </div>
           <div>

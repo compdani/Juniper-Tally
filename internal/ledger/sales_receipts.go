@@ -496,7 +496,7 @@ func (s *Service) VoidSalesReceipt(ctx context.Context, actor *access.Principal,
 			return nil, err
 		}
 		journal := record.GetString("journal_entry")
-		if record.GetString("status") != "posted" || journal == "" {
+		if record.GetString("status") != "posted" || journal == "" && !isPostedFreeSale(record) {
 			return nil, fmt.Errorf("%w: only a posted sales receipt can be voided", ErrDocumentConflict)
 		}
 		if err := ensureSalesReceiptUndeposited(app, company, record); err != nil {
@@ -506,8 +506,10 @@ func (s *Service) VoidSalesReceipt(ctx context.Context, actor *access.Principal,
 		if err := reverseSaleStock(app, tenant.Company, salesReceiptSource, record.Id, string(companyToday(tenant.Company, now))); err != nil {
 			return nil, err
 		}
-		if _, err := voidSubledgerJournalInTx(app, tenant, journal, "Void of sales receipt "+record.GetString("sales_receipt_no"), now); err != nil {
-			return nil, err
+		if journal != "" {
+			if _, err := voidSubledgerJournalInTx(app, tenant, journal, "Void of sales receipt "+record.GetString("sales_receipt_no"), now); err != nil {
+				return nil, err
+			}
 		}
 		record.Set("status", "voided")
 		record.Set("voided_at", now)
@@ -558,15 +560,16 @@ func postSalesReceiptInTx(ctx context.Context, app core.App, tenant *access.Auth
 	if err != nil {
 		return err
 	}
-	if len(lineRecords) == 0 || record.GetInt64("total_cents") <= 0 {
-		return fmt.Errorf("%w: a sales receipt needs lines and a positive total to post", ErrInvalidDocument)
+	if len(lineRecords) == 0 || record.GetInt64("total_cents") < 0 {
+		return fmt.Errorf("%w: a sales receipt needs lines and a total that isn't negative to post", ErrInvalidDocument)
 	}
 	codes := documentTaxCodeIDs(lineRecords)
 	if err := ensureTaxCodeRecordsOpen(app, company.Id, codes, string(date)); err != nil {
 		return err
 	}
 	journal := record.GetString("journal_entry")
-	if journal != "" {
+	// A posted free sale has no entry, but it may have moved stock.
+	if journal != "" || record.GetString("status") == "posted" {
 		if err := reverseSaleStock(app, company, salesReceiptSource, record.Id, ""); err != nil {
 			return err
 		}
@@ -579,7 +582,7 @@ func postSalesReceiptInTx(ctx context.Context, app core.App, tenant *access.Auth
 	if err != nil {
 		return err
 	}
-	lines = append(lines, stock...)
+	lines = withoutEmptyLegs(append(lines, stock...))
 	number := record.GetString("sales_receipt_no")
 	title := "Sales receipt " + number
 	if id := record.GetString("contact"); id != "" {
@@ -592,7 +595,15 @@ func postSalesReceiptInTx(ctx context.Context, app core.App, tenant *access.Auth
 	now := time.Now().UTC()
 	action := "sales_receipt.posted"
 	details := map[string]any{"sales_receipt_no": number, "total_cents": record.GetInt64("total_cents")}
-	if journal == "" {
+	switch {
+	case journal == "":
+		record.Set("posted_at", now)
+		record.Set("posted_by_user", tenant.Principal.ActorID)
+		record.Set("status", "posted")
+		// A free sale with no stock cost has nothing to enter.
+		if len(lines) == 0 {
+			break
+		}
 		entry, publicID, _, _, err := postSubledgerJournalWithSourceInTx(app, tenant, date, title, salesReceiptSource, record.Id, record.GetInt64("public_id"), true, lines, now)
 		if err != nil {
 			return err
@@ -601,11 +612,10 @@ func postSalesReceiptInTx(ctx context.Context, app core.App, tenant *access.Auth
 			return err
 		}
 		record.Set("journal_entry", entry.Id)
-		record.Set("posted_at", now)
-		record.Set("posted_by_user", tenant.Principal.ActorID)
-		record.Set("status", "posted")
 		details["journal_id"] = publicID
-	} else {
+	case len(lines) == 0:
+		return errPostedSaleMadeFree
+	default:
 		action = "sales_receipt.reposted"
 		if err := attachStockMovementJournal(app, company.Id, salesReceiptSource, record.Id, journal); err != nil {
 			return err

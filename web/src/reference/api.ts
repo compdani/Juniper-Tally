@@ -325,6 +325,7 @@ export interface FormContactOption {
   is_other_name?: boolean
   default_terms_id?: number
   default_tax_code_id?: number
+  default_expense_account_id?: number
   currency_code?: string
   account_no?: string
 }
@@ -344,6 +345,7 @@ export async function formContactOptions(slug: string, purpose: string, editingI
 }
 
 export interface ChequePayeeDefaults {
+  default_expense_account_id?: number
   account_no?: string
   billing_line1?: string
   billing_line2?: string

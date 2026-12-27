@@ -927,7 +927,7 @@ onMounted(() => {
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block text-sm">
               {{ t('companySettingsLockDate') }}
-              <input v-model="form.lockDate" data-testid="settings-lock-date" class="ui-field mt-1 block" type="date" />
+              <input v-model="form.lockDate" data-testid="settings-lock-date" class="ui-field mt-1 block" type="date" min="1900-01-01" max="9999-12-31" />
               <span v-if="errorFor('lock_date')" class="mt-1 block text-sm text-destructive">{{ errorFor('lock_date') }}</span>
             </label>
             <label class="block text-sm">
@@ -940,7 +940,7 @@ onMounted(() => {
             </label>
             <label class="block text-sm">
               {{ t('companySettingsWarnDate') }}
-              <input v-model="form.warnDate" data-testid="settings-warn-date" class="ui-field mt-1 block" type="date" />
+              <input v-model="form.warnDate" data-testid="settings-warn-date" class="ui-field mt-1 block" type="date" min="1900-01-01" max="9999-12-31" />
               <span v-if="errorFor('warn_date')" class="mt-1 block text-sm text-destructive">{{ errorFor('warn_date') }}</span>
             </label>
           </div>

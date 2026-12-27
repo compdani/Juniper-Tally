@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fillDefaultExpenseAccount } from '@/documents/vendorDefaults'
 import BankingActionsMenu from '@/components/BankingActionsMenu.vue'
 import UiAccountCombo from '@/components/ui/UiAccountCombo'
 import { referenceListsApi, type ChequePayeeDefaults, formAccountOptions, type FormAccountOption, formReferenceOptions, formContactOptions, type FormContactOption } from '@/reference/api'
@@ -565,6 +566,7 @@ async function choosePayee(): Promise<void> {
       line.contact_id = contact.id
     }
   }
+  fillDefaultExpenseAccount(formLines.value, defaults?.default_expense_account_id, accounts.value, selectLineAccount)
 }
 
 function addLine(): void {
@@ -887,7 +889,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('chequesDate') }}</span>
-              <input v-model="formDate" type="date" class="ui-field mt-1 px-3 py-2" data-testid="cheque-date">
+              <input v-model="formDate" type="date" min="1900-01-01" max="9999-12-31" class="ui-field mt-1 px-3 py-2" data-testid="cheque-date">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('chequesMemo') }}</span>

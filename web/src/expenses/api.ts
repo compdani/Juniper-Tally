@@ -42,6 +42,7 @@ export interface ExpenseOptions {
   payment_methods: ExpenseNamedOption[]
   payees: (ExpenseNamedOption & {
     account_no?: string
+    default_expense_account_id?: number
     is_customer?: boolean
     is_vendor?: boolean
     is_employee?: boolean

@@ -284,6 +284,32 @@ describe('BillsView', () => {
     expect(comboValue(tax)).toBe('7')
   })
 
+  it("fills the vendor's default expense account on lines without one", async () => {
+    const fake = makeFake()
+    fake.contacts.listContacts.mockResolvedValueOnce({
+      items: [
+        { ...contact(4, 'Acme Supply'), default_expense_account_id: 5 },
+        { ...contact(5, 'Beta Supply'), default_expense_account_id: 6 },
+        { ...contact(6, 'Closed account'), default_expense_account_id: 999 },
+      ],
+      next_after: null,
+    })
+    fake.accounts.listAllAccounts.mockResolvedValue([
+      { ...account(5, '5000', 'Supplies', 'expense', 'expense'), default_tax_code_id: 7 },
+      account(6, '5001', 'Utilities', 'expense', 'expense'),
+    ])
+    const { wrapper } = await mountView(fake, '/acme/purchases/bills/create')
+    const vendor = wrapper.get('[data-testid="bill-vendor"]')
+    const line = wrapper.get<HTMLInputElement>('[data-testid="bill-line-account"]')
+    await chooseCombo(vendor, '6')
+    expect(comboValue(line)).toBe('')
+    await chooseCombo(vendor, '4')
+    expect(comboValue(line)).toBe('5')
+    expect(comboValue(wrapper.get<HTMLInputElement>('[data-testid="bill-line-tax-code"]'))).toBe('7')
+    await chooseCombo(vendor, '5')
+    expect(comboValue(line)).toBe('5')
+  })
+
   it('uses only purchase-usable vendor tax and replaces the item tax pair', async () => {
     const fake = makeFake()
     fake.contacts.listContacts.mockResolvedValueOnce({

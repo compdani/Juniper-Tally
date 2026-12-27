@@ -87,6 +87,8 @@ watch(() => props.slug, load)
           v-model="start"
           class="ui-field w-auto"
           type="date"
+          min="1900-01-01"
+          max="9999-12-31"
           data-testid="portal-statement-start"
           @change="load"
         />
@@ -98,6 +100,8 @@ watch(() => props.slug, load)
           v-model="end"
           class="ui-field w-auto"
           type="date"
+          min="1900-01-01"
+          max="9999-12-31"
           data-testid="portal-statement-end"
           @change="load"
         />

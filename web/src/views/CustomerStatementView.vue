@@ -447,11 +447,11 @@ watch(slug, async (company, _, onCleanup) => {
       </label>
       <label class="text-sm font-medium">
         {{ t('statementFrom') }}
-        <input v-model="start" type="date" data-testid="statement-start" class="ui-field px-3 py-2" @input="preset = 'custom'" />
+        <input v-model="start" type="date" min="1900-01-01" max="9999-12-31" data-testid="statement-start" class="ui-field px-3 py-2" @input="preset = 'custom'" />
       </label>
       <label class="text-sm font-medium">
         {{ t('statementTo') }}
-        <input v-model="end" type="date" data-testid="statement-end" @input="preset = 'custom'" class="ui-field px-3 py-2" />
+        <input v-model="end" type="date" min="1900-01-01" max="9999-12-31" data-testid="statement-end" @input="preset = 'custom'" class="ui-field px-3 py-2" />
       </label>
     </div>
 

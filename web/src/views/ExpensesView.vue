@@ -420,6 +420,10 @@ function onPayeeChange(id: number | null): void {
   const payee = options.value.payees.find((item) => item.id === id)
   payeeName.value = payee?.name ?? ''
   if (!memo.value && payee?.account_no) memo.value = payee.account_no
+  const usual = options.value.line_accounts.find((account) => account.id === payee?.default_expense_account_id)
+  if (usual?.active && lineAccountFits(usual.currency_code)) {
+    for (const line of lines.value) line.accountId ??= usual.id
+  }
 }
 
 function setLineTax(line: ExpenseLineForm, field: 'taxCodeId' | 'secondaryTaxCodeId', id: number | null): void {
@@ -1093,11 +1097,11 @@ onBeforeUnmount(() => {
       </label>
       <label class="block min-w-0 max-w-full text-sm">
         {{ t('expensesFromDate') }}
-        <input v-model="fromDate" data-testid="expense-from" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" />
+        <input v-model="fromDate" data-testid="expense-from" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" min="1900-01-01" max="9999-12-31" />
       </label>
       <label class="block min-w-0 max-w-full text-sm">
         {{ t('expensesToDate') }}
-        <input v-model="toDate" data-testid="expense-to" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" />
+        <input v-model="toDate" data-testid="expense-to" class="mt-1 block rounded-md border border-border bg-card px-3 py-2" type="date" min="1900-01-01" max="9999-12-31" />
       </label>
       <button type="submit" data-testid="expense-apply-filters" class="h-10 rounded-md border border-border px-4 text-sm">
         {{ t('expensesApplyFilters') }}
@@ -1256,7 +1260,7 @@ onBeforeUnmount(() => {
         </label>
         <label class="block text-sm font-medium">
           {{ t('expensesDate') }}
-          <input v-model="expenseDate" data-testid="expense-date" class="mt-1 ui-field px-3 py-2 font-normal" type="date" required />
+          <input v-model="expenseDate" data-testid="expense-date" class="mt-1 ui-field px-3 py-2 font-normal" type="date" min="1900-01-01" max="9999-12-31" required />
         </label>
         <label class="block text-sm font-medium">
           {{ t('expensesReference') }}
@@ -1577,7 +1581,7 @@ onBeforeUnmount(() => {
         <p>{{ t('expensesConfirmVoid') }}</p>
         <label class="mt-3 block text-sm font-medium">
           {{ t('expensesVoidDate') }}
-          <input v-model="voidDate" data-testid="void-date" class="mt-1 block rounded-md border border-border bg-card px-3 py-2 font-normal" type="date" />
+          <input v-model="voidDate" data-testid="void-date" class="mt-1 block rounded-md border border-border bg-card px-3 py-2 font-normal" type="date" min="1900-01-01" max="9999-12-31" />
         </label>
         <label class="mt-3 block text-sm font-medium">
           {{ t('expensesVoidMemo') }}

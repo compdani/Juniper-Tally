@@ -355,7 +355,7 @@ onBeforeUnmount(revokePreview)
               </label>
               <label class="block text-sm">
                 <span class="mb-1 block font-medium">{{ t('inboxDate') }}</span>
-                <input v-model="date" type="date" class="ui-field px-2 py-1.5" data-testid="inbox-date" />
+                <input v-model="date" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-2 py-1.5" data-testid="inbox-date" />
               </label>
             </template>
             <label v-if="documentType === 'expense'" class="block text-sm">

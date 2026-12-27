@@ -712,7 +712,7 @@ watch(company, load, { immediate: true })
               </label>
               <label class="grid gap-1 text-sm font-medium">
                 Start date
-                <input v-model="scheduleForm.start" type="date" required class="ui-field" data-testid="schedule-start" />
+                <input v-model="scheduleForm.start" type="date" min="1900-01-01" max="9999-12-31" required class="ui-field" data-testid="schedule-start" />
               </label>
             </div>
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -739,7 +739,7 @@ watch(company, load, { immediate: true })
             </div>
             <label v-if="scheduleForm.endType === 'on_date'" class="grid gap-1 text-sm font-medium">
               End date
-              <input v-model="scheduleForm.end" type="date" class="ui-field" data-testid="schedule-end" />
+              <input v-model="scheduleForm.end" type="date" min="1900-01-01" max="9999-12-31" class="ui-field" data-testid="schedule-end" />
             </label>
             <label v-if="scheduleForm.endType === 'after_occurrences'" class="grid gap-1 text-sm font-medium">
               Number of sends

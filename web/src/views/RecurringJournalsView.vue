@@ -879,6 +879,8 @@ watch(
               data-testid="recurring-start-date"
               class="ui-field mt-1 px-3 py-2"
               type="date"
+              min="1900-01-01"
+              max="9999-12-31"
             />
           </label>
           <label v-if="form.frequency !== 'weekly'" class="text-sm font-medium">
@@ -929,6 +931,8 @@ watch(
               data-testid="recurring-end-date"
               class="ui-field mt-1 px-3 py-2"
               type="date"
+              min="1900-01-01"
+              max="9999-12-31"
             />
           </label>
           <label v-if="form.endType === 'after_occurrences'" class="text-sm font-medium">

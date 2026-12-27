@@ -267,11 +267,8 @@ func DeliverWithMailClient(app core.App, company *core.Record, email Email) (boo
 	if _, err := mail.ParseAddress(from); err != nil || from == "" {
 		from = "no-reply@localhost"
 	}
-	// Laravel sends from a no-reply mailbox on the verified platform domain and
-	// surfaces the company through the display name and Reply-To.
-	if at := strings.LastIndex(from, "@"); at >= 0 {
-		from = "no-reply" + from[at:]
-	}
+	// Send from the configured address as it is: many SMTP logins own one mailbox
+	// and refuse any other. The company shows in the display name and Reply-To.
 	message := &mailer.Message{
 		From:        mail.Address{Name: fromName, Address: from},
 		To:          email.To,

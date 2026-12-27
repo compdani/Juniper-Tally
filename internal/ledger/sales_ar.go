@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,7 +31,7 @@ var (
 	// ErrInvoiceTotal is returned before an invoice is saved when its pre-tax
 	// subtotal is zero or negative. Laravel's InvoiceLineRules refuses a net
 	// credit because a credit memo is the right document for one.
-	ErrInvoiceTotal = errors.New("The invoice total must be greater than zero. Use a credit memo for a net credit.")
+	ErrInvoiceTotal = errors.New("The invoice total can't be negative. Use a credit memo for a net credit.")
 )
 
 const (
@@ -169,6 +170,15 @@ type InvoiceInput struct {
 	DocumentDiscountPct   *string             `json:"document_discount_pct,omitempty"`
 	DocumentDiscountCents *Cents              `json:"document_discount_cents,omitempty"`
 	Lines                 []DocumentLineInput `json:"lines"`
+	Omitted               OmittedFields       `json:"-"`
+}
+
+// OmittedFields names optional fields a REST request left out, by JSON name.
+// An update keeps their saved values; a field sent empty or null is cleared.
+type OmittedFields []string
+
+func (o OmittedFields) keeps(field string, publicID int64) bool {
+	return publicID != 0 && slices.Contains(o, field)
 }
 
 // InvoiceResult is the projection of one invoice and its lines.
@@ -221,6 +231,7 @@ type CreditMemoInput struct {
 	Memo            string              `json:"memo"`
 	CustomerMessage string              `json:"customer_message"`
 	Lines           []DocumentLineInput `json:"lines"`
+	Omitted         OmittedFields       `json:"-"`
 }
 
 // CreditMemoResult is the projection of one credit memo.
@@ -270,6 +281,7 @@ type CustomerReceiptInput struct {
 	PaymentMethodID    int64                     `json:"payment_method_id,omitempty"`
 	IdempotencyKey     string                    `json:"idempotency_key,omitempty"`
 	Applications       []ReceiptApplicationInput `json:"applications"`
+	Omitted            OmittedFields             `json:"-"`
 }
 
 // CustomerReceiptResult is the projection of one customer receipt.
@@ -397,6 +409,7 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 
 		var rec *core.Record
 		var pubID int64
+		postedFree := false
 		invNo := strings.TrimSpace(input.InvoiceNo)
 		if input.ID == 0 {
 			col, err := txApp.FindCollectionByNameOrId(CollectionInvoices)
@@ -432,6 +445,7 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 			default:
 				return fmt.Errorf("%w: only draft invoices can be edited", ErrDocumentConflict)
 			}
+			postedFree = isPostedFreeSale(rec)
 			pubID = int64(rec.GetFloat("public_id"))
 			if invNo == "" {
 				invNo = rec.GetString("invoice_no")
@@ -452,11 +466,13 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 			}
 			rec.Set("terms", termID)
 		}
-		salesRepID, err := resolveSalesRepID(txApp, tenant.Company.Id, input.SalesRepID)
-		if err != nil {
-			return err
+		if !input.Omitted.keeps("sales_rep_id", input.ID) {
+			salesRepID, err := resolveSalesRepID(txApp, tenant.Company.Id, input.SalesRepID)
+			if err != nil {
+				return err
+			}
+			rec.Set("sales_rep", salesRepID)
 		}
-		rec.Set("sales_rep", salesRepID)
 		if err := assignSalesCurrency(tenant.Company, rec, contactRec, input.CurrencyCode, input.FXRate); err != nil {
 			return err
 		}
@@ -508,7 +524,9 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 		rec.Set("subtotal_cents", int64(subtotal))
 		rec.Set("tax_cents", int64(taxTotal))
 		rec.Set("total_cents", int64(grandTotal)-docDiscount)
-		rec.Set("memo", strings.TrimSpace(input.Memo))
+		if !input.Omitted.keeps("memo", input.ID) {
+			rec.Set("memo", strings.TrimSpace(input.Memo))
+		}
 		customerPO := rec.GetString("customer_po")
 		if input.CustomerPO != nil || input.ID == 0 {
 			customerPO = ""
@@ -530,7 +548,9 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 			}
 			formStyleID = style.Id
 		}
-		rec.Set("form_style", formStyleID)
+		if !input.Omitted.keeps("form_style_id", input.ID) {
+			rec.Set("form_style", formStyleID)
+		}
 		if input.CustomerMessage != nil {
 			message := strings.TrimSpace(*input.CustomerMessage)
 			if utf8.RuneCountInString(message) > 4000 {
@@ -595,6 +615,13 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 			if err := repostInvoiceRecordInTx(ctx, txApp, tenant, rec); err != nil {
 				return err
 			}
+		} else if postedFree {
+			if err := reverseSaleStock(txApp, tenant.Company, "invoice", rec.Id, ""); err != nil {
+				return err
+			}
+			if err := postDraftInvoiceInTx(ctx, txApp, tenant, rec); err != nil {
+				return err
+			}
 		}
 		out, err = loadInvoiceResultInTx(txApp, tenant.Company.Id, rec)
 		return err
@@ -635,6 +662,10 @@ func (s *Service) postInvoiceWithOptions(ctx context.Context, actor *access.Prin
 			if err := repostInvoiceRecordInTx(ctx, txApp, tenant, inv); err != nil {
 				return err
 			}
+			out, err = loadInvoiceResultInTx(txApp, tenant.Company.Id, inv)
+			return err
+		}
+		if isPostedFreeSale(inv) {
 			out, err = loadInvoiceResultInTx(txApp, tenant.Company.Id, inv)
 			return err
 		}
@@ -696,17 +727,22 @@ func postDraftInvoiceInTx(ctx context.Context, txApp core.App, tenant *access.Au
 	if err != nil {
 		return err
 	}
-	jLines = append(jLines, stockLines...)
+	jLines = withoutEmptyLegs(append(jLines, stockLines...))
 	totalCents := inv.GetInt64("total_cents")
 
 	nowUTC := time.Now().UTC()
-	jeRec, jePubID, err := postSubledgerJournalInTx(txApp, tenant, invDate, "Invoice "+inv.GetString("invoice_no"), "invoice", inv.Id, jLines, nowUTC)
-	if err != nil {
-		return err
+	// A free sale with no discount or stock cost has nothing to enter.
+	var jeRec *core.Record
+	var jePubID int64
+	if len(jLines) != 0 {
+		jeRec, jePubID, err = postSubledgerJournalInTx(txApp, tenant, invDate, "Invoice "+inv.GetString("invoice_no"), "invoice", inv.Id, jLines, nowUTC)
+		if err != nil {
+			return err
+		}
+		inv.Set("journal_entry", jeRec.Id)
 	}
 
-	inv.Set("status", "posted")
-	inv.Set("journal_entry", jeRec.Id)
+	updateSettlementStatus(inv)
 	inv.Set("posted_at", nowUTC)
 	if tenant.Principal.Kind == access.ActorStaff {
 		inv.Set("posted_by_user", tenant.Principal.ActorID)
@@ -718,7 +754,7 @@ func postDraftInvoiceInTx(ctx context.Context, txApp core.App, tenant *access.Au
 	// Laravel's InvoicePoster auto-applies the customer's oldest unapplied
 	// receipts when the company opts in. The GL already credited AR; this only
 	// attaches the existing credit to this invoice.
-	if tenant.Company.GetBool("auto_apply_customer_credits") {
+	if totalCents != 0 && tenant.Company.GetBool("auto_apply_customer_credits") {
 		if err := autoApplyCustomerCreditsInTx(txApp, tenant.Company, inv); err != nil {
 			return err
 		}
@@ -729,8 +765,10 @@ func postDraftInvoiceInTx(ctx context.Context, txApp core.App, tenant *access.Au
 		}
 	}
 
-	if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
-		return err
+	if jeRec != nil {
+		if err := writeSubledgerJournalPosted(txApp, tenant, nowUTC, jeRec); err != nil {
+			return err
+		}
 	}
 	if err := writeDocumentAuditRow(txApp, tenant, nowUTC, "invoice.posted", "invoice", inv.Id, map[string]any{
 		"invoice_no":  inv.GetString("invoice_no"),
@@ -759,7 +797,9 @@ func (s *Service) VoidInvoice(ctx context.Context, actor *access.Principal, comp
 			return err
 		}
 		status := inv.GetString("status")
-		if status != "posted" {
+		// A free invoice counts as paid as soon as it posts.
+		free := status == "paid" && inv.GetInt64("total_cents") == 0
+		if status != "posted" && !free {
 			return fmt.Errorf("%w: invoice %d in status %q cannot be voided", ErrDocumentConflict, invoicePublicID, status)
 		}
 		if int64(inv.GetFloat("amount_paid_cents")) != 0 {
@@ -915,11 +955,13 @@ func (s *Service) SaveCreditMemo(ctx context.Context, actor *access.Principal, c
 				cmNo = rec.GetString("credit_memo_no")
 			}
 		}
-		salesRepID, err := resolveSalesRepID(txApp, tenant.Company.Id, input.SalesRepID)
-		if err != nil {
-			return err
+		if !input.Omitted.keeps("sales_rep_id", input.ID) {
+			salesRepID, err := resolveSalesRepID(txApp, tenant.Company.Id, input.SalesRepID)
+			if err != nil {
+				return err
+			}
+			rec.Set("sales_rep", salesRepID)
 		}
-		rec.Set("sales_rep", salesRepID)
 		if err := assignSalesCurrency(tenant.Company, rec, contactRec, input.CurrencyCode, input.FXRate); err != nil {
 			return err
 		}
@@ -929,12 +971,16 @@ func (s *Service) SaveCreditMemo(ctx context.Context, actor *access.Principal, c
 		rec.Set("subtotal_cents", int64(subtotal))
 		rec.Set("tax_cents", int64(taxTotal))
 		rec.Set("total_cents", int64(grandTotal))
-		rec.Set("memo", strings.TrimSpace(input.Memo))
+		if !input.Omitted.keeps("memo", input.ID) {
+			rec.Set("memo", strings.TrimSpace(input.Memo))
+		}
 		message := strings.TrimSpace(input.CustomerMessage)
 		if utf8.RuneCountInString(message) > 4000 {
 			return fmt.Errorf("%w: customer_message must be at most 4000 characters", ErrInvalidDocument)
 		}
-		rec.Set("customer_message", message)
+		if !input.Omitted.keeps("customer_message", input.ID) {
+			rec.Set("customer_message", message)
+		}
 		if err := saveObservedDocument(txApp, tenant, rec, "credit_memo"); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: credit_memo_no %q already exists", ErrDocumentConflict, cmNo)
@@ -1280,14 +1326,20 @@ func (s *Service) SaveCustomerReceipt(ctx context.Context, actor *access.Princip
 		rec.Set("receipt_no", recNo)
 		rec.Set("receipt_date", string(recDate))
 		rec.Set("deposit_to_account", depositAcc.Id)
-		rec.Set("reference", strings.TrimSpace(input.Reference))
+		if !input.Omitted.keeps("reference", input.ID) {
+			rec.Set("reference", strings.TrimSpace(input.Reference))
+		}
 		rec.Set("amount_cents", int64(input.AmountCents))
 		if err := refuseDepositedReceiptMoneyChange(txApp, tenant.Company.Id, rec); err != nil {
 			return err
 		}
-		rec.Set("memo", strings.TrimSpace(input.Memo))
-		if err := assignPaymentMethod(txApp, tenant.Company.Id, rec, input.PaymentMethodID); err != nil {
-			return err
+		if !input.Omitted.keeps("memo", input.ID) {
+			rec.Set("memo", strings.TrimSpace(input.Memo))
+		}
+		if !input.Omitted.keeps("payment_method_id", input.ID) {
+			if err := assignPaymentMethod(txApp, tenant.Company.Id, rec, input.PaymentMethodID); err != nil {
+				return err
+			}
 		}
 		if err := saveObservedDocument(txApp, tenant, rec, "customer_receipt"); err != nil {
 			if isUniqueConstraintError(err) {
@@ -2321,10 +2373,11 @@ func validateDocLineTotals(txApp core.App, companyID string, inputs []DocumentLi
 	// Laravel's InvoiceLineRules checks the pre-tax subtotal, not the
 	// tax-inclusive one: a net credit belongs in a credit memo. The poster's
 	// own zero-total guard still applies to every document afterwards.
-	if invoice && subtotal <= 0 {
+	// A free sale (exactly zero) is allowed.
+	if invoice && subtotal < 0 {
 		return nil, 0, 0, 0, ErrInvoiceTotal
 	}
-	if grand < 0 || (grand == 0 && !allowZero) {
+	if grand < 0 || (grand == 0 && !allowZero && !invoice) {
 		return nil, 0, 0, 0, fmt.Errorf("%w: document total must be positive", ErrInvalidDocument)
 	}
 	return out, subtotal, taxTotal, grand, nil

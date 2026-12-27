@@ -411,11 +411,11 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyGrantsFilters)
       <div class="grid gap-4 sm:grid-cols-2">
         <label class="text-sm">
           <span class="font-medium">{{ t('grantsPeriodStart') }}</span>
-          <input v-model="form.period_start" type="date" class="ui-field px-3 py-2" data-testid="grant-period-start" />
+          <input v-model="form.period_start" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-3 py-2" data-testid="grant-period-start" />
         </label>
         <label class="text-sm">
           <span class="font-medium">{{ t('grantsPeriodEnd') }}</span>
-          <input v-model="form.period_end" type="date" class="ui-field px-3 py-2" data-testid="grant-period-end" />
+          <input v-model="form.period_end" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-3 py-2" data-testid="grant-period-end" />
         </label>
       </div>
       <label class="block text-sm">
@@ -525,7 +525,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyGrantsFilters)
         </label>
         <label class="block text-sm">
           <span class="font-medium">{{ t('grantsRecognitionDate') }}</span>
-          <input v-model="recognition.date" type="date" class="ui-field px-3 py-2" data-testid="grant-recognize-date" />
+          <input v-model="recognition.date" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-3 py-2" data-testid="grant-recognize-date" />
         </label>
         <label class="block text-sm">
           <span class="font-medium">{{ t('nonprofitNotes') }}</span>

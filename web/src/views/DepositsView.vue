@@ -770,7 +770,7 @@ async function runAction(action: 'post' | 'void' | 'delete'): Promise<void> {
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('depositsDate') }}</span>
-              <input v-model="formDate" type="date" class="ui-field mt-1 px-3 py-2" data-testid="deposit-date">
+              <input v-model="formDate" type="date" min="1900-01-01" max="9999-12-31" class="ui-field mt-1 px-3 py-2" data-testid="deposit-date">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('depositsMemo') }}</span>

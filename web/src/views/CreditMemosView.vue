@@ -629,7 +629,7 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
             <input v-model="number" maxlength="40" :class="field">
           </label>
           <label class="space-y-1 text-sm">Date
-            <input v-model="date" type="date" required :class="field">
+            <input v-model="date" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
           </label>
           <label v-if="companyFeatures.enabled('features_employees') && showField('show_sales_rep')" class="space-y-1 text-sm">Sales rep
             <select v-model.number="salesRep" :class="field">
@@ -682,7 +682,7 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
                 <td role="cell" v-if="showField('show_service_date_column')">
                   <label class="block min-w-0 text-sm">
                     <span class="sales-line-label">Service date</span>
-                    <input aria-label="Service date" v-model="line.service_date" type="date" :class="field">
+                    <input aria-label="Service date" v-model="line.service_date" type="date" min="1900-01-01" max="9999-12-31" :class="field">
                   </label>
                 </td>
                 <td role="cell" v-if="showField('show_account_column')">
@@ -838,7 +838,7 @@ const { scheduleSearch } = useSalesListSearch(applyCreditMemoFilters)
               <input v-model="refundAmount" inputmode="decimal" required :class="field">
             </label>
             <label class="text-sm">Date
-              <input v-model="refundDate" type="date" required :class="field">
+              <input v-model="refundDate" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
             </label>
             <label v-if="refundMethod === 'card'" class="text-sm">Refund from
               <UiAccountCombo v-model="refundDeposit" required :class="field"

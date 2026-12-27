@@ -413,7 +413,7 @@ const { scheduleSearch } = useSalesListSearch(applySalesReceiptSearch)
             <input v-model="number" maxlength="40" placeholder="Assigned on save" :class="field">
           </label>
           <label class="space-y-1 text-sm">Date
-            <input v-model="date" type="date" required :class="field">
+            <input v-model="date" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
           </label>
           <label class="space-y-1 text-sm">Deposit to
             <UiAccountCombo v-model="deposit" required :class="field"

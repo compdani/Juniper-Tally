@@ -90,6 +90,8 @@ onMounted(load)
           data-testid="aging-date"
           class="ui-field w-auto"
           type="date"
+          min="1900-01-01"
+          max="9999-12-31"
           required
           @change="load"
         />

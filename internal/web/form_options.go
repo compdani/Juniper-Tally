@@ -29,6 +29,7 @@ const (
 	purchaseAccountFilter = "type IN ('expense', 'asset', 'liability')"
 	itemAccountFilter     = "type IN ('asset', 'liability', 'income', 'expense') AND subtype NOT IN ('accounts_receivable', 'accounts_payable', 'undeposited_funds')"
 	contactTaxField       = ", COALESCE((SELECT public_id FROM tax_codes WHERE tax_codes.id = contacts.default_tax_code AND tax_codes.company = {:company}), 0) AS default_tax_code_id"
+	contactExpenseField   = ", COALESCE((SELECT public_id FROM accounts WHERE accounts.id = contacts.default_expense_account AND accounts.company = {:company}), 0) AS default_expense_account_id"
 	contactTermsField     = ", COALESCE((SELECT public_id FROM payment_terms WHERE payment_terms.id = contacts.default_terms AND payment_terms.company = {:company}), 0) AS default_terms_id"
 
 	transferAccountFilter = "(subtype IN ('bank', 'credit_card') OR (use_in_transfers = 1 AND subtype NOT IN ('accounts_receivable', 'accounts_payable')))"
@@ -102,7 +103,7 @@ func purchaseFormPurpose(terms, payment bool) formOptionPurpose {
 		"items":    formItems("expense"), "tax-codes": formPurchaseTax,
 		"classifications": formClasses, "locations": formLocations,
 	}
-	fields := contactTaxField
+	fields := contactTaxField + contactExpenseField
 	if terms {
 		fields += contactTermsField
 	}
@@ -310,7 +311,7 @@ func respondFormOptions(e *core.RequestEvent, tenant *access.AuthorizedTenant, p
 		item := make(map[string]any, len(row))
 		for field, value := range row {
 			switch field {
-			case "id", "default_price_cents", "income_account_id", "expense_account_id", "default_terms_id", "default_tax_code_id", "default_secondary_tax_code_id", "days":
+			case "id", "default_price_cents", "income_account_id", "expense_account_id", "default_terms_id", "default_tax_code_id", "default_expense_account_id", "default_secondary_tax_code_id", "days":
 				if value.Valid {
 					item[field], _ = strconv.ParseInt(value.String, 10, 64)
 				}

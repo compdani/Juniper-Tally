@@ -166,8 +166,7 @@ func (s *Service) sendTimeOffAwaitingConfirmation(ctx context.Context, lease *jo
 const timeOffAwaitingStatus = "manager_approved"
 
 // sendTimeOffDecided delivers the employee's final decision. It mirrors
-// TimeOffRequestDecided: the company's brand is the sender name and the
-// platform mailbox becomes no-reply.
+// TimeOffRequestDecided: the company's brand is the sender name.
 func (s *Service) sendTimeOffDecided(ctx context.Context, lease *jobs.Lease) error {
 	work := lease.Work()
 	var payload ledger.TimeOffNoticePayload

@@ -1453,7 +1453,11 @@ func voidReconciliationAdjustmentEntryInTx(
 		return 0, err
 	}
 
-	voidDate := companyToday(tenant.Company, nowUTC)
+	// The charge belongs to the statement's month, so its reversal does too.
+	voidDate, err := ParseDateOnly(orig.GetString("entry_date"))
+	if err != nil {
+		return 0, fmt.Errorf("read adjustment entry date: %w", err)
+	}
 	warnCheck, err := checkPeriodDates(tenant.Company, []DateOnly{voidDate}, true)
 	if err != nil {
 		return 0, err

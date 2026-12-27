@@ -509,7 +509,14 @@ func (s *Service) saveItemInTx(txApp core.App, actor *access.Principal, companyI
 	}
 	wasTracked := rec.GetBool("track_inventory")
 	beforeID, _ := int64FromRecord(rec, "public_id")
+	checkStock, err := stockedItemGuard(txApp, tenant.Company.Id, rec)
+	if err != nil {
+		return ItemResult{}, err
+	}
 	applyItemMutation(rec, norm, categoryRecID, accounts)
+	if err := checkStock(); err != nil {
+		return ItemResult{}, err
+	}
 	advanceAccountUpdated(rec)
 	if err := txApp.Save(rec); err != nil {
 		if isUniqueConstraintError(err) {
@@ -531,6 +538,45 @@ func (s *Service) saveItemInTx(txApp core.App, actor *access.Principal, companyI
 		return ItemResult{}, err
 	}
 	return itemResult(txApp, rec)
+}
+
+// stockedItemGuard notes where the item's stock value sits and returns a check
+// to run once rec carries the edit. Stock on hand keeps its value in the
+// inventory account, so untracking the item or pointing it at another account
+// would leave that value behind.
+func stockedItemGuard(txApp core.App, companyID string, rec *core.Record) (func() error, error) {
+	allow := func() error { return nil }
+	if !rec.GetBool("track_inventory") {
+		return allow, nil
+	}
+	raw := strings.TrimSpace(rec.GetString("qty_on_hand"))
+	if raw == "" {
+		return allow, nil
+	}
+	onHand, err := parseQtyMicros(raw)
+	if err != nil {
+		return nil, err
+	}
+	if onHand == 0 {
+		return allow, nil
+	}
+	before, err := resolveInventoryAssetAccount(txApp, companyID, rec)
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		if !rec.GetBool("track_inventory") {
+			return fmt.Errorf("%w: this item has stock on hand; adjust it to zero before turning off inventory tracking", ErrInvalidInventory)
+		}
+		after, err := resolveInventoryAssetAccount(txApp, companyID, rec)
+		if err != nil {
+			return err
+		}
+		if before != nil && after != nil && before.Id != after.Id {
+			return fmt.Errorf("%w: this item has stock on hand; adjust it to zero before changing its inventory account", ErrInvalidInventory)
+		}
+		return nil
+	}, nil
 }
 
 // postItemOpeningBalance mirrors App\Actions\MasterData\SaveItem: a positive

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fillDefaultExpenseAccount } from '@/documents/vendorDefaults'
 import { trimQuantity, formatDate } from '@/format'
 import { tabToAddLine } from '@/documents/lineEditor'
 import PurchaseTotals from '@/documents/PurchaseTotals.vue'
@@ -301,13 +302,15 @@ function applyItem(line: LineDraft): void {
 function selectVendor(): void {
   const vendor = vendors.value.find((row) => row.id === formVendor.value)
   const defaultTax = purchaseDefaultTaxCodeId(vendor?.default_tax_code_id, taxCodes.value)
-  if (!defaultTax) return
-  for (const line of formLines.value) {
-    if (!line.tax_code_id) {
-      line.tax_code_id = defaultTax
-      line.tax_overrides = prunePurchaseOverrides(line).tax_overrides
+  if (defaultTax) {
+    for (const line of formLines.value) {
+      if (!line.tax_code_id) {
+        line.tax_code_id = defaultTax
+        line.tax_overrides = prunePurchaseOverrides(line).tax_overrides
+      }
     }
   }
+  fillDefaultExpenseAccount(formLines.value, vendor?.default_expense_account_id, accounts.value, selectLineAccount)
 }
 
 // Mirrors Laravel's lineAccountChanged: a blank line tax follows the account's
@@ -530,6 +533,8 @@ onMounted(() => {
             data-testid="vendor-credit-date"
             class="mt-1 ui-field px-3 py-2"
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
           />
         </div>
         <div class="md:col-span-2">
@@ -693,7 +698,7 @@ onMounted(() => {
                 <td :colspan="9 + Number(companyFeatures.enabled('features_classes')) + Number(companyFeatures.enabled('features_locations'))" class="block lg:table-cell">
                   <label class="inline-flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     {{ t('documentLineServiceDate') }}
-                    <input v-model="line.service_date" class="rounded-lg border border-input bg-card text-foreground" type="date" data-testid="vendor-credit-line-service-date" />
+                    <input v-model="line.service_date" class="rounded-lg border border-input bg-card text-foreground" type="date" min="1900-01-01" max="9999-12-31" data-testid="vendor-credit-line-service-date" />
                   </label>
                 </td>
               </tr>

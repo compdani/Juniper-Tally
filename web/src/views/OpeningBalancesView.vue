@@ -308,7 +308,7 @@ function removeItem(item: Item) {
 
       <div v-if="!tab.path" class="space-y-5">
         <form class="flex flex-wrap items-end gap-3" @submit.prevent="save({ action: 'save', as_of_date: asOf })">
-          <label class="grid gap-1 text-sm">As-of date <input v-model="asOf" type="date" :disabled="workspace.finalized" required /></label>
+          <label class="grid gap-1 text-sm">As-of date <input v-model="asOf" type="date" min="1900-01-01" max="9999-12-31" :disabled="workspace.finalized" required /></label>
           <button v-if="!workspace.finalized" type="submit" :disabled="busy">Save date</button>
           <button type="button" :disabled="busy" @click="changeFinalized(!workspace.finalized)">{{ workspace.finalized ? 'Reopen' : 'Finalize and lock' }}</button>
         </form>
@@ -453,7 +453,7 @@ function removeItem(item: Item) {
               <option :value="0" disabled>Choose bank</option>
               <option v-for="bank in banks" :key="bank.id" :value="bank.id">{{ bank.code }} · {{ bank.name }}</option>
             </select></label>
-            <label class="grid gap-1">Date <input class="ui-field" v-model="itemEdit.date" type="date" required /></label>
+            <label class="grid gap-1">Date <input class="ui-field" v-model="itemEdit.date" type="date" min="1900-01-01" max="9999-12-31" required /></label>
             <label v-if="cheque" class="grid gap-1">Check number <input class="ui-field" v-model="itemEdit.number" maxlength="50" required /></label>
             <label class="grid gap-1">{{ cheque ? 'Payee' : 'Description' }} <input class="ui-field" v-model="itemEdit.name" maxlength="255" :required="cheque" /></label>
             <label class="grid gap-1">Amount <input v-amount class="ui-field" v-model="itemEdit.amount" inputmode="decimal" required /></label>

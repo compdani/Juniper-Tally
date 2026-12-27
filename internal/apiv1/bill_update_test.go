@@ -71,8 +71,11 @@ func TestDocumentUpdateIgnoresCreateOnlyFields(t *testing.T) {
 				body = strings.Replace(body, `"post":false`, `"post":"ignored"`, 1)
 				body = strings.Replace(body, `"customer_po":"PO-100",`, "", 1)
 				updated := readData[map[string]any](t, a.request(edit.method, path, key, "", body, http.StatusOK))
-				if updated[tc.field] != tc.number || updated["status"] != "draft" || updated["customer_po"] != nil {
+				if updated[tc.field] != tc.number || updated["status"] != "draft" {
 					t.Fatalf("edit wrote create-only fields: %v", updated)
+				}
+				if tc.resource == "invoices" && updated["customer_po"] != "PO-100" {
+					t.Fatalf("edit cleared the omitted customer_po: %v", updated)
 				}
 			}
 		})

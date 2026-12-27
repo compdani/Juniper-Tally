@@ -1147,6 +1147,8 @@ onMounted(() => {
                   v-model="statementDate"
                   data-testid="statement-date-input"
                   type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
                   class="ui-field mt-1 px-3 py-2 text-sm"
                 />
               </div>
@@ -1206,6 +1208,8 @@ onMounted(() => {
                     v-model="serviceChargeDate"
                     data-testid="service-charge-date-input"
                     type="date"
+                    min="1900-01-01"
+                    max="9999-12-31"
                     class="ui-field mt-1 px-3 py-2 text-sm"
                   />
                 </div>
@@ -1256,6 +1260,8 @@ onMounted(() => {
                     v-model="interestDate"
                     data-testid="interest-date-input"
                     type="date"
+                    min="1900-01-01"
+                    max="9999-12-31"
                     class="ui-field mt-1 px-3 py-2 text-sm"
                   />
                 </div>
@@ -1490,6 +1496,8 @@ onMounted(() => {
                   v-model="statementDate"
                   data-testid="edit-statement-date-input"
                   type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
                   class="ui-field mt-1 px-3 py-2 text-sm"
                 />
               </div>
@@ -1555,6 +1563,8 @@ onMounted(() => {
                     v-model="serviceChargeDate"
                     data-testid="edit-service-charge-date-input"
                     type="date"
+                    min="1900-01-01"
+                    max="9999-12-31"
                     class="ui-field mt-1 px-3 py-2 text-sm"
                   />
                 </div>
@@ -1605,6 +1615,8 @@ onMounted(() => {
                     v-model="interestDate"
                     data-testid="edit-interest-date-input"
                     type="date"
+                    min="1900-01-01"
+                    max="9999-12-31"
                     class="ui-field mt-1 px-3 py-2 text-sm"
                   />
                 </div>

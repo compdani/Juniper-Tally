@@ -524,6 +524,14 @@ func TestBankReconciliationUpdateDetailsAndUntickedServiceCharge(t *testing.T) {
 	if updated.ServiceChargeEntryID == nil || *updated.ServiceChargeEntryID == origSCEntryID || updated.InterestEarnedEntryID != nil {
 		t.Fatalf("unexpected replaced adjustment state: %+v", updated)
 	}
+	// The reversals stay in the statement's month.
+	for _, id := range []int64{origSCEntryID, origIntEntryID} {
+		entry := journalByPublicID(t, env, id)
+		reversal, err := env.app.FindRecordById(ledger.CollectionJournalEntries, entry.GetString("reversed_by_entry"))
+		if err != nil || reversal.GetString("entry_date") != "2026-04-30" {
+			t.Fatalf("reversal of entry %d = %v, %v; want 2026-04-30", id, reversal, err)
+		}
+	}
 	oldSCBankLine := findJournalLineRecord(t, env.app, env.company.Id, oldSCBankLineID)
 	if oldSCBankLine.GetString("cleared_at") != "" || oldSCBankLine.GetString("bank_reconciliation") != "" {
 		t.Fatalf("replaced service charge bank line stayed stamped")

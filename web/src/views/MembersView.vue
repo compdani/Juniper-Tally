@@ -377,9 +377,9 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyMembersFilters)
         </select>
       </label>
       <div class="grid gap-4 sm:grid-cols-3">
-        <label class="text-sm"><span class="font-medium">{{ t('membersJoined') }}</span><input v-model="form.joined_on" type="date" class="ui-field px-3 py-2" data-testid="member-joined" /></label>
-        <label class="text-sm"><span class="font-medium">{{ t('membersStarted') }}</span><input v-model="form.started_on" type="date" class="ui-field px-3 py-2" data-testid="member-started" /></label>
-        <label class="text-sm"><span class="font-medium">{{ t('membersExpires') }}</span><input v-model="form.expires_on" type="date" class="ui-field px-3 py-2" data-testid="member-expires" /></label>
+        <label class="text-sm"><span class="font-medium">{{ t('membersJoined') }}</span><input v-model="form.joined_on" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-3 py-2" data-testid="member-joined" /></label>
+        <label class="text-sm"><span class="font-medium">{{ t('membersStarted') }}</span><input v-model="form.started_on" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-3 py-2" data-testid="member-started" /></label>
+        <label class="text-sm"><span class="font-medium">{{ t('membersExpires') }}</span><input v-model="form.expires_on" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-3 py-2" data-testid="member-expires" /></label>
       </div>
       <label class="block text-sm">
         <span class="font-medium">{{ t('membersDuesOverride') }}</span>

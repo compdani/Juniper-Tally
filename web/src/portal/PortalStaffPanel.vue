@@ -221,11 +221,11 @@ watch(() => [props.slug, props.contact.id], load)
           <div class="mt-2 grid gap-2 sm:grid-cols-2">
             <label class="grid gap-1 text-xs text-muted-foreground" for="portal-staff-start">
               <span>{{ t('portalStatementStart') }}</span>
-              <input id="portal-staff-start" v-model="start" class="ui-field text-sm" type="date" data-testid="portal-staff-start" />
+              <input id="portal-staff-start" v-model="start" class="ui-field text-sm" type="date" min="1900-01-01" max="9999-12-31" data-testid="portal-staff-start" />
             </label>
             <label class="grid gap-1 text-xs text-muted-foreground" for="portal-staff-end">
               <span>{{ t('portalStatementEnd') }}</span>
-              <input id="portal-staff-end" v-model="end" class="ui-field text-sm" type="date" data-testid="portal-staff-end" />
+              <input id="portal-staff-end" v-model="end" class="ui-field text-sm" type="date" min="1900-01-01" max="9999-12-31" data-testid="portal-staff-end" />
             </label>
           </div>
           <div class="mt-2 grid gap-2 sm:grid-cols-2">

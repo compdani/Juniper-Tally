@@ -165,14 +165,15 @@ func salesTaxBucket(line taxReportLine) (string, ledger.Cents) {
 	case "bill", "cheque", "expense", "vendor_credit":
 		return "paid", -line.Effect
 	default:
-		// Laravel falls back to the posted leg's polarity for manual journals.
-		if line.Effect > 0 {
+		// A manual journal is sorted by the side it was entered on. Its reversal
+		// posts to the other side but takes back the same bucket.
+		if line.Effect == 0 {
+			return "", 0
+		}
+		if (line.Effect > 0) != line.Reversed {
 			return "collected", line.Effect
 		}
-		if line.Effect < 0 {
-			return "paid", -line.Effect
-		}
-		return "", 0
+		return "paid", -line.Effect
 	}
 }
 

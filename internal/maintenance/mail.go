@@ -189,9 +189,6 @@ func (s *Service) composeMail(delivery mailDelivery) ([]byte, []string, string, 
 	from.Name = settings.Meta.SenderName
 	if delivery.SenderName != "" {
 		from.Name = delivery.SenderName
-		if at := strings.LastIndex(from.Address, "@"); at >= 0 {
-			from.Address = "no-reply" + from.Address[at:]
-		}
 	}
 	var message bytes.Buffer
 	fmt.Fprintf(&message, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\n",

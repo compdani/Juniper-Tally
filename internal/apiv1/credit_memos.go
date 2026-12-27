@@ -422,9 +422,9 @@ type creditMemoWrite struct {
 	Post           *bool                 `json:"post"`
 	CreditMemoNo   string                `json:"credit_memo_no"`
 	ContactID      int64                 `json:"contact_id"`
-	SalesRepID     *int64                `json:"sales_rep_id"`
+	SalesRepID     sentField[int64]      `json:"sales_rep_id"`
 	CreditMemoDate string                `json:"credit_memo_date"`
-	Memo           string                `json:"memo"`
+	Memo           sentField[string]     `json:"memo"`
 	Lines          []creditMemoLineWrite `json:"lines"`
 }
 
@@ -516,13 +516,13 @@ func decodeCreditMemoWrite(e *core.RequestEvent, creating bool) (ledger.CreditMe
 	if body.Post != nil {
 		post = *body.Post
 	}
-	var salesRepID int64
-	if body.SalesRepID != nil {
-		salesRepID = *body.SalesRepID
-	}
 	return ledger.CreditMemoInput{
-		ContactID: body.ContactID, SalesRepID: salesRepID, CreditMemoNo: strings.TrimSpace(body.CreditMemoNo),
-		CreditMemoDate: body.CreditMemoDate, Memo: body.Memo, Lines: lines,
+		ContactID: body.ContactID, SalesRepID: body.SalesRepID.Value, CreditMemoNo: strings.TrimSpace(body.CreditMemoNo),
+		CreditMemoDate: body.CreditMemoDate, Memo: body.Memo.Value, Lines: lines,
+		// The API has no customer_message, so an edit always keeps it.
+		Omitted: omittedFields(map[string]bool{
+			"sales_rep_id": body.SalesRepID.Sent, "memo": body.Memo.Sent, "customer_message": false,
+		}),
 	}, post, nil
 }
 

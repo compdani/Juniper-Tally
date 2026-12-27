@@ -208,6 +208,19 @@ describe('CurrencySettingsView deactivation and revaluation', () => {
     expect(wrapper.find('[data-testid="deactivate-USD"]').exists()).toBe(false)
   })
 
+  it('reactivates an inactive foreign currency', async () => {
+    const initial = settings()
+    initial.currencies[0]!.is_active = false
+    const fake = makeApi(initial)
+    const wrapper = await mountView(fake.api)
+
+    await wrapper.get('[data-testid="reactivate-USD"]').trigger('click')
+    await flushPromises()
+
+    expect(fake.enableCurrency).toHaveBeenCalledWith('acme', 'USD')
+    expect(wrapper.text()).toContain('USD enabled.')
+  })
+
   it('runs a revaluation and shows the history row', async () => {
     const fake = makeApi(settings())
     const wrapper = await mountView(fake.api)

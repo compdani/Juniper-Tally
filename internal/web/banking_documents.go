@@ -990,14 +990,25 @@ func chequePayeeDefaults(e *core.RequestEvent, policy *access.Access) error {
 	if err != nil {
 		return e.InternalServerError("Couldn't load the selected payee.", err)
 	}
-	return e.JSON(http.StatusOK, map[string]string{
-		"account_no":          payee.GetString("account_no"),
-		"billing_line1":       payee.GetString("billing_line1"),
-		"billing_line2":       payee.GetString("billing_line2"),
-		"billing_city":        payee.GetString("billing_city"),
-		"billing_region":      payee.GetString("billing_region"),
-		"billing_postal_code": payee.GetString("billing_postal_code"),
-		"billing_country":     payee.GetString("billing_country"),
+	var expenseAccountID int64
+	if id := payee.GetString("default_expense_account"); id != "" {
+		account, err := e.App.FindRecordById(ledger.CollectionAccounts, id)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return e.InternalServerError("Couldn't load the selected payee.", err)
+		}
+		if err == nil && account.GetString("company") == tenant.Company.Id {
+			expenseAccountID = account.GetInt64("public_id")
+		}
+	}
+	return e.JSON(http.StatusOK, map[string]any{
+		"default_expense_account_id": expenseAccountID,
+		"account_no":                 payee.GetString("account_no"),
+		"billing_line1":              payee.GetString("billing_line1"),
+		"billing_line2":              payee.GetString("billing_line2"),
+		"billing_city":               payee.GetString("billing_city"),
+		"billing_region":             payee.GetString("billing_region"),
+		"billing_postal_code":        payee.GetString("billing_postal_code"),
+		"billing_country":            payee.GetString("billing_country"),
 	})
 }
 

@@ -345,6 +345,28 @@ func decodeRequestFields(raw json.RawMessage, dst any, strict bool) error {
 		jsonv2.MatchCaseInsensitiveNames(strict), jsonv2.RejectUnknownMembers(strict))
 }
 
+// sentField tells a field the request left out from one sent empty or null.
+type sentField[T any] struct {
+	Sent  bool
+	Value T
+}
+
+func (f *sentField[T]) UnmarshalJSON(data []byte) error {
+	f.Sent = true
+	return json.Unmarshal(data, &f.Value)
+}
+
+// omittedFields lists the names whose field was not sent.
+func omittedFields(sent map[string]bool) []string {
+	var omitted []string
+	for name, ok := range sent {
+		if !ok {
+			omitted = append(omitted, name)
+		}
+	}
+	return omitted
+}
+
 // decodeDocumentBody ignores fields reserved for creation on PUT and PATCH.
 func decodeDocumentBody(e *core.RequestEvent, dst any, createOnly ...string) error {
 	if e.Request.Method != http.MethodPut && e.Request.Method != http.MethodPatch {

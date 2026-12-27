@@ -641,6 +641,8 @@ onMounted(loadInitial)
           <input
             v-model="formDate"
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
             data-testid="bill-payment-date"
             class="mt-1 ui-field px-3 py-2"
           />
@@ -853,7 +855,7 @@ onMounted(loadInitial)
         </label>
         <label class="text-sm font-medium">
           {{ t('billPaymentsDate') }}
-          <input v-model="batchDate" type="date" data-testid="batch-date" class="mt-1 ui-field px-3 py-2" />
+          <input v-model="batchDate" type="date" min="1900-01-01" max="9999-12-31" data-testid="batch-date" class="mt-1 ui-field px-3 py-2" />
         </label>
         <label class="text-sm font-medium">
           {{ t('billPaymentsMethod') }}

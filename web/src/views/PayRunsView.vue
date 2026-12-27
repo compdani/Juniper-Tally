@@ -987,6 +987,8 @@ async function recalculate(): Promise<void> {
               data-testid="run-period-start"
               class="mt-1 ui-field px-3 py-2"
               type="date"
+              min="1900-01-01"
+              max="9999-12-31"
             />
           </div>
           <div>
@@ -997,6 +999,8 @@ async function recalculate(): Promise<void> {
               data-testid="run-period-end"
               class="mt-1 ui-field px-3 py-2"
               type="date"
+              min="1900-01-01"
+              max="9999-12-31"
             />
           </div>
           <div>
@@ -1007,6 +1011,8 @@ async function recalculate(): Promise<void> {
               data-testid="run-pay-date"
               class="mt-1 ui-field px-3 py-2"
               type="date"
+              min="1900-01-01"
+              max="9999-12-31"
             />
           </div>
         </div>

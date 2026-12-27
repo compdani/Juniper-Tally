@@ -452,7 +452,7 @@ watch(() => props.slug, load)
           <form class="mt-4 flex flex-col gap-4" @submit.prevent="save">
             <div class="grid gap-3 sm:grid-cols-2">
               <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeDate') }}</span>
-                <input v-model="form.date_worked" class="ui-field" type="date" required data-testid="employee-time-date" />
+                <input v-model="form.date_worked" class="ui-field" type="date" min="1900-01-01" max="9999-12-31" required data-testid="employee-time-date" />
               </label>
               <label class="grid gap-1 text-sm font-medium"><span>{{ t('portalColHours') }}</span>
                 <input v-model="form.hours" class="ui-field" type="number" min="0" max="24" step="0.25" required data-testid="employee-time-hours" />

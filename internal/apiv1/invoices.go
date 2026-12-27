@@ -473,13 +473,13 @@ type invoiceWrite struct {
 	Post        *bool              `json:"post"`
 	InvoiceNo   string             `json:"invoice_no"`
 	ContactID   int64              `json:"contact_id"`
-	SalesRepID  *int64             `json:"sales_rep_id"`
+	SalesRepID  sentField[int64]   `json:"sales_rep_id"`
 	InvoiceDate string             `json:"invoice_date"`
 	DueDate     string             `json:"due_date"`
 	TermsID     *int64             `json:"terms_id"`
-	FormStyleID *int64             `json:"form_style_id"`
-	Memo        string             `json:"memo"`
-	CustomerPO  *string            `json:"customer_po"`
+	FormStyleID sentField[int64]   `json:"form_style_id"`
+	Memo        sentField[string]  `json:"memo"`
+	CustomerPO  sentField[string]  `json:"customer_po"`
 	Lines       []invoiceLineWrite `json:"lines"`
 }
 
@@ -512,16 +512,8 @@ func decodeInvoiceWrite(e *core.RequestEvent, creating bool) (ledger.InvoiceInpu
 	if utf8.RuneCountInString(strings.TrimSpace(body.InvoiceNo)) > 50 {
 		fields["invoice_no"] = []string{"The invoice no field must not be greater than 50 characters."}
 	}
-	if body.CustomerPO == nil {
-		empty := ""
-		body.CustomerPO = &empty
-	}
-	if body.CustomerPO != nil && utf8.RuneCountInString(strings.TrimSpace(*body.CustomerPO)) > 100 {
+	if utf8.RuneCountInString(strings.TrimSpace(body.CustomerPO.Value)) > 100 {
 		fields["customer_po"] = []string{"The customer po field must not be greater than 100 characters."}
-	}
-	var salesRepID int64
-	if body.SalesRepID != nil {
-		salesRepID = *body.SalesRepID
 	}
 	var termsID int64
 	if body.TermsID != nil {
@@ -562,10 +554,18 @@ func decodeInvoiceWrite(e *core.RequestEvent, creating bool) (ledger.InvoiceInpu
 	if body.Post != nil {
 		post = *body.Post
 	}
+	// A nil CustomerPO keeps the saved one.
+	var customerPO *string
+	if body.CustomerPO.Sent {
+		customerPO = &body.CustomerPO.Value
+	}
 	return ledger.InvoiceInput{
-		ContactID: body.ContactID, SalesRepID: salesRepID, InvoiceNo: strings.TrimSpace(body.InvoiceNo),
-		InvoiceDate: body.InvoiceDate, DueDate: body.DueDate, TermsID: termsID, Memo: body.Memo,
-		FormStyleID: body.FormStyleID, CustomerPO: body.CustomerPO, Lines: lines,
+		ContactID: body.ContactID, SalesRepID: body.SalesRepID.Value, InvoiceNo: strings.TrimSpace(body.InvoiceNo),
+		InvoiceDate: body.InvoiceDate, DueDate: body.DueDate, TermsID: termsID, Memo: body.Memo.Value,
+		FormStyleID: &body.FormStyleID.Value, CustomerPO: customerPO, Lines: lines,
+		Omitted: omittedFields(map[string]bool{
+			"sales_rep_id": body.SalesRepID.Sent, "form_style_id": body.FormStyleID.Sent, "memo": body.Memo.Sent,
+		}),
 	}, post, nil
 }
 

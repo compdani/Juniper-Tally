@@ -145,7 +145,7 @@ func TestInvoiceNegativeLinePostsNetAndTaxLegs(t *testing.T) {
 }
 
 // TestInvoiceNetCreditRefused mirrors tests/Feature/Api/V1/CreateInvoiceTest.php
-// "rejects an invoice whose lines net to a credit" and "... exactly zero".
+// "rejects an invoice whose lines net to a credit". Exactly zero is allowed.
 // InvoiceLineRules checks the pre-tax subtotal before the poster runs.
 func TestInvoiceNetCreditRefused(t *testing.T) {
 	f := newNegativeLineFixture(t)
@@ -162,13 +162,6 @@ func TestInvoiceNetCreditRefused(t *testing.T) {
 				{AccountID: accountPublicID(f.income), Quantity: "1", UnitPriceCents: -1500},
 			},
 		},
-		{
-			name: "zero",
-			lines: []ledger.DocumentLineInput{
-				{AccountID: accountPublicID(f.income), Quantity: "2", UnitPriceCents: 500},
-				{AccountID: accountPublicID(f.income), Quantity: "1", UnitPriceCents: -1000},
-			},
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := f.svc.SaveInvoice(ctx, f.env.actor, f.env.company.Id, ledger.InvoiceInput{
@@ -177,7 +170,7 @@ func TestInvoiceNetCreditRefused(t *testing.T) {
 			if !errors.Is(err, ledger.ErrInvoiceTotal) {
 				t.Fatalf("error = %v, want ErrInvoiceTotal", err)
 			}
-			if err.Error() != "The invoice total must be greater than zero. Use a credit memo for a net credit." {
+			if err.Error() != "The invoice total can't be negative. Use a credit memo for a net credit." {
 				t.Fatalf("message = %q", err.Error())
 			}
 		})

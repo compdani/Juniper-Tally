@@ -1016,10 +1016,10 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
             <input id="invoice-number" v-model="number" data-testid="invoice-number" maxlength="40" :class="field">
           </label>
           <label class="space-y-1 text-sm">Date
-            <input id="invoice-date" v-model="date" data-testid="invoice-date" type="date" required :class="field">
+            <input id="invoice-date" v-model="date" data-testid="invoice-date" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
           </label>
           <label class="space-y-1 text-sm">Due date
-            <input id="invoice-due" v-model="dueDate" data-testid="invoice-due" type="date" required :class="field">
+            <input id="invoice-due" v-model="dueDate" data-testid="invoice-due" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
           </label>
           <label v-if="showField('show_terms')" class="space-y-1 text-sm">Terms
             <select v-model.number="terms" data-testid="invoice-terms" :class="field" @change="applyDueDate">
@@ -1053,7 +1053,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
             <input v-model="customerPO" maxlength="100" :class="field">
           </label>
           <label v-if="showField('show_ship_date')" class="space-y-1 text-sm">Ship date
-            <input v-model="shipDate" type="date" data-testid="invoice-ship-date" :class="field">
+            <input v-model="shipDate" type="date" min="1900-01-01" max="9999-12-31" data-testid="invoice-ship-date" :class="field">
           </label>
           <label v-if="showField('show_ship_via')" class="space-y-1 text-sm">Ship via
             <input v-model="shipVia" maxlength="255" data-testid="invoice-ship-via" :class="field">
@@ -1113,7 +1113,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
                 <td role="cell" v-if="showField('show_service_date_column')">
                   <label class="block min-w-0 text-sm">
                     <span class="sales-line-label">Service date</span>
-                    <input aria-label="Service date" v-model="line.service_date" type="date" data-testid="invoice-line-service-date" :class="field">
+                    <input aria-label="Service date" v-model="line.service_date" type="date" min="1900-01-01" max="9999-12-31" data-testid="invoice-line-service-date" :class="field">
                   </label>
                 </td>
                 <td role="cell" v-if="showField('show_account_column')">
@@ -1304,7 +1304,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
               <option value="fixed">Fixed amount</option>
             </select>
             <input v-model="milestone.value" :placeholder="milestone.type === 'percent' ? '50' : '0.00'" :class="[field, 'sm:col-span-2']">
-            <input v-model="milestone.due_date" type="date" :class="[field, 'sm:col-span-2']">
+            <input v-model="milestone.due_date" type="date" min="1900-01-01" max="9999-12-31" :class="[field, 'sm:col-span-2']">
             <button type="button" :class="[button, 'sm:col-span-1']" data-testid="remove-milestone" @click="removeMilestone(index)">Remove</button>
           </div>
           <div class="flex items-center gap-2">
@@ -1348,7 +1348,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
         <Notice v-if="payError" kind="error" :message="payError" />
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label class="text-sm">Date
-            <input v-model="payDate" type="date" required :class="field">
+            <input v-model="payDate" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
           </label>
           <label class="text-sm">Amount
             <input v-amount v-model="payAmount" inputmode="decimal" required :class="field">
@@ -1400,7 +1400,7 @@ const { scheduleSearch } = useSalesListSearch(applyInvoiceFilters)
                 <input v-model="refundAmount" inputmode="decimal" required :class="field">
               </label>
               <label class="text-sm">Date
-                <input v-model="refundDate" type="date" required :class="field">
+                <input v-model="refundDate" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
               </label>
               <label v-if="refundMethod === 'card'" class="text-sm">Refund from
                 <UiAccountCombo v-model="refundDeposit" required :class="field"

@@ -856,11 +856,11 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersDate') }}</span>
-              <input v-model="formDate" type="date" class="ui-field px-3 py-2" data-testid="sales-order-date">
+              <input v-model="formDate" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-3 py-2" data-testid="sales-order-date">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersExpected') }}</span>
-              <input v-model="formExpected" type="date" class="ui-field px-3 py-2" data-testid="sales-order-expected">
+              <input v-model="formExpected" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-3 py-2" data-testid="sales-order-expected">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersTerms') }}</span>
@@ -882,7 +882,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersShipDate') }}</span>
-              <input v-model="formShipDate" type="date" class="ui-field px-3 py-2" data-testid="sales-order-ship-date">
+              <input v-model="formShipDate" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-3 py-2" data-testid="sales-order-ship-date">
             </label>
             <label class="block text-sm">
               <span class="font-medium">{{ t('salesOrdersShipVia') }}</span>
@@ -944,7 +944,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
                   <td role="cell">
                     <label class="block min-w-0 text-sm">
                       <span class="sales-line-label">Service date</span>
-                      <input aria-label="Service date" v-model="line.service_date" type="date" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-service-date' : undefined">
+                      <input aria-label="Service date" v-model="line.service_date" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-service-date' : undefined">
                     </label>
                   </td>
                   <td role="cell">

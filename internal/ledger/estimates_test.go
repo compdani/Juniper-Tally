@@ -512,11 +512,9 @@ func TestEstimateListSearchAndStatus(t *testing.T) {
 	}
 }
 
-// TestEstimateConversionKeepsTermsAndRejectsZeroQuantity documents two
-// deliberate boundaries of the shared invoice/sales-order save paths: terms
-// carry, but a zero-quantity estimate line cannot be converted because the
-// invoice service refuses a non-positive total.
-func TestEstimateConversionKeepsTermsAndRejectsZeroQuantity(t *testing.T) {
+// TestEstimateConversionKeepsTermsAndZeroTotal checks that terms carry to the
+// invoice and that an estimate for nothing converts to a free invoice.
+func TestEstimateConversionKeepsTermsAndZeroTotal(t *testing.T) {
 	e := newEstimateTestEnv(t)
 	ctx := context.Background()
 	term := core.NewRecord(e.collection("payment_terms"))
@@ -557,7 +555,7 @@ func TestEstimateConversionKeepsTermsAndRejectsZeroQuantity(t *testing.T) {
 	if zero.TotalCents != 0 {
 		t.Fatalf("zero estimate = %+v", zero)
 	}
-	if _, err := e.svc.ConvertEstimateToInvoice(ctx, e.actor, e.company.Id, zero.ID); !errors.Is(err, ledger.ErrInvoiceTotal) {
-		t.Fatalf("zero-quantity conversion err = %v, want invoice total refusal", err)
+	if free, err := e.svc.ConvertEstimateToInvoice(ctx, e.actor, e.company.Id, zero.ID); err != nil || free.TotalCents != 0 {
+		t.Fatalf("zero-quantity conversion = %+v, %v; want a free invoice", free, err)
 	}
 }

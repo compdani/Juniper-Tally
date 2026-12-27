@@ -838,11 +838,11 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyEstimateFilters)
           </label>
           <label class="block text-sm">
             <span class="font-medium">{{ t('estimatesDate') }}</span>
-            <input v-model="formDate" type="date" class="ui-field px-3 py-2" data-testid="estimate-date" />
+            <input v-model="formDate" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-3 py-2" data-testid="estimate-date" />
           </label>
           <label class="block text-sm">
             <span class="font-medium">{{ t('estimatesExpiresOn') }}</span>
-            <input v-model="formExpiry" type="date" class="ui-field px-3 py-2" data-testid="estimate-expiry" />
+            <input v-model="formExpiry" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-3 py-2" data-testid="estimate-expiry" />
           </label>
           <label class="block text-sm">
             <span class="font-medium">{{ t('salesOrdersTerms') }}</span>
@@ -903,7 +903,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyEstimateFilters)
                 <td role="cell">
                   <label class="block min-w-0 text-sm">
                     <span class="sales-line-label">Service date</span>
-                    <input aria-label="Service date" v-model="line.service_date" type="date" class="ui-field px-2 py-1.5" />
+                    <input aria-label="Service date" v-model="line.service_date" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-2 py-1.5" />
                   </label>
                 </td>
                 <td role="cell">

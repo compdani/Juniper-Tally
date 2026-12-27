@@ -817,7 +817,7 @@ async function loadTaxCodes(): Promise<void> {
                 </label>
                 <label class="grid gap-1 text-sm">
                   As of
-                  <input v-model="form.openingDate" data-testid="account-opening-date" type="date" class="rounded-md border border-border bg-card px-3 py-2" />
+                  <input v-model="form.openingDate" data-testid="account-opening-date" type="date" min="1900-01-01" max="9999-12-31" class="rounded-md border border-border bg-card px-3 py-2" />
                 </label>
               </template>
             </div>

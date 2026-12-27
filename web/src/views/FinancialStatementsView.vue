@@ -178,6 +178,8 @@ onMounted(loadPnl)
             data-testid="pnl-from"
             class="mt-1 rounded-md border border-border bg-card px-3 py-2"
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
           />
         </div>
         <div>
@@ -188,6 +190,8 @@ onMounted(loadPnl)
             data-testid="pnl-to"
             class="mt-1 rounded-md border border-border bg-card px-3 py-2"
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
           />
         </div>
         <button
@@ -334,6 +338,8 @@ onMounted(loadPnl)
             data-testid="balance-as-of"
             class="mt-1 rounded-md border border-border bg-card px-3 py-2"
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
           />
         </div>
         <button

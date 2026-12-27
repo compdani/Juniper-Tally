@@ -3306,6 +3306,7 @@ export const en = {
   currenciesRequiredRate: 'Enter a positive rate with at most 8 decimal places.',
   currenciesRequiredDate: 'Choose a valid date.',
   currenciesDeactivate: 'Deactivate',
+  currenciesReactivate: 'Reactivate',
   currenciesDeactivated: '{code} deactivated. Existing transactions are unaffected.',
   currenciesRevaluationHeading: 'Period-end revaluation',
   currenciesRevaluationHelp: 'Restate open foreign balances at the closing rate as of a date. Posts an unrealized gain or loss entry and an automatic reversal the next day. A date can only be revalued once.',

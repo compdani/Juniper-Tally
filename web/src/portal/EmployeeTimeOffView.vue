@@ -256,10 +256,10 @@ watch(() => props.slug, () => load())
                 <input v-model="form.hours_per_day" class="ui-field" type="number" min="0.25" max="24" step="0.01" data-testid="employee-time-off-hours" />
               </label>
               <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeOffFirstDay') }}</span>
-                <input v-model="form.start_date" class="ui-field" type="date" required data-testid="employee-time-off-start" />
+                <input v-model="form.start_date" class="ui-field" type="date" min="1900-01-01" max="9999-12-31" required data-testid="employee-time-off-start" />
               </label>
               <label class="grid gap-1 text-sm font-medium"><span>{{ t('employeeTimeOffLastDay') }}</span>
-                <input v-model="form.end_date" class="ui-field" type="date" required data-testid="employee-time-off-end" />
+                <input v-model="form.end_date" class="ui-field" type="date" min="1900-01-01" max="9999-12-31" required data-testid="employee-time-off-end" />
               </label>
             </div>
             <p v-if="projection" class="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm" data-testid="employee-time-off-projection">

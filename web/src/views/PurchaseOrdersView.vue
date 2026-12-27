@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fillDefaultExpenseAccount } from '@/documents/vendorDefaults'
 import { billStatusTone, documentStatusLabel, trimQuantity, formatDate } from '@/format'
 import { tabToAddLine } from '@/documents/lineEditor'
 import PurchaseTotals from '@/documents/PurchaseTotals.vue'
@@ -327,6 +328,7 @@ function selectVendor(): void {
       }
     }
   }
+  fillDefaultExpenseAccount(formLines.value, vendor.default_expense_account_id, accounts.value, selectLineAccount)
 }
 
 // Mirrors Laravel's lineAccountChanged: a blank line tax follows the account's
@@ -599,6 +601,8 @@ onMounted(() => {
             data-testid="purchase-order-date"
             class="mt-1 ui-field px-3 py-2"
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
           />
         </div>
         <div>
@@ -609,6 +613,8 @@ onMounted(() => {
             data-testid="purchase-order-expected"
             class="mt-1 ui-field px-3 py-2"
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
           />
         </div>
         <div>

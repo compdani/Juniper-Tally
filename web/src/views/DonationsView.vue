@@ -372,7 +372,7 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applyDonationsFilters)
         </label>
         <label class="text-sm">
           <span class="font-medium">{{ t('donationsDate') }}</span>
-          <input v-model="form.donation_date" type="date" class="ui-field px-3 py-2" data-testid="donation-date" />
+          <input v-model="form.donation_date" type="date" min="1900-01-01" max="9999-12-31" class="ui-field px-3 py-2" data-testid="donation-date" />
         </label>
         <label class="text-sm">
           <span class="font-medium">{{ t('donationsAmount') }}</span>

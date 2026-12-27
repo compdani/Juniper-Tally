@@ -945,11 +945,11 @@ onMounted(loadInitial)
         </label>
         <label class="text-sm font-medium">
           {{ t('taxPeriodStart') }}
-          <input v-model="formStart" type="date" data-testid="tax-period-start" class="ui-field mt-1 px-3 py-2" @change="refreshPreview" />
+          <input v-model="formStart" type="date" min="1900-01-01" max="9999-12-31" data-testid="tax-period-start" class="ui-field mt-1 px-3 py-2" @change="refreshPreview" />
         </label>
         <label class="text-sm font-medium">
           {{ t('taxPeriodEnd') }}
-          <input v-model="formEnd" type="date" data-testid="tax-period-end" class="ui-field mt-1 px-3 py-2" @change="refreshPreview" />
+          <input v-model="formEnd" type="date" min="1900-01-01" max="9999-12-31" data-testid="tax-period-end" class="ui-field mt-1 px-3 py-2" @change="refreshPreview" />
         </label>
         <label class="text-sm font-medium sm:col-span-2">
           {{ t('taxFilingReference') }}
@@ -1195,7 +1195,7 @@ onMounted(loadInitial)
       <form class="ui-card bg-card p-5" @submit.prevent="savePayment">
         <p class="mt-1 text-sm text-muted-foreground">{{ detail.return.tax_return_no }} · {{ agencyName }} · {{ formatDate(detail.return.period_start) }} → {{ formatDate(detail.return.period_end) }}</p>
         <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label class="text-sm font-medium">{{ t('billPaymentsDate') }}<input v-model="paymentForm.payment_date" type="date" class="ui-field mt-1 px-3 py-2" /></label>
+          <label class="text-sm font-medium">{{ t('billPaymentsDate') }}<input v-model="paymentForm.payment_date" type="date" min="1900-01-01" max="9999-12-31" class="ui-field mt-1 px-3 py-2" /></label>
           <label class="text-sm font-medium">{{ t('taxPaymentDirection') }}<select v-model="paymentForm.direction" data-testid="tax-payment-direction" class="ui-field mt-1 px-3 py-2"><option value="outgoing">{{ t('taxPaymentOutgoing') }}</option><option value="incoming">{{ t('taxPaymentIncoming') }}</option></select></label>
           <label class="text-sm font-medium">{{ t('taxPaymentBank') }}<select v-model.number="paymentForm.bank_account_id" class="ui-field mt-1 px-3 py-2"><option v-for="account in options?.bank_accounts ?? []" :key="account.id" :value="account.id">{{ account.label }}</option></select></label>
           <label class="text-sm font-medium">{{ t('taxPaymentNumber') }}<input v-model="paymentForm.payment_no" class="ui-field mt-1 px-3 py-2 font-mono" data-testid="tax-payment-number" /></label>

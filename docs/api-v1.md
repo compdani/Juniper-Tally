@@ -608,8 +608,9 @@ Common causes:
 - `applications.*.invoice_id` doesn't belong to the same `contact_id`, or is in
   `draft` / `void` / `paid`.
 - Sum of `applications[].amount_cents` exceeds `amount_cents`.
-- Invoice lines that net to zero or to a credit (`lines`: `"The invoice total must
-  be greater than zero. Use a credit memo for a net credit."`).
+- Invoice lines that net to a credit (`lines`: `"The invoice total can't be
+  negative. Use a credit memo for a net credit."`). Exactly zero is allowed; the
+  invoice is `paid` as soon as it posts.
 - Credit memo lines that net to zero or less (`lines`: `"The credit memo total must
   be greater than zero."`), or a credit memo line with a quantity of zero
   (`lines.N.quantity`).
@@ -708,6 +709,10 @@ Intentional omissions — call them out if a coder asks.
   documents `lines` is **required and replaces the entire set** — the existing lines
   are deleted and rebuilt from what you send. Read the record first, modify, send it
   back whole.
+  A few optional header fields keep their saved value when you leave them out, and
+  clear when you send `null` or an empty value: `sales_rep_id`, `memo`,
+  `form_style_id` and `customer_po` on invoices, `sales_rep_id` and `memo` on credit
+  memos, and `memo`, `reference` and `payment_method_id` on receipts.
 
 ---
 

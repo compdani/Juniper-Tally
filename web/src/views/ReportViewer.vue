@@ -835,7 +835,8 @@ const cashFlowReconcileWarning = computed(() => {
             v-model="form[field.name]"
             :name="field.name"
             :type="field.type ?? 'text'"
-            :min="field.min"
+            :min="field.min ?? (field.type === 'date' ? '1900-01-01' : undefined)"
+            :max="field.type === 'date' ? '9999-12-31' : undefined"
             :step="field.step"
             class="ui-field min-w-0"
             @change="applyFilters"
@@ -909,7 +910,7 @@ const cashFlowReconcileWarning = computed(() => {
           </label>
           <label class="grid gap-1 text-sm font-medium">
             <span>Date</span>
-            <input v-model="deferralForm.date" required type="date" class="ui-field min-w-0" @change="deferralForm.confirm_warnings = false">
+            <input v-model="deferralForm.date" required type="date" min="1900-01-01" max="9999-12-31" class="ui-field min-w-0" @change="deferralForm.confirm_warnings = false">
           </label>
         </div>
         <label class="grid gap-1 text-sm font-medium">

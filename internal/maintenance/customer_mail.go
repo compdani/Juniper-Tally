@@ -123,7 +123,7 @@ func (s *Service) sendRecurringInvoice(ctx context.Context, lease *jobs.Lease) e
 		return jobs.ErrCancelled
 	}
 	invoice, err := s.app.FindFirstRecordByFilter("invoices",
-		"company = {:company} && public_id = {:invoice} && deleted_at = '' && journal_entry != '' && recurring_document != '' && (status = 'posted' || status = 'partial' || status = 'paid')",
+		"company = {:company} && public_id = {:invoice} && deleted_at = '' && (journal_entry != '' || total_cents = 0) && recurring_document != '' && (status = 'posted' || status = 'partial' || status = 'paid')",
 		dbx.Params{"company": company.Id, "invoice": payload.InvoiceID})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

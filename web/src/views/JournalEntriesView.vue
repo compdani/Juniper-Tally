@@ -940,6 +940,8 @@ onMounted(loadInitial)
             v-model="editorDate"
             class="ui-field mt-1 px-3 py-2"
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
           />
         </div>
         <div>

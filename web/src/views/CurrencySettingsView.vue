@@ -116,7 +116,23 @@ async function enableCurrency(): Promise<void> {
   }
 }
 
-async function saveRate(): Promise<void> {  errorText.value = ''
+async function reactivate(code: string): Promise<void> {
+  busy.value = true
+  errorText.value = ''
+  statusText.value = ''
+  try {
+    await api.enableCurrency(slug.value, code)
+    statusText.value = t('currenciesEnabled', { code })
+    await load()
+  } catch {
+    errorText.value = t('currenciesSaveFailed')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function saveRate(): Promise<void> {
+  errorText.value = ''
   statusText.value = ''
   if (!rateCurrency.value) {
     errorText.value = t('currenciesRequiredCurrency')
@@ -258,6 +274,16 @@ watch(slug, () => {
                   >
                     {{ t('currenciesDeactivate') }}
                   </button>
+                  <button
+                    v-else
+                    type="button"
+                    class="ui-button ui-button-ghost ui-button-sm"
+                    :disabled="busy"
+                    :data-testid="`reactivate-${row.currency_code}`"
+                    @click="reactivate(row.currency_code)"
+                  >
+                    {{ t('currenciesReactivate') }}
+                  </button>
                 </td>
               </tr>
             </tbody>
@@ -294,7 +320,7 @@ watch(slug, () => {
           </label>
           <label class="grid gap-1 text-sm font-medium">
             {{ t('currenciesDate') }}
-            <input v-model="rateDate" data-testid="rate-date" class="ui-field" type="date" />
+            <input v-model="rateDate" data-testid="rate-date" class="ui-field" type="date" min="1900-01-01" max="9999-12-31" />
           </label>
           <button type="submit" class="ui-button ui-button-primary" data-testid="save-rate" :disabled="busy">
             {{ t('currenciesSaveRate') }}
@@ -329,7 +355,7 @@ watch(slug, () => {
         <form class="mt-3 flex flex-wrap items-end gap-3" data-testid="revaluation-form" @submit.prevent="runRevaluation">
           <label class="grid gap-1 text-sm font-medium">
             {{ t('currenciesRevaluationAsOf') }}
-            <input v-model="revalDate" data-testid="revaluation-date" class="ui-field" type="date" />
+            <input v-model="revalDate" data-testid="revaluation-date" class="ui-field" type="date" min="1900-01-01" max="9999-12-31" />
           </label>
           <button type="submit" class="ui-button ui-button-primary" data-testid="run-revaluation" :disabled="revaluating">
             {{ t('currenciesRunRevaluation') }}

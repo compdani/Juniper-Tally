@@ -385,7 +385,7 @@ func TestTimeOffNoticesUseLaravelSubjectsAndText(t *testing.T) {
 			"Your request for 16 hours of Vacation (2026-07-06 to 2026-07-07) was approved.",
 			`Comment: "Enjoy"`,
 			"https://books.example.test/my-pay/notice-books/time-off",
-			`From: "Notice Brand" <no-reply@example.test>`,
+			`From: "Notice Brand" <sender@example.test>`,
 		}},
 	}
 	for _, check := range checks {

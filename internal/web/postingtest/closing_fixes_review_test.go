@@ -149,9 +149,11 @@ func TestFormOptionFieldsAndScope(t *testing.T) {
 		"tax_agency": e.record("tax_agencies", map[string]any{"public_id": 88503, "company": e.other.Id, "name": "Theirs", "is_active": true,
 			"liability_account": e.account(88504, "2199", "Their tax", "liability", "tax_payable", "credit", e.other).Id}).Id,
 	})
-	roles := map[string]any{"is_customer": true, "is_vendor": true, "default_terms": term.Id, "default_tax_code": e.tax5.Id, "account_no": "ACC-77", "notes": "private", "email": "private@example.test"}
+	costs := e.account(88524, "5100", "Cost of sales", "expense", "cost_of_goods_sold", "debit")
+	roles := map[string]any{"is_customer": true, "is_vendor": true, "default_terms": term.Id, "default_tax_code": e.tax5.Id, "default_expense_account": costs.Id, "account_no": "ACC-77", "notes": "private", "email": "private@example.test"}
 	e.contact(88510, "Defaulted", roles)
-	crossed := map[string]any{"is_customer": true, "is_vendor": true, "default_terms": theirTerm.Id, "default_tax_code": theirTax.Id}
+	crossed := map[string]any{"is_customer": true, "is_vendor": true,
+		"default_expense_account": e.account(88505, "5199", "Their cost", "expense", "expense", "debit", e.other).Id, "default_terms": theirTerm.Id, "default_tax_code": theirTax.Id}
 	e.contact(88511, "Crossed", crossed)
 	e.contact(88512, "Sleeping", map[string]any{"is_customer": true, "is_vendor": true, "is_employee": true, "is_active": false})
 	rows := func(path, token string) []map[string]any {
@@ -174,9 +176,9 @@ func TestFormOptionFieldsAndScope(t *testing.T) {
 	}{
 		"/form-options/estimates/contacts":       {e.customersTok, "", true},
 		"/form-options/sales-orders/contacts":    {e.customersTok, "active is_customer is_employee", true},
-		"/bills/options?picker=contacts":         {e.vendorsTok, "account_no", true},
-		"/form-options/purchase-orders/contacts": {e.vendorsTok, "", true},
-		"/form-options/vendor-credits/contacts":  {e.vendorsTok, "", false},
+		"/bills/options?picker=contacts":         {e.vendorsTok, "account_no default_expense_account_id", true},
+		"/form-options/purchase-orders/contacts": {e.vendorsTok, "default_expense_account_id", true},
+		"/form-options/vendor-credits/contacts":  {e.vendorsTok, "default_expense_account_id", false},
 	} {
 		list := rows(path, want.token)
 		contact, cross := pick(list, 88510), pick(list, 88511)
@@ -196,6 +198,12 @@ func TestFormOptionFieldsAndScope(t *testing.T) {
 		if cross["default_tax_code_id"] != float64(0) || want.terms && cross["default_terms_id"] != float64(0) {
 			t.Errorf("%s gives another company's defaults: %v", path, cross)
 		}
+		if strings.Contains(want.extra, "default_expense_account_id") && contact["default_expense_account_id"] != float64(88524) {
+			t.Errorf("%s default expense account = %v", path, contact["default_expense_account_id"])
+		}
+		if id, ok := cross["default_expense_account_id"]; ok && id != float64(0) {
+			t.Errorf("%s gives another company's expense account: %v", path, cross)
+		}
 		if pick(list, 88512) != nil {
 			t.Errorf("%s lists an inactive contact", path)
 		}
@@ -213,7 +221,6 @@ func TestFormOptionFieldsAndScope(t *testing.T) {
 		}
 	}
 	e.account(88523, "1400", "Stock", "asset", "inventory", "debit")
-	e.account(88524, "5100", "Cost of sales", "expense", "cost_of_goods_sold", "debit")
 	e.account(88525, "3000", "Equity", "equity", "equity", "credit")
 	_, settings := e.member(e.company, "Settings", "fields-settings@example.test", auth.RoleCustom, []string{"settings"})
 	recordCompanyStepUp(t, e.app, settings)
@@ -265,7 +272,7 @@ func TestFormOptionFieldsAndScope(t *testing.T) {
 	payee := func(id int, want int) *httptest.ResponseRecorder {
 		return e.do(http.MethodGet, fmt.Sprintf("%s/cheques/payee-defaults?payee_id=%d", base, id), "", e.bankingTok, want)
 	}
-	if body := payee(88510, http.StatusOK).Body.String(); !strings.Contains(body, "ACC-77") || strings.Contains(body, "private") {
+	if body := payee(88510, http.StatusOK).Body.String(); !strings.Contains(body, "ACC-77") || !strings.Contains(body, `"default_expense_account_id":88524`) || strings.Contains(body, "private") {
 		t.Errorf("payee defaults = %s", body)
 	}
 	payee(88512, http.StatusNotFound)

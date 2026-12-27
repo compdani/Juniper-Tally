@@ -130,7 +130,7 @@ func TestInvoiceV1NetCreditAndUnitPriceBounds(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("decode %s: %v", res.Body, err)
 	}
-	if got := payload.Errors["lines"]; len(got) != 1 || got[0] != "The invoice total must be greater than zero. Use a credit memo for a net credit." {
+	if got := payload.Errors["lines"]; len(got) != 1 || got[0] != "The invoice total can't be negative. Use a credit memo for a net credit." {
 		t.Fatalf("lines error = %v", got)
 	}
 

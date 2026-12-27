@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -263,14 +264,35 @@ func salesDiscountsAccountInTx(txApp core.App, book *accountBook, companyID stri
 	return rec, nil
 }
 
+// withoutEmptyLegs drops the zero control leg of a free sale. A journal line
+// must carry an amount.
+func withoutEmptyLegs(lines []subledgerJournalLine) []subledgerJournalLine {
+	return slices.DeleteFunc(lines, func(line subledgerJournalLine) bool {
+		return line.debit == 0 && line.credit == 0
+	})
+}
+
+// isPostedFreeSale reports an invoice or sales receipt that posted at zero with
+// nothing to enter in the ledger. Opening balances and imported documents can
+// also lack an entry of their own, but they carry an amount.
+func isPostedFreeSale(doc *core.Record) bool {
+	switch doc.GetString("status") {
+	case "posted", "paid":
+		return doc.GetString("journal_entry") == "" && doc.GetInt64("total_cents") == 0 && !doc.GetBool("is_opening_balance")
+	}
+	return false
+}
+
+var errPostedSaleMadeFree = fmt.Errorf("%w: this sale is already in the ledger, so it can't change to nothing. Void it instead.", ErrInvalidDocument)
+
 func invoiceJournalLines(txApp core.App, book *accountBook, inv *core.Record, lineRecs []*core.Record) ([]subledgerJournalLine, error) {
 	arAcc := book.systemBySubtype("accounts_receivable")
 	if arAcc == nil {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidDocument, msgMissingSystemAR)
 	}
 	totalCents := int64(inv.GetFloat("total_cents"))
-	if totalCents <= 0 {
-		return nil, fmt.Errorf("%w: invoice total must be positive", ErrInvalidDocument)
+	if totalCents < 0 {
+		return nil, ErrInvoiceTotal
 	}
 	if len(lineRecs) == 0 {
 		return nil, fmt.Errorf("%w: invoice has no lines", ErrInvalidDocument)
@@ -444,7 +466,10 @@ func repostInvoiceRecordInTx(ctx context.Context, txApp core.App, tenant *access
 	if err != nil {
 		return err
 	}
-	jLines = append(jLines, stockLines...)
+	jLines = withoutEmptyLegs(append(jLines, stockLines...))
+	if len(jLines) == 0 {
+		return errPostedSaleMadeFree
+	}
 	if err := attachStockMovementJournal(txApp, tenant.Company.Id, "invoice", inv.Id, journalID); err != nil {
 		return err
 	}

@@ -323,7 +323,7 @@ void load()
           </label>
           <label class="text-sm">
             {{ t('timeEntryDate') }}
-            <input v-model="form.date_worked" type="date" data-testid="time-entry-date" class="mt-1 ui-field px-3 py-2" />
+            <input v-model="form.date_worked" type="date" min="1900-01-01" max="9999-12-31" data-testid="time-entry-date" class="mt-1 ui-field px-3 py-2" />
           </label>
           <label class="text-sm">
             {{ t('payrollLineHours') }}

@@ -117,7 +117,7 @@ func convertSaleJournalCurrency(tx core.App, company, document *core.Record, dat
 	ar := lines[controlIndex]
 	arForeign := Cents(ar.debit - ar.credit)
 	arHome, err := arForeign.MultiplyDecimal(rate, RoundHalfAwayFromZero)
-	if err != nil || arHome == 0 {
+	if err != nil || (arHome == 0) != (arForeign == 0) {
 		return nil, fmt.Errorf("%w: sales document home total is out of range or zero", ErrInvalidDocument)
 	}
 	ar.setFX(int64(arHome), int64(arForeign), currency, rate)

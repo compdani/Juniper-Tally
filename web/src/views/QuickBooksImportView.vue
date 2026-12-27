@@ -1252,6 +1252,8 @@ onBeforeUnmount(() => {
                   v-model="setup.conversionDate"
                   class="ui-field mt-1 px-3 py-2"
                   type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
                   required
                 />
               </div>
@@ -1275,6 +1277,8 @@ onBeforeUnmount(() => {
                   v-model="setup.historyStartDate"
                   class="ui-field mt-1 px-3 py-2"
                   type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
                   :aria-describedby="setupFromBackup ? 'history-start-date-hint' : undefined"
                 />
                 <p v-if="setupFromBackup" id="history-start-date-hint" class="mt-1 text-xs text-muted-foreground">

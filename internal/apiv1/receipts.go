@@ -544,10 +544,10 @@ type receiptWrite struct {
 	ContactID          int64                     `json:"contact_id"`
 	ReceiptDate        string                    `json:"receipt_date"`
 	DepositToAccountID int64                     `json:"deposit_to_account_id"`
-	PaymentMethodID    *int64                    `json:"payment_method_id"`
-	Reference          string                    `json:"reference"`
+	PaymentMethodID    sentField[int64]          `json:"payment_method_id"`
+	Reference          sentField[string]         `json:"reference"`
 	AmountCents        int64                     `json:"amount_cents"`
-	Memo               string                    `json:"memo"`
+	Memo               sentField[string]         `json:"memo"`
 	Applications       []receiptApplicationWrite `json:"applications"`
 	CurrencyCode       string                    `json:"currency_code"`
 	FXRate             string                    `json:"fx_rate"`
@@ -577,7 +577,7 @@ func decodeReceiptWrite(e *core.RequestEvent, creating bool) (ledger.CustomerRec
 	if utf8.RuneCountInString(strings.TrimSpace(body.ReceiptNo)) > 50 {
 		fields["receipt_no"] = []string{"The receipt no field must not be greater than 50 characters."}
 	}
-	if utf8.RuneCountInString(body.Reference) > 100 {
+	if utf8.RuneCountInString(body.Reference.Value) > 100 {
 		fields["reference"] = []string{"The reference field must not be greater than 100 characters."}
 	}
 	if body.AmountCents < 1 || body.AmountCents > 999999999999 {
@@ -621,16 +621,15 @@ func decodeReceiptWrite(e *core.RequestEvent, creating bool) (ledger.CustomerRec
 	if body.Post != nil {
 		post = *body.Post
 	}
-	methodID := int64(0)
-	if body.PaymentMethodID != nil {
-		methodID = *body.PaymentMethodID
-	}
 	return ledger.CustomerReceiptInput{
 		CurrencyCode: body.CurrencyCode, FXRate: body.FXRate, FundingAmountCents: ledger.Cents(body.FundingAmountCents),
 		ContactID: body.ContactID, ReceiptNo: strings.TrimSpace(body.ReceiptNo),
 		ReceiptDate: body.ReceiptDate, DepositToAccountID: body.DepositToAccountID,
-		Reference: body.Reference, AmountCents: ledger.Cents(body.AmountCents),
-		Memo: body.Memo, PaymentMethodID: methodID, IdempotencyKey: key, Applications: apps,
+		Reference: body.Reference.Value, AmountCents: ledger.Cents(body.AmountCents),
+		Memo: body.Memo.Value, PaymentMethodID: body.PaymentMethodID.Value, IdempotencyKey: key, Applications: apps,
+		Omitted: omittedFields(map[string]bool{
+			"reference": body.Reference.Sent, "memo": body.Memo.Sent, "payment_method_id": body.PaymentMethodID.Sent,
+		}),
 	}, post, nil
 }
 

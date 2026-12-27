@@ -230,15 +230,15 @@ watch([company, groupId], ([, id], _, onCleanup) => {
       <div class="flex flex-wrap items-end gap-2">
         <label v-if="rangeReport" class="grid gap-1 text-sm font-medium">
           Start
-          <input v-model="start" type="date" class="ui-field max-w-[180px]" data-testid="combined-start" @change="run" />
+          <input v-model="start" type="date" min="1900-01-01" max="9999-12-31" class="ui-field max-w-[180px]" data-testid="combined-start" @change="run" />
         </label>
         <label v-if="rangeReport" class="grid gap-1 text-sm font-medium">
           End
-          <input v-model="end" type="date" class="ui-field max-w-[180px]" data-testid="combined-end" @change="run" />
+          <input v-model="end" type="date" min="1900-01-01" max="9999-12-31" class="ui-field max-w-[180px]" data-testid="combined-end" @change="run" />
         </label>
         <label v-if="props.report === 'balance-sheet' || props.report === 'trial-balance'" class="grid gap-1 text-sm font-medium">
           As of
-          <input v-model="asOf" type="date" class="ui-field max-w-[180px]" data-testid="combined-as-of" @change="run" />
+          <input v-model="asOf" type="date" min="1900-01-01" max="9999-12-31" class="ui-field max-w-[180px]" data-testid="combined-as-of" @change="run" />
         </label>
         <label v-if="props.report !== 'trial-balance'" class="flex items-center gap-2 pb-2 text-sm font-medium">
           <input v-model="byCompany" type="checkbox" data-testid="combined-by-company" />

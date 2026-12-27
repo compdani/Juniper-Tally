@@ -634,10 +634,16 @@ func (r filingLedgerRow) classify(effect Cents) (bucket, reconciliation string, 
 	case "bill", "cheque", "expense", "vendor_credit":
 		return "paid", "itc_cents", -effect
 	}
-	if r.Credit > 0 && r.Debit == 0 {
+	// A manual journal is sorted by the side it was entered on. Its reversal
+	// posts to the other side but takes back the same bucket.
+	credit, debit := r.Credit > 0 && r.Debit == 0, r.Debit > 0 && r.Credit == 0
+	if r.IsReversal {
+		credit, debit = debit, credit
+	}
+	if credit {
 		return "collected", "collected_cents", effect
 	}
-	if r.Debit > 0 && r.Credit == 0 {
+	if debit {
 		return "paid", "itc_cents", -effect
 	}
 	return "", "unclassified_cents", 0

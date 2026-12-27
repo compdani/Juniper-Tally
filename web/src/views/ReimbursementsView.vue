@@ -477,10 +477,10 @@ async function submitPay(): Promise<void> {
             <input v-model="number" maxlength="40" :class="field" placeholder="Assigned on save">
           </label>
           <label class="space-y-1 text-sm">Expense date
-            <input v-model="date" type="date" required :class="field">
+            <input v-model="date" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
           </label>
           <label class="space-y-1 text-sm">Pay by
-            <input v-model="dueDate" type="date" required :class="field">
+            <input v-model="dueDate" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
           </label>
           <label class="space-y-1 text-sm sm:col-span-2">Memo
             <input v-model="memo" :class="field" placeholder="e.g. October expense report">
@@ -640,7 +640,7 @@ async function submitPay(): Promise<void> {
           <Notice v-if="payError" kind="error" :message="payError" />
           <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label class="text-sm">Date
-              <input v-model="payDate" type="date" required :class="field">
+              <input v-model="payDate" type="date" min="1900-01-01" max="9999-12-31" required :class="field">
             </label>
             <label class="text-sm">Amount
               <input v-amount v-model="payAmount" inputmode="decimal" required :class="field">
