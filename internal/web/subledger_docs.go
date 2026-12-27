@@ -22,7 +22,7 @@ type billAppliedPaymentRow struct {
 	AmountCents int64  `db:"amount_cents" json:"amount_cents"`
 }
 
-// RegisterSubledgerDocumentRoutes mounts Work Items 33, 34, and 39 AR/AP
+// RegisterSubledgerDocumentRoutes mounts AR/AP
 // document lifecycle endpoints (invoices, credit memos, customer receipts,
 // bills, bill payments) and the AR/AP aging report endpoint.
 func RegisterSubledgerDocumentRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {

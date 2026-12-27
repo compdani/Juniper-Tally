@@ -17,7 +17,7 @@ import (
 	"github.com/compdani/lineledger/internal/reporting"
 )
 
-// RegisterPayrollRoutes mounts Work Item 37 employee payroll profile and pay
+// RegisterPayrollRoutes mounts the employee payroll profile and pay
 // run endpoints under SectionPayroll authorization.
 func RegisterPayrollRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
 	base := APIPrefix + "/companies/{slug}/payroll"

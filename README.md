@@ -5,6 +5,8 @@ app built with Go, PocketBase/SQLite, and Vue. One Go process serves the web
 app and API and runs scheduled work and background jobs. Each organization has
 its own books, chart of accounts, and team.
 
+Current version: **0.1.0**. See the [changelog](CHANGELOG.md).
+
 The [release checklist](docs/release-checklist.md) covers staging verification,
 production acceptance, and the first-company cutover.
 
@@ -72,7 +74,7 @@ fresh volume.
 | `api/` | The OpenAPI contract embedded by the REST API |
 | `web/` | The Vue app, built into `web/dist` and served by the binary |
 | `deploy/pocketbase/` | Container image, entry point and compose file |
-| `docs/` | Operator runbooks, API and MCP guides, QuickBooks import, and release verification |
+| `docs/` | Operator runbooks, API and MCP guides, QuickBooks import, release checklist, and upstream backports |
 | `testdata/` | Shared regression fixtures for accounting and QuickBooks imports |
 
 ## Project guides
@@ -81,7 +83,8 @@ fresh volume.
 - [Operator runbooks](docs/operator-runbooks.md)
 - [QuickBooks opening balances and full-history import](docs/quickbooks-import.md)
 - [REST API](docs/api-v1.md#api-keys-on-pocketbase) and [MCP setup](docs/pocketbase-mcp.md)
-- [Release checklist](docs/release-checklist.md)
+- [Release checklist](docs/release-checklist.md) and [changelog](CHANGELOG.md)
+- [Upstream backports](docs/upstream-backports.md): what came from newer LineLedger releases and what is left
 - [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), and [Security policy](SECURITY.md)
 
 ## Forking and attribution

@@ -332,18 +332,6 @@ func TestManifestValidatesMigratedSchemaAndFailsClosedOnDrift(t *testing.T) {
 		t.Fatalf("ValidateSchema on freshly migrated DB failed: %v", err)
 	}
 
-	// Verify deferred Phase 2 reference lookups are explicitly tracked.
-	deferred := access.DeferredPhase2Projections()
-	gotDeferred := make([]string, 0, len(deferred))
-	for _, d := range deferred {
-		gotDeferred = append(gotDeferred, d.Collection)
-	}
-	for _, want := range []string{"payment_terms", "payment_methods", "item_categories", "classes", "locations"} {
-		if !slices.Contains(gotDeferred, want) {
-			t.Fatalf("DeferredPhase2Projections missing %q; got %v", want, gotDeferred)
-		}
-	}
-
 	// Drift 1: an unmanifested collection fails closed.
 	rogue := core.NewBaseCollection("unmanifested_table")
 	if err := env.app.Save(rogue); err != nil {

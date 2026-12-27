@@ -15,9 +15,9 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
-// RegisterBankingAssetsReportsRoutes mounts Work Items 35 (Banking deposits,
-// cheques, account register), 36 (Fixed Assets register, depreciation,
-// disposal), and 39 (Profit & Loss and Balance Sheet statements).
+// RegisterBankingAssetsReportsRoutes mounts banking (deposits, cheques, account
+// register), fixed assets (register, depreciation, disposal), and the Profit &
+// Loss and Balance Sheet statements.
 func RegisterBankingAssetsReportsRoutes(r *router.Router[*core.RequestEvent], policy *access.Access, service *ledger.Service) {
 	base := APIPrefix + "/companies/{slug}"
 

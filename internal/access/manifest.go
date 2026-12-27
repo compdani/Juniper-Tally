@@ -13,7 +13,7 @@ import (
 // exposed natively to eligible staff members for tenant navigation.
 const CollectionCompanyNavSummaries = "company_nav_summaries"
 
-// Phase 2 posting, Phase 5 QuickBooks wizard, and sub-ledger collections. All stay locked.
+// Posting, QuickBooks wizard, and sub-ledger collections. All stay locked.
 const (
 	CollectionAccounts                = "accounts"
 	CollectionAttachments             = "attachments"
@@ -110,7 +110,7 @@ const (
 )
 
 // CollectionPolicy documents and enforces the explicit native access contract
-// for one PocketBase collection (migration plan item 13).
+// for one PocketBase collection.
 type CollectionPolicy struct {
 	Name                       string
 	Kind                       string // "auth", "base", or "view"
@@ -127,15 +127,6 @@ type CollectionPolicy struct {
 	ExpectedUpdateRule         *string
 	ExpectedDeleteRule         *string
 	Rationale                  string
-}
-
-// DeferredProjection documents a planned low-risk native read projection from
-// migration plan item 13 whose underlying table does not yet exist in Phase 1.
-type DeferredProjection struct {
-	Collection string
-	Phase      string
-	Status     string
-	Notes      string
 }
 
 // Declarative rules mirror migrations/baseline_collections.json so manifest
@@ -226,7 +217,7 @@ const (
 
 // Manifest returns the explicit collection access policy manifest.
 // Every non-system PocketBase collection MUST appear here; unknown collections fail
-// ValidateSchema and realtime/file hooks closed. Phase 2 posting collections are locked.
+// ValidateSchema and realtime/file hooks closed. Posting collections are locked.
 func Manifest() []CollectionPolicy {
 	return []CollectionPolicy{
 		{
@@ -319,7 +310,7 @@ func Manifest() []CollectionPolicy {
 			Mode:                       AccessLocked,
 			AllowRealtimeSubscriptions: false,
 			AllowNativeFileDownloads:   false,
-			Rationale:                  "Membership, roles, and section grants remain strictly server-controlled and locked (plan items 11 & 13).",
+			Rationale:                  "Membership, roles, and section grants remain strictly server-controlled and locked.",
 		},
 		{
 			Name:                       auth.CollectionSiteSettings,
@@ -591,18 +582,6 @@ func lockedBasePolicy(name, rationale string) CollectionPolicy {
 		AllowRealtimeSubscriptions: false,
 		AllowNativeFileDownloads:   false,
 		Rationale:                  rationale,
-	}
-}
-
-// DeferredPhase2Projections records the low-risk reference lookups called out
-// in migration plan item 13 whose collections are created in Phase 2 (items 20 & 25).
-func DeferredPhase2Projections() []DeferredProjection {
-	return []DeferredProjection{
-		{Collection: CollectionPaymentTerms, Phase: "Phase 2 (items 20 & 25)", Status: "deferred", Notes: "The locked base table exists. A restricted tenant-scoped read projection for Lists, Customers and Vendors is pending."},
-		{Collection: CollectionPaymentMethods, Phase: "Phase 2 (items 20 & 25)", Status: "deferred", Notes: "The locked base table exists. A restricted read projection excluding private processor configuration is pending."},
-		{Collection: "item_categories", Phase: "Phase 2 (items 20 & 25)", Status: "delivered", Notes: "Tenant-scoped read and lease-guarded editor in the lists reference API; native collection rules stay locked."},
-		{Collection: "classes", Phase: "Phase 2 (items 20 & 25)", Status: "deferred_until_schema", Notes: "Tenant-scoped classification lookup once master data schema lands."},
-		{Collection: "locations", Phase: "Phase 2 (items 20 & 25)", Status: "deferred_until_schema", Notes: "Tenant-scoped location lookup once master data schema lands."},
 	}
 }
 

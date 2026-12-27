@@ -46,6 +46,12 @@ Dashboard.
    you ran.
    [Juniper Tally pull requests](https://github.com/compdani/Juniper-Tally/pulls)
 
+## Upstream changes
+
+Fixes and features taken from newer LineLedger releases are listed in
+[docs/upstream-backports.md](docs/upstream-backports.md). Update it in the same
+change that adds one.
+
 ## In-app help
 
 Edit the page content in [web/src/docs/content.ts](web/src/docs/content.ts).

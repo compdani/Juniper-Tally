@@ -650,7 +650,7 @@ export const docPages: DocPage[] =
     "paragraphs": [
       "Use /api/v1/openapi.json on your instance for the available endpoints and request shapes. Requests use one company-scoped API key. The key determines the company; the company slug is absent from v1 resource URLs.",
       "An eligible company owner or admin manages keys through /api/lineledger/companies/{slug}/api-keys using a staff bearer token. Issuing and revoking require recent password confirmation. Issue with POST and revoke with DELETE at the key’s ID.",
-      "Send the key in Authorization: Bearer or X-Api-Key. Grant only the abilities the client needs and store the returned plaintext securely. Issue a replacement and update the consumer before revoking the old key.",
+      "Send the key in Authorization: Bearer or X-Api-Key. Grant only the abilities the client needs and store the returned plaintext securely. Issue a replacement and update the consumer before revoking the old key. A key also stops working when the person who issued it leaves the company or is no longer an owner or admin.",
       "Use /mcp (API keys) or /mcp/{company} (OAuth) for the unified MCP server, which includes read tools, resources, prompts, and—when enabled and permitted—write proposal tools. Dedicated read-only (/mcp/business) and write-only (/mcp/business-actions) endpoints also remain available. Review the company and permissions during consent. Access tokens last 15 minutes and rotating refresh tokens expire after 30 days of inactivity.",
       "For an OAuth connection, add a custom connector in your MCP client with https://your-tally-host/mcp/{company}. Replace your-tally-host with your Juniper Tally host and {company} with the slug from your company’s URL. Choose automatic client registration if prompted, then sign in to Juniper Tally and approve access. Manage the connection under Settings → Authorized apps.",
       "Proposed writes need the server’s MCP write switch and the owner’s company switch. Review the proposed document before explicitly confirming it. Proposals expire after 24 hours."
@@ -678,7 +678,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Send the key in Authorization: Bearer or X-Api-Key. Grant only the abilities the client needs and store the returned plaintext securely. Issue a replacement and update the consumer before revoking the old key."
+        "text": "Send the key in Authorization: Bearer or X-Api-Key. Grant only the abilities the client needs and store the returned plaintext securely. Issue a replacement and update the consumer before revoking the old key. A key also stops working when the person who issued it leaves the company or is no longer an owner or admin."
       },
       {
         "type": "heading",
@@ -719,7 +719,7 @@ export const docPages: DocPage[] =
       "Out of the box the importer is fully deterministic — it reads and matches your statement on your own server, and nothing leaves it. The person who runs your server can turn on an optional AI assist for statement import, and then parts of your statement go to the AI service. For a CSV or Excel file the app cannot map on its own, only the column headings and a small sample of rows (15 by default) are sent, to work out which column is which; the file itself is still read on your server, and if the AI service is briefly unreachable you simply map the columns by hand. For a PDF your server cannot read — secured, scanned, or in a layout it does not recognise — the whole PDF is sent, so the AI can pull out every transaction. The AI category guess on the review screen has its own switches: it runs only when the server’s receipt-reading AI is on and your organization has turned on Read receipts automatically under Settings → Inbox email (see\n Inbox ). It sends the description of every new line that your bank rules and history left without a category, along with your account codes and names, and marks each pick “Suggested by AI — please confirm.”",
       "The review screen lists every transaction the file contained with a status badge, so you can see at a glance what the app did with each one before you commit anything:",
       "Once a line has a category (and vendor), select the lightning-bolt Always do this button beside it. The app writes a bank rule for that payee — matching on the payee part of the description, so next month’s reference number or date does not matter — and pre-fills it the same way on every future import. The rule appears under Bank rules, where you can rename it, tune the pattern, or turn it off.",
-      "PDF statements are supported, but they need a little more from the server. When the poppler toolkit is installed the app uses it to read the PDF’s layout accurately; otherwise it falls back to a pure-PHP reader. When your server cannot read a PDF’s transactions itself — a secured or scanned (image-only) file, or a layout it does not recognise — what happens next depends on the AI assist. With it on, the whole PDF goes to the AI service to read (see the note above). With it off, or when the AI cannot read the file either, the import stops with a “We could not read this statement” message that says why; for a secured or scanned file with the AI assist off, it suggests enabling AI extraction — something only the person who runs your server can do — or uploading the CSV or OFX export instead. The file is read the moment you upload it, so nothing waits on a background worker.",
+      "PDF statements are supported, but they need a little more from the server. When the poppler toolkit is installed the app uses it to read the PDF’s layout accurately; without it, PDF uploads are refused and you can use a CSV or OFX export instead. When your server cannot read a PDF’s transactions itself — a secured or scanned (image-only) file, or a layout it does not recognise — what happens next depends on the AI assist. With it on, the whole PDF goes to the AI service to read (see the note above). With it off, or when the AI cannot read the file either, the import stops with a “We could not read this statement” message that says why; for a secured or scanned file with the AI assist off, it suggests enabling AI extraction — something only the person who runs your server can do — or uploading the CSV or OFX export instead. The file is read the moment you upload it, so nothing waits on a background worker.",
       "A bank rule categorizes an imported transaction automatically when its description matches a pattern you set — so the coffee-shop charge that lands every week is filed to the same expense account without you choosing it each time. A rule can also name the vendor, so the line is recorded as an expense to that vendor rather than a bare journal entry. Rules only suggest; they never post anything on their own, so you stay in control. Open the Bank register and choose Bank rules from the Actions menu.",
       "To create a bank rule:",
       "Rules apply to imported lines your books do not already have. The first active rule that matches, in priority order, wins and pre-fills the category — you still confirm the line before anything posts. When two rules share a priority, the more specific one wins (Equals, then Same payee, Starts with, Contains, Regex). Editing a rule never touches transactions you already categorized. Rules you create with Always do this on the import or For Review screens are listed here too.",
@@ -748,7 +748,7 @@ export const docPages: DocPage[] =
       "Each Amount cell on the check is a quick calculator with + − × ÷. Type an expression like 1050+52.50 or 3*149.99, watch the tape pop up showing each operation, and press Enter to commit the final value. Handy when you are splitting a single check across several expense lines and only know the line totals. It works the same on deposit lines, transfer amounts, and every other dollar cell in the app.",
       "Open the check and choose Actions → Print check. A PDF opens in a new tab, laid out for standard letter-size voucher checks — the check on top and two stubs below, as sold for QuickBooks and other Intuit-compatible stock. The date prints in the eight-box comb in year-month-day order with a Y Y Y Y M M D D legend beneath it, the amount in words is guarded by five stars, the payee’s address block sits under the name for a window envelope, and each stub lists the lines with the account name and description.",
       "To line the print up with your stock:",
-      "By default the PDF also draws the static DATE and MEMO labels and the Y Y Y Y M M D D legend under the date comb, which is what you want on blank paper or for an archive copy. If your stock already carries them, ask the person who runs your server to switch them off. There is no setting for this in the app: it lives in the config/cheque.php file on the server, where draw_static_labels set to false leaves the labels off, and date_comb_format (Ymd, year-month-day, by default) sets the order of the eight date digits — the legend follows it. If the server caches its configuration, a change takes effect only once that cache is rebuilt.",
+      "By default the PDF also draws the static DATE and MEMO labels and the Y Y Y Y M M D D legend under the date comb, which is what you want on blank paper or for an archive copy. If your stock already carries them, ask the person who runs your server to switch them off. There is no setting for this in the app: the server reads it from the CHEQUE_DRAW_STATIC_LABELS environment variable, where false leaves the labels off. The date digits are always year, month, day.",
       "To correct a posted check:",
       "Reposting an edited check rebuilds the lines on the same journal entry it originally created — no new entry, no void-and-replace, and the audit trail records the before and after. If either the old or the new date falls inside a closed period, a filed sales-tax period, or a completed reconciliation, the app blocks the change until you undo that lock. To retire a check altogether rather than correct it, open it and choose Actions → Void, which posts a reversing entry.",
       "If a teammate already has a check, deposit, transfer, or bank rule open for editing, you see who is editing instead of the form, and actions such as voiding or posting wait until they are done. Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released.",
@@ -773,12 +773,12 @@ export const docPages: DocPage[] =
       "Under Amount columns, choose One signed amount or Separate money in / out.",
       "Pick the Date column and the Description column.",
       "Pick the Amount column (or the Money out (debit) and Money in (credit) columns), and the optional Running balance column.",
-      "Set the Date format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.",
+      "Set the Date format to match the file. When every date could be read two ways, such as 01/05/2026, the app stops here and asks, with the columns it detected already filled in. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.",
       "Optionally tick Remember this mapping, name it (for example “BMO Checking CSV”), and select Apply mapping.",
       "Matched — the line already exists in your books; importing will clear it on the reconciliation. Choose Don’t clear to leave it untouched.",
-      "Unmatched — a transaction the file has but your books do not. Pick a category in the Add to… selector and the badge changes to Add — the app posts the line for you when you import — or select Skip to ignore it (the badge reads Ignored, and Undo brings it back). The summary bar counts these picked lines as “to add”. Choosing a vendor records the line as an Expense to that vendor; if the vendor has an open bill for the same amount you can choose Pay bill instead, which records a bill payment — or select Pay bills… to settle several open bills (or a reimbursement owed to an employee) with the one payment; the amounts you apply must add up to the transaction, and a bill may be paid in part. Picking a vendor with a default expense account or tax code fills them in for you; picking one without remembers what you choose as that vendor’s defaults.",
+      "Unmatched — a transaction the file has but your books do not. Pick a category in the Add to… selector and the badge changes to Add — the app posts the line for you when you import — or select Skip to ignore it (the badge reads Ignored, and Undo brings it back). The summary bar counts these picked lines as “to add”. Choosing a vendor records the line as an Expense to that vendor; if the vendor has an open bill for the same amount you can choose Pay bill instead, which records a bill payment — or select Pay bills… to settle several open bills (or a reimbursement owed to an employee) with the one payment; the amounts you apply must add up to the transaction, and a bill may be paid in part. Money in works the same way: choose the customer and apply the deposit to one or more open invoices. The amounts must add up to the whole deposit. Picking a vendor with a default expense account or tax code fills them in for you; picking one without remembers what you choose as that vendor’s defaults.",
       "Suggested — the app has filled in the category (and vendor, when it knows one) from how you categorized the same payee before, from a bank rule, or from AI, and tells you which. Nothing posts until you Confirm the line. If you try to import with unconfirmed suggestions, the app asks whether to confirm them all or leave them waiting in For Review.",
-      "Possible match — a likely match to a transaction already in your books that the app is not certain about. Confirm it to treat it as matched, or Skip.",
+      "Possible match — a likely match to a transaction already in your books that the app is not certain about. Confirm it to treat it as matched, or Skip. It can’t be added as a new entry until you decide, so the money is never counted twice. Lines left undecided wait in For Review, where the choices are Confirm match and Not a match.",
       "Duplicate — a line that is already accounted for; it is skipped automatically so you never import it twice.",
       "From the Bank register, choose Actions → Bank rules, then select New rule.",
       "Give it a Rule name you will recognize.",
@@ -787,7 +787,7 @@ export const docPages: DocPage[] =
       "Set a Priority if you have overlapping rules — lower numbers win first — and leave Active on.",
       "Select Save.",
       "Open For Review. Narrow to one account with the Account selector if you like.",
-      "For each line, pick a Category, optionally the Vendor it was paid to (money in: the customer) and the tax included in the amount, then select Accept — or Confirm, when the app has pre-filled the line for you — to post it. When the vendor has open bills, a selector under the Category lets you choose Pay bill (one bill for the same amount) instead of Record as expense. To settle several bills, or an employee’s reimbursement, select the document icon in the Actions column — its tooltip reads “Pay one or more open bills with this transaction”.",
+      "For each line, pick a Category, optionally the Vendor it was paid to (money in: the customer) and the tax included in the amount, then select Accept — or Confirm, when the app has pre-filled the line for you — to post it. When the vendor has open bills, a selector under the Category lets you choose Pay bill (one bill for the same amount) instead of Record as expense. To settle several bills, or an employee’s reimbursement, select the document icon in the Actions column — its tooltip reads “Pay one or more open bills with this transaction”. For money in from a customer, choose Apply to invoices… to record it as their payment.",
       "Select Split to divide one transaction across several categories, each part with its own tax if needed — the parts must add up to the total before you can save. A split outflow is recorded as an expense to the vendor chosen on the row.",
       "Select Exclude to set aside a line you do not want on the books; flip the Excluded toggle to see excluded lines and Include them again.",
       "Tick several lines and use the bulk bar to Categorize them all at once — optionally to one vendor — or Exclude them.",
@@ -838,7 +838,9 @@ export const docPages: DocPage[] =
       "General Ledger — every posting against a bank account over a date range.",
       "Cash Flow — how cash moved in and out across the period.",
       "Cash Flow Forecast — where your cash is headed over the next quarter, counting outstanding checks and deposits in transit.",
-      "Cash on Hand — every bank and undeposited-funds account that makes up your cash balance."
+      "Cash on Hand — every bank and undeposited-funds account that makes up your cash balance.",
+      "Imported the wrong file, or into the wrong account? Open the Import statement screen, find the file in the list of imports and select Undo. Every entry the import added is voided on its own date, and its lines are unticked from any open reconciliation. Entries that were already in your books stay. The import stays in the list as Undone, and you can import the file again.",
+      "The whole undo is refused if it would change a locked period, a filed sales tax return or a finished reconciliation. Fix that first, then try again. Expenses that began as Inbox receipts are kept and go back to being unmatched."
     ],
     "blocks": [
       {
@@ -917,7 +919,7 @@ export const docPages: DocPage[] =
           "Under Amount columns, choose One signed amount or Separate money in / out.",
           "Pick the Date column and the Description column.",
           "Pick the Amount column (or the Money out (debit) and Money in (credit) columns), and the optional Running balance column.",
-          "Set the Date format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.",
+          "Set the Date format to match the file. When every date could be read two ways, such as 01/05/2026, the app stops here and asks, with the columns it detected already filled in. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.",
           "Optionally tick Remember this mapping, name it (for example “BMO Checking CSV”), and select Apply mapping."
         ]
       },
@@ -946,9 +948,9 @@ export const docPages: DocPage[] =
         "ordered": false,
         "items": [
           "Matched — the line already exists in your books; importing will clear it on the reconciliation. Choose Don’t clear to leave it untouched.",
-          "Unmatched — a transaction the file has but your books do not. Pick a category in the Add to… selector and the badge changes to Add — the app posts the line for you when you import — or select Skip to ignore it (the badge reads Ignored, and Undo brings it back). The summary bar counts these picked lines as “to add”. Choosing a vendor records the line as an Expense to that vendor; if the vendor has an open bill for the same amount you can choose Pay bill instead, which records a bill payment — or select Pay bills… to settle several open bills (or a reimbursement owed to an employee) with the one payment; the amounts you apply must add up to the transaction, and a bill may be paid in part. Picking a vendor with a default expense account or tax code fills them in for you; picking one without remembers what you choose as that vendor’s defaults.",
+          "Unmatched — a transaction the file has but your books do not. Pick a category in the Add to… selector and the badge changes to Add — the app posts the line for you when you import — or select Skip to ignore it (the badge reads Ignored, and Undo brings it back). The summary bar counts these picked lines as “to add”. Choosing a vendor records the line as an Expense to that vendor; if the vendor has an open bill for the same amount you can choose Pay bill instead, which records a bill payment — or select Pay bills… to settle several open bills (or a reimbursement owed to an employee) with the one payment; the amounts you apply must add up to the transaction, and a bill may be paid in part. Money in works the same way: choose the customer and apply the deposit to one or more open invoices. The amounts must add up to the whole deposit. Picking a vendor with a default expense account or tax code fills them in for you; picking one without remembers what you choose as that vendor’s defaults.",
           "Suggested — the app has filled in the category (and vendor, when it knows one) from how you categorized the same payee before, from a bank rule, or from AI, and tells you which. Nothing posts until you Confirm the line. If you try to import with unconfirmed suggestions, the app asks whether to confirm them all or leave them waiting in For Review.",
-          "Possible match — a likely match to a transaction already in your books that the app is not certain about. Confirm it to treat it as matched, or Skip.",
+          "Possible match — a likely match to a transaction already in your books that the app is not certain about. Confirm it to treat it as matched, or Skip. It can’t be added as a new entry until you decide, so the money is never counted twice. Lines left undecided wait in For Review, where the choices are Confirm match and Not a match.",
           "Duplicate — a line that is already accounted for; it is skipped automatically so you never import it twice."
         ]
       },
@@ -968,7 +970,21 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "Reading a PDF statement",
-        "text": "PDF statements are supported, but they need a little more from the server. When the poppler toolkit is installed the app uses it to read the PDF’s layout accurately; otherwise it falls back to a pure-PHP reader. When your server cannot read a PDF’s transactions itself — a secured or scanned (image-only) file, or a layout it does not recognise — what happens next depends on the AI assist. With it on, the whole PDF goes to the AI service to read (see the note above). With it off, or when the AI cannot read the file either, the import stops with a “We could not read this statement” message that says why; for a secured or scanned file with the AI assist off, it suggests enabling AI extraction — something only the person who runs your server can do — or uploading the CSV or OFX export instead. The file is read the moment you upload it, so nothing waits on a background worker."
+        "text": "PDF statements are supported, but they need a little more from the server. When the poppler toolkit is installed the app uses it to read the PDF’s layout accurately; without it, PDF uploads are refused and you can use a CSV or OFX export instead. When your server cannot read a PDF’s transactions itself — a secured or scanned (image-only) file, or a layout it does not recognise — what happens next depends on the AI assist. With it on, the whole PDF goes to the AI service to read (see the note above). With it off, or when the AI cannot read the file either, the import stops with a “We could not read this statement” message that says why; for a secured or scanned file with the AI assist off, it suggests enabling AI extraction — something only the person who runs your server can do — or uploading the CSV or OFX export instead. The file is read the moment you upload it, so nothing waits on a background worker."
+      },
+      {
+        "type": "heading",
+        "text": "Undo an import"
+      },
+      {
+        "type": "paragraph",
+        "text": "Imported the wrong file, or into the wrong account? Open the Import statement screen, find the file in the list of imports and select Undo. Every entry the import added is voided on its own date, and its lines are unticked from any open reconciliation. Entries that were already in your books stay. The import stays in the list as Undone, and you can import the file again."
+      },
+      {
+        "type": "callout",
+        "kind": "note",
+        "heading": "When undo is refused",
+        "text": "The whole undo is refused if it would change a locked period, a filed sales tax return or a finished reconciliation. Fix that first, then try again. Expenses that began as Inbox receipts are kept and go back to being unmatched."
       },
       {
         "type": "heading",
@@ -1023,7 +1039,7 @@ export const docPages: DocPage[] =
         "ordered": true,
         "items": [
           "Open For Review. Narrow to one account with the Account selector if you like.",
-          "For each line, pick a Category, optionally the Vendor it was paid to (money in: the customer) and the tax included in the amount, then select Accept — or Confirm, when the app has pre-filled the line for you — to post it. When the vendor has open bills, a selector under the Category lets you choose Pay bill (one bill for the same amount) instead of Record as expense. To settle several bills, or an employee’s reimbursement, select the document icon in the Actions column — its tooltip reads “Pay one or more open bills with this transaction”.",
+          "For each line, pick a Category, optionally the Vendor it was paid to (money in: the customer) and the tax included in the amount, then select Accept — or Confirm, when the app has pre-filled the line for you — to post it. When the vendor has open bills, a selector under the Category lets you choose Pay bill (one bill for the same amount) instead of Record as expense. To settle several bills, or an employee’s reimbursement, select the document icon in the Actions column — its tooltip reads “Pay one or more open bills with this transaction”. For money in from a customer, choose Apply to invoices… to record it as their payment.",
           "Select Split to divide one transaction across several categories, each part with its own tax if needed — the parts must add up to the total before you can save. A split outflow is recorded as an expense to the vendor chosen on the row.",
           "Select Exclude to set aside a line you do not want on the books; flip the Excluded toggle to see excluded lines and Include them again.",
           "Tick several lines and use the bulk bar to Categorize them all at once — optionally to one vendor — or Exclude them."
@@ -1281,7 +1297,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "Labels on pre-printed stock",
-        "text": "By default the PDF also draws the static DATE and MEMO labels and the Y Y Y Y M M D D legend under the date comb, which is what you want on blank paper or for an archive copy. If your stock already carries them, ask the person who runs your server to switch them off. There is no setting for this in the app: it lives in the config/cheque.php file on the server, where draw_static_labels set to false leaves the labels off, and date_comb_format (Ymd, year-month-day, by default) sets the order of the eight date digits — the legend follows it. If the server caches its configuration, a change takes effect only once that cache is rebuilt."
+        "text": "By default the PDF also draws the static DATE and MEMO labels and the Y Y Y Y M M D D legend under the date comb, which is what you want on blank paper or for an archive copy. If your stock already carries them, ask the person who runs your server to switch them off. There is no setting for this in the app: the server reads it from the CHEQUE_DRAW_STATIC_LABELS environment variable, where false leaves the labels off. The date digits are always year, month, day."
       },
       {
         "type": "paragraph",
@@ -1756,12 +1772,12 @@ export const docPages: DocPage[] =
       "Employees have a portal of their own, at a separate /my-pay address, for pay stubs and tax slips. It is covered on the\n Employee portal page; everything below is about customers.",
       "Open the company’s /pay/{company} URL, enter the customer email, and request a code. Enter the code from the email to access the linked company and contact. A generic response avoids confirming whether the address is enrolled.",
       "A document email can take the customer to the portal. Use the emailed-code sign-in when the page requests authentication. The customer sees only records for their linked contact.",
-      "After signing in, the customer lands on a dashboard headed “Hello,” and their name. It shows their Total due — the sum of every open invoice — a Pay now button whenever that total is above zero, a View statement button, and a table of their open invoices with the Invoice number, Date, Due, Total, and Balance of each, plus a PDF button on every row. Invoices paid in full drop off the list, and a customer who owes nothing sees “You have no open invoices. Thank you!”",
+      "After signing in, the customer lands on a dashboard headed “Hello,” and their name. It shows their Total due — what they owe after any unused credit, with a separate total for each currency — a Pay now button whenever that total is above zero, a View statement button, and a table of their open invoices with the Invoice number, Date, Due, Total, and Balance of each, plus a PDF button on every row. Invoices paid in full drop off the list, and a customer who owes nothing sees “You have no open invoices. Thank you!”",
       "View statement opens the Account statement: every invoice, credit memo, and payment on the customer’s account in date order, with the Opening balance at the top, a running Balance on each row, and the Closing balance at the bottom. It is built by the same engine as the Contact statement your staff run under Reports, so the figures always agree. The on-screen table is trimmed: it shows Date, Type, Doc #, Debit, Credit, and Balance, and leaves out the Rep and Memo columns of the staff report. The range starts on 1 January of the current year and ends today; the customer changes the Start and End dates (a click anywhere in either field opens the calendar) and the table refreshes as they do. Download PDF saves the same date range as a PDF, and Back returns to the dashboard.",
       "Download PDF does not copy the on-screen table. It uses the staff Contact statement’s PDF layout: it adds a Memo column, labels the running column Running, and adds a Period totals row above the Closing balance. Only the Rep column is left out. The memo is each entry’s posting memo. For invoices and receipts that is an automatic line such as “Invoice INV-000003 — Northwind Traders”, but a journal entry you post against the customer shows its memo exactly as you typed it. Write those memos on the assumption that the customer will read them.",
       "You do not have to wait for customers to look. Select Statement… on a customer’s row in the Customers list (or click their Open balance) to open their Customer statement page, choose Open invoices or Account activity, the period and the columns, then select Email… and Send. The email carries the PDF exactly as previewed plus a View statement online button that signs the customer straight into the portal statement above — the live, running-balance view, whichever PDF style you attached. The statement page is described in full on the\n Customers page.",
       "The link in an invoice or reminder email opens that invoice’s own page, headed with its number and its Issued and Due dates. It lists each line’s Description, Qty, Unit price, and Amount, then the Subtotal, Tax, Total, and the Balance due. PDF opens the invoice PDF in the browser for viewing or saving, Back goes to the dashboard, and — when online payments are on and the invoice still has a balance — Pay now starts a card payment. If you bill in stages, the page also shows the Payment schedule with each milestone’s label, due date, amount, and status, and any payment instructions you have set appear under a “How to pay” heading for as long as the invoice has a balance.",
-      "For a supported USD invoice, a customer can pay through Stripe-hosted Checkout when the company is connected. Check the updated invoice and posted receipt after payment completes.",
+      "For a supported USD invoice, a customer can pay through Stripe-hosted Checkout when the company is connected. Checkout charges the open invoices in full, even when the customer has unused credit, and the page tells them so. Check the updated invoice and posted receipt after payment completes.",
       "Only the organization’s owner can connect Stripe. Open Settings → Organizations, select Edit organization (the pencil) on your organization, and scroll to the Online payments section — “Connect Stripe so customers can pay invoices by card in the payment portal.” While nothing is linked it reads “Not connected.” The wider settings page is described under\n Online payments (Stripe) on the Settings page.",
       "To connect Stripe:",
       "Connecting also sets up everything the receipts need — a “Stripe Clearing” current-asset account, a “Merchant Processing Fees” expense account, and a “Card (Stripe)” payment method — so card receipts post cleanly with no extra setup. Select Disconnect in the same place to turn online payments back off. It takes effect at once, with no confirmation step: the page reloads with the section reading “Not connected.” again, and receipts already posted are untouched.",
@@ -1808,7 +1824,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "After signing in, the customer lands on a dashboard headed “Hello,” and their name. It shows their Total due — the sum of every open invoice — a Pay now button whenever that total is above zero, a View statement button, and a table of their open invoices with the Invoice number, Date, Due, Total, and Balance of each, plus a PDF button on every row. Invoices paid in full drop off the list, and a customer who owes nothing sees “You have no open invoices. Thank you!”"
+        "text": "After signing in, the customer lands on a dashboard headed “Hello,” and their name. It shows their Total due — what they owe after any unused credit, with a separate total for each currency — a Pay now button whenever that total is above zero, a View statement button, and a table of their open invoices with the Invoice number, Date, Due, Total, and Balance of each, plus a PDF button on every row. Invoices paid in full drop off the list, and a customer who owes nothing sees “You have no open invoices. Thank you!”"
       },
       {
         "type": "list",
@@ -1868,7 +1884,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "For a supported USD invoice, a customer can pay through Stripe-hosted Checkout when the company is connected. Check the updated invoice and posted receipt after payment completes."
+        "text": "For a supported USD invoice, a customer can pay through Stripe-hosted Checkout when the company is connected. Checkout charges the open invoices in full, even when the customer has unused credit, and the page tells them so. Check the updated invoice and posted receipt after payment completes."
       },
       {
         "type": "heading",
@@ -1943,7 +1959,7 @@ export const docPages: DocPage[] =
       "To create an invoice:",
       "Every amount field on the invoice form doubles as a quick calculator with + − × ÷. Start typing math — for example 100*1.13 or 250/4 — and a tape pops up showing each operation. Press Enter (or click away) to commit the final value into the field. It works the same on credit memos, receipts, bills, checks, and every other dollar cell in the app.",
       "A draft stays out of your books, and you can open it and change it as often as you like. There is no Delete option for a draft invoice in the app, so a draft you no longer need stays on the Invoices list with its Draft badge. Posting locks the amounts into your books and assigns the invoice its place on your reports and the customer’s statement.",
-      "Posting an invoice debits Accounts Receivable for the total and credits your revenue accounts, with any sales tax broken out to its own account. If a line uses an inventory-tracked item, posting also reduces that item’s quantity on hand and books its cost to cost-of-goods-sold — so your profit is recorded the moment you sell.",
+      "Posting an invoice debits Accounts Receivable for the total and credits your revenue accounts, with any sales tax broken out to its own account. If a line uses an inventory-tracked item, posting also reduces that item’s quantity on hand and books its cost to cost-of-goods-sold — so your profit is recorded the moment you sell. An invoice that comes to $0.00 can be posted too, and shows as paid.",
       "To send or print an invoice:",
       "Everyone on the To, CC, and BCC lines receives the same email — your message, the PDF, and the View & pay invoice button — so copy only people who should be able to open the invoice online. Tick “CC my business email” to copy yourself. The Replies go to box shows where customer replies will land; it is read-only in the dialog and changes under Settings → Invoices. The Message starts from the default message set there too, and you can edit it for this send. A posted invoice shows its status, a link to the journal entry it created, and a running Balance due as payments come in.",
       "When an invoice mixes more than one tax code — say GST on some lines and a GST-plus-PST combination on others — the totals list each tax on its own line with its rate, instead of lumping everything into a single “Tax” amount. The posted invoice and its PDF then match exactly what each tax authority expects.",
@@ -1951,7 +1967,7 @@ export const docPages: DocPage[] =
       "If you brought your books in from another system, an invoice can show a balance that a journal entry posted straight to Accounts Receivable already paid off. Choose Close settled balance from the invoice’s Actions menu to clear it without posting anything new. The Open Invoices report offers the same thing for many invoices at once as “Close ledger-settled”.",
       "The invoice and credit memo forms ship with a lean default layout, but a long list of optional fields and line columns is one click away. Turn on only the ones Demo Company Inc. actually uses so the rest of the team is not staring at empty boxes.",
       "To change which fields and columns appear:",
-      "The Fields menu is split into two groups. Header fields cover Terms, Template (on a new invoice only), Sales rep (when the organization tracks employees), Customer PO #, Ship date, Ship via, FOB, Tracking #, Memo, and the message displayed on the invoice. Line columns cover Item, Qty, Service date, Discount, Markup, Tax, Account, Class and Location (when the organization tracks them), and a whole-document discount. A per-line discount is entered as a percentage in the Disc % column, so turn the Discount column on when you need it. The credit memo form’s Fields menu is slimmer — Sales rep, Memo, and the message in the header; Item, Qty, Tax, Service date, and Account for the lines — and its Disc % column is always shown, since a credit memo is neither shipped nor due.",
+      "The Fields menu is split into two groups. Header fields cover Terms, Template (on a new invoice only), Sales rep (when the organization tracks employees), Customer PO #, Ship date, Ship via, FOB, Tracking #, Memo, and the message displayed on the invoice. Line columns cover Item, Qty, Service date, Discount, Markup, Tax, Account, Class and Location (when the organization tracks them), and a whole-document discount. A whole-document discount is spread over the lines before tax, so it lowers the sales tax as well. A per-line discount is entered as a percentage in the Disc % column, so turn the Discount column on when you need it. The credit memo form’s Fields menu is slimmer — Sales rep, Memo, and the message in the header; Item, Qty, Tax, Service date, and Account for the lines — and its Disc % column is always shown, since a credit memo is neither shipped nor due.",
       "A single invoice can be collected in stages — a deposit up front, progress payments through a project, or a balance on completion. The payment schedule on an invoice lets you spell out those milestones so you and the customer both know what is due and when. It is available on any invoice that has not been voided, drafts included.",
       "To set up a payment schedule:",
       "Each milestone shows a status: Requested until it is covered, or Paid once enough payments have landed against the invoice. Paid is worked out automatically from the payments applied to the invoice — you never mark a milestone paid by hand. To drop a milestone, select Edit, remove its row with the trash button, and select Save schedule: the milestone is deleted outright.",
@@ -2187,7 +2203,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "What posting does to your books",
-        "text": "Posting an invoice debits Accounts Receivable for the total and credits your revenue accounts, with any sales tax broken out to its own account. If a line uses an inventory-tracked item, posting also reduces that item’s quantity on hand and books its cost to cost-of-goods-sold — so your profit is recorded the moment you sell."
+        "text": "Posting an invoice debits Accounts Receivable for the total and credits your revenue accounts, with any sales tax broken out to its own account. If a line uses an inventory-tracked item, posting also reduces that item’s quantity on hand and books its cost to cost-of-goods-sold — so your profit is recorded the moment you sell. An invoice that comes to $0.00 can be posted too, and shows as paid."
       },
       {
         "type": "paragraph",
@@ -2266,7 +2282,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The Fields menu is split into two groups. Header fields cover Terms, Template (on a new invoice only), Sales rep (when the organization tracks employees), Customer PO #, Ship date, Ship via, FOB, Tracking #, Memo, and the message displayed on the invoice. Line columns cover Item, Qty, Service date, Discount, Markup, Tax, Account, Class and Location (when the organization tracks them), and a whole-document discount. A per-line discount is entered as a percentage in the Disc % column, so turn the Discount column on when you need it. The credit memo form’s Fields menu is slimmer — Sales rep, Memo, and the message in the header; Item, Qty, Tax, Service date, and Account for the lines — and its Disc % column is always shown, since a credit memo is neither shipped nor due."
+        "text": "The Fields menu is split into two groups. Header fields cover Terms, Template (on a new invoice only), Sales rep (when the organization tracks employees), Customer PO #, Ship date, Ship via, FOB, Tracking #, Memo, and the message displayed on the invoice. Line columns cover Item, Qty, Service date, Discount, Markup, Tax, Account, Class and Location (when the organization tracks them), and a whole-document discount. A whole-document discount is spread over the lines before tax, so it lowers the sales tax as well. A per-line discount is entered as a percentage in the Disc % column, so turn the Discount column on when you need it. The credit memo form’s Fields menu is slimmer — Sales rep, Memo, and the message in the header; Item, Qty, Tax, Service date, and Account for the lines — and its Disc % column is always shown, since a credit memo is neither shipped nor due."
       },
       {
         "type": "figure",
@@ -3184,6 +3200,7 @@ export const docPages: DocPage[] =
     "paragraphs": [
       "Open the employee portal for your company. Use the emailed code or the company-scoped password if it was enabled for your contact. Portal access is separate from the staff workspace.",
       "Pay History shows your posted pay statements with period, gross pay, deductions and net pay.",
+      "Your employer can also email you a statement as a PDF. It goes to the email address on your employee record.",
       "Use the portal time and time-off pages to review or submit records when those workflows are enabled for the company."
     ],
     "blocks": [
@@ -3202,6 +3219,10 @@ export const docPages: DocPage[] =
       {
         "type": "paragraph",
         "text": "Pay History shows your posted pay statements with period, gross pay, deductions and net pay."
+      },
+      {
+        "type": "paragraph",
+        "text": "Your employer can also email you a statement as a PDF. It goes to the email address on your employee record."
       },
       {
         "type": "heading",
@@ -3542,7 +3563,7 @@ export const docPages: DocPage[] =
       "Converting is one-way and permanent. The estimate stays Converted and cannot be converted a second time — not even if the invoice or sales order it became is later voided or removed through the API. To bill the same quote again, create a new invoice.",
       "Estimates are not emailed from inside the app. To send one to a customer, print it to a PDF and attach that to your own email.",
       "To print an estimate:",
-      "The printed estimate carries an ESTIMATE title with the Date and Estimate #, Bill To and Ship To boxes filled from the customer’s billing and shipping addresses, and a strip showing Terms, Valid Until (the Expires on date), P.O. #, and Rep. The lines list the Description, Price Each, and Amount, followed by the Subtotal, one row per tax code with its rate, and the Total. A service date or line discount prints in small text under its line. The footer prints your GST/HST number, the Customer message, and the footer message.",
+      "The printed estimate carries an ESTIMATE title with the Date and Estimate #, Bill To and Ship To boxes filled from the customer’s billing and shipping addresses, and a strip showing Terms, Valid Until (the Expires on date), P.O. #, and Rep. The lines list the Description, Price Each, and Amount, followed by the Subtotal, one row per tax code with its rate, and the Total. A service date or line discount prints in small text under its line. The footer prints your tax registration number, the Customer message, and the footer message.",
       "The printed estimate shares its look with your invoices. Settings → Invoices controls the header — whether the document logo, name, legal name, address, phone, email, and website print — plus the optional Qty, Item, and Tax line columns, whether the tax registration number prints, and the footer message. Description, Price Each, and Amount always print. The logo itself is the Document logo on the organization’s edit page under Settings → Organizations.",
       "There is no Delete action — mark an estimate Rejected instead, and it stays on file with its history. Estimates are not sent by email from the app, do not appear in the Customer portal, and are not available through the API; invoices do all three.",
       "Open Sales → Estimates, then select New estimate in the top-right corner.",
@@ -3777,7 +3798,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "The printed estimate carries an ESTIMATE title with the Date and Estimate #, Bill To and Ship To boxes filled from the customer’s billing and shipping addresses, and a strip showing Terms, Valid Until (the Expires on date), P.O. #, and Rep. The lines list the Description, Price Each, and Amount, followed by the Subtotal, one row per tax code with its rate, and the Total. A service date or line discount prints in small text under its line. The footer prints your GST/HST number, the Customer message, and the footer message."
+        "text": "The printed estimate carries an ESTIMATE title with the Date and Estimate #, Bill To and Ship To boxes filled from the customer’s billing and shipping addresses, and a strip showing Terms, Valid Until (the Expires on date), P.O. #, and Rep. The lines list the Description, Price Each, and Amount, followed by the Subtotal, one row per tax code with its rate, and the Total. A service date or line discount prints in small text under its line. The footer prints your tax registration number, the Customer message, and the footer message."
       },
       {
         "type": "figure",
@@ -3821,7 +3842,7 @@ export const docPages: DocPage[] =
       "The rest of the workspace — trial balance targets, customer and vendor balances, outstanding checks and deposits — is described under\n Opening balances , and a full QuickBooks conversion under\n Migration .",
       "Open any asset to see everything on one page: its identification, acquisition cost and dates, the three GL accounts, its serial and location details, the depreciation schedule (once a useful life is set), a Disposal section (once it is retired), your Notes, and any files you have attached. Attach the purchase invoice or warranty documents here to keep the paper trail with the record — PDF, images, or Office docs up to 10 MB each. Select Edit to change any of it.",
       "If a teammate already has an asset open for editing, you see who is editing instead of the form, and Archive, Restore, and Delete are refused until they are done. Owners and Admins can take over. See\n Settings → Edit locks \n for how a lock is held and released.",
-      "Juniper Tally can keep an asset depreciating on its own using the straight-line method: it spreads the depreciable base — the cost minus the salvage value — evenly across the useful life you entered. It follows a full-month convention: month one is the calendar month that contains the In-service date, with no proration by day, so an asset placed in service on the 28th still takes a whole month. Each night, Juniper Tally looks for months that have fully ended and drafts the depreciation entry for you, so you no longer have to remember it.",
+      "Juniper Tally can keep an asset depreciating on its own using the straight-line method: it spreads the depreciable base — the cost minus the salvage value — evenly across the useful life you entered. It follows a full-month convention: month one is the calendar month that contains the In-service date, with no proration by day, so an asset placed in service on the 28th still takes a whole month. Each night, Juniper Tally looks for months that have fully ended and drafts the depreciation entry for you, so you no longer have to remember it. If you later change the cost, salvage value or useful life, the value that is left is spread over the months that are left. Post or void any waiting drafts before you sell or retire an asset, because the disposal doesn’t count them.",
       "To turn on automatic depreciation:",
       "Once a useful life is set, the asset’s detail page shows a Depreciation card — badged “Auto-depreciation on” or “Auto-depreciation off” — with Accumulated (as generated), the current Net book value, and a month-by-month schedule. Each row in the schedule carries a status:",
       "Juniper Tally never posts depreciation behind your back. It creates one draft journal entry per month that debits the depreciation expense account and credits the accumulated depreciation account for the month’s amount — bundling every due asset onto the same entry, each line memoed with the asset’s number and name. Nothing reaches your reports until you open that draft and post it. Until then, the asset’s accumulated total and net book value reflect only the months you have already posted.",
@@ -4035,7 +4056,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Juniper Tally can keep an asset depreciating on its own using the straight-line method: it spreads the depreciable base — the cost minus the salvage value — evenly across the useful life you entered. It follows a full-month convention: month one is the calendar month that contains the In-service date, with no proration by day, so an asset placed in service on the 28th still takes a whole month. Each night, Juniper Tally looks for months that have fully ended and drafts the depreciation entry for you, so you no longer have to remember it."
+        "text": "Juniper Tally can keep an asset depreciating on its own using the straight-line method: it spreads the depreciable base — the cost minus the salvage value — evenly across the useful life you entered. It follows a full-month convention: month one is the calendar month that contains the In-service date, with no proration by day, so an asset placed in service on the 28th still takes a whole month. Each night, Juniper Tally looks for months that have fully ended and drafts the depreciation entry for you, so you no longer have to remember it. If you later change the cost, salvage value or useful life, the value that is left is spread over the months that are left. Post or void any waiting drafts before you sell or retire an asset, because the disposal doesn’t count them."
       },
       {
         "type": "paragraph",
@@ -4784,9 +4805,9 @@ export const docPages: DocPage[] =
       "To promote a document:",
       "Every dollar cell on the review screen — the Amount and the tax box on each line — doubles as a calculator with + − × ÷. Type 45.99*3 or 120/4 and a tape shows each step; press Enter or click away to commit the result.",
       "When a document has been read automatically, the app pre-selects a category for the line and a Category suggestion line above the grid explains the pick. It tries four sources in order and uses the first that fits: the Default expense account set on the vendor’s record (“Default category for …”); the account you have used most on that vendor’s recent posted bills and expenses (“You usually file … here”); how you categorized an imported bank line with the same description — the exact wording first (“Matches how you categorized … before”), then the same merchant with reference numbers, dates, and amounts ignored (“Looks like …, which you filed before”); and finally a single AI guess (“Suggested by AI — please confirm”). Change the account whenever the pick is off — a suggestion never posts anything on its own. With reading off, the first expense account in your chart is pre-selected instead and you choose the right one.",
-      "If the same supplier keeps landing in the wrong account, fix it once at the source: open Purchases → Vendors, edit the vendor, and set Default expense account under More details. That default outranks every other suggestion for that vendor on the review screen from then on (it does not pre-fill a bill you start by hand). See\n Vendors .",
+      "If the same supplier keeps landing in the wrong account, fix it once at the source: open Purchases → Vendors, edit the vendor, and set Default expense account under More details. That default outranks every other suggestion for that vendor on the review screen from then on (it also fills empty lines on a bill you start by hand). See\n Vendors .",
       "Creating the draft takes you straight to the new document with a “Draft created. Review and post it when you are ready.” message. The original file rides along automatically and is attached to it, so the receipt and the transaction stay together. Back in the queue the item is marked Promoted with a green badge; it stays listed until you select Dismiss on it, so the queue doubles as a record of what you have already handled.",
-      "Creating a draft bill, expense, or reimbursement from an inbox item never touches the general ledger — it only builds an unposted document for you to check. Your accounts move only when you post that draft afterwards: posting a vendor bill debits the category account (with any recoverable GST/HST broken out to its tax account) and credits Accounts Payable; posting an expense debits the category account and credits the account it was paid from; posting a reimbursement debits the category account and credits Employee Reimbursements Payable.",
+      "Creating a draft bill, expense, or reimbursement from an inbox item never touches the general ledger — it only builds an unposted document for you to check. Your accounts move only when you post that draft afterwards: posting a vendor bill debits the category account (with any recoverable sales tax broken out to its tax account) and credits Accounts Payable; posting an expense debits the category account and credits the account it was paid from; posting a reimbursement debits the category account and credits Employee Reimbursements Payable.",
       "Match a bank transaction is different. When you select Record transaction, the app creates the expense, pays it from the account the statement line belongs to, dates it to the transaction, and posts it on the spot: it debits the category account, breaks any GST out as an input tax credit, and credits that bank or credit-card account. In the same step the statement line is linked to that entry, so it drops out of the For Review feed, and on the Import statement screen it shows a blue Add badge. There is no draft to review afterwards, so check the figures first. A transaction that has already been recorded, or one dated on or before your closing date, is refused.",
       "The Bank transaction list offers only unmatched money-out lines from your imported statements, up to 50 in all: any whose amount equals the total read off the receipt come first, whatever their date, followed by the most recent of the rest, newest first within each group. The line total below must equal the transaction amount exactly; the screen tells you the amount if they differ. If the list is empty, the screen offers an Import a statement link. The For Review feed — from the Bank register, open Actions → Import statement and select Go to For Review at the top — is the other place to categorize the same lines, without a receipt; see\n Banking .",
       "The review form pre-fills with whatever automatic reading found, but your edits always win. Even with reading turned off, the inbox is still useful: it gives you one organized place to keep every receipt waiting to be entered, and promoting it builds the draft and attaches the file in a single step.",
@@ -4986,7 +5007,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "tip",
         "heading": "Teach it where a vendor belongs",
-        "text": "If the same supplier keeps landing in the wrong account, fix it once at the source: open Purchases → Vendors, edit the vendor, and set Default expense account under More details. That default outranks every other suggestion for that vendor on the review screen from then on (it does not pre-fill a bill you start by hand). See\n Vendors ."
+        "text": "If the same supplier keeps landing in the wrong account, fix it once at the source: open Purchases → Vendors, edit the vendor, and set Default expense account under More details. That default outranks every other suggestion for that vendor on the review screen from then on (it also fills empty lines on a bill you start by hand). See\n Vendors ."
       },
       {
         "type": "paragraph",
@@ -4996,7 +5017,7 @@ export const docPages: DocPage[] =
         "type": "callout",
         "kind": "note",
         "heading": "Promoting does not post to your books",
-        "text": "Creating a draft bill, expense, or reimbursement from an inbox item never touches the general ledger — it only builds an unposted document for you to check. Your accounts move only when you post that draft afterwards: posting a vendor bill debits the category account (with any recoverable GST/HST broken out to its tax account) and credits Accounts Payable; posting an expense debits the category account and credits the account it was paid from; posting a reimbursement debits the category account and credits Employee Reimbursements Payable."
+        "text": "Creating a draft bill, expense, or reimbursement from an inbox item never touches the general ledger — it only builds an unposted document for you to check. Your accounts move only when you post that draft afterwards: posting a vendor bill debits the category account (with any recoverable sales tax broken out to its tax account) and credits Accounts Payable; posting an expense debits the category account and credits the account it was paid from; posting a reimbursement debits the category account and credits Employee Reimbursements Payable."
       },
       {
         "type": "callout",
@@ -6905,7 +6926,7 @@ export const docPages: DocPage[] =
       "Your home currency is set when you create the organization, and Settings → Currencies treats it as fixed. The Currency box on Settings → Organizations still lets you pick another two-decimal currency (the Japanese yen and other currencies without cents aren’t offered), but changing it converts nothing — every posted amount keeps the value it was booked at — so leave it alone once the books have any activity. A customer’s or vendor’s currency locks once they have an invoice, bill, receipt, or payment on the books. And a bank or credit-card account’s currency is fixed once the account has activity. Set all three up correctly from the start.\n An organization that already kept its books in a currency without cents, such as the yen, before that rule keeps it and can still save its other settings, but it cannot enable foreign currencies or take card payments, and an organization backup from it cannot be restored.",
       "Settings → Currencies is where you enable the currencies you trade in. The page shows your home currency and lists each foreign currency you have turned on, with the codes of the receivable (AR control) and payable (AP control) accounts it uses and whether it is Active.",
       "To enable a foreign currency:",
-      "Once enabled, a currency appears under Foreign currencies with an Active badge. Select Deactivate to stop offering it on new contacts and accounts; existing transactions are unaffected, but there is no Reactivate button on this page, so deactivate only when you are done with that currency. The list offers the major two-decimal currencies — USD, EUR, GBP, AUD, and the like. Currencies with no decimals or three, such as the Japanese yen, cannot be enabled yet.",
+      "Once enabled, a currency appears under Foreign currencies with an Active badge. Select Deactivate to stop offering it on new contacts and accounts; existing transactions are unaffected. Select Reactivate to offer it again. The list offers the major two-decimal currencies — USD, EUR, GBP, AUD, and the like. Currencies with no decimals or three, such as the Japanese yen, cannot be enabled yet.",
       "The very first time you enable any foreign currency, the app also creates two Other Expense accounts: Exchange Gain or Loss (for realized differences when a foreign invoice or bill settles) and Unrealized Gain or Loss (for period-end revaluation), numbered 7990 and 7991 unless those codes are already taken. Single-currency organizations never see this clutter, and you will not have to create either account by hand.",
       "The Currency box on the customer form (on the Payment & billing tab, shown once a foreign currency is enabled) and on the vendor form lists your home currency plus every active foreign currency. Leave it on the home currency unless that contact bills or pays in another one. Once the contact has an invoice, bill, receipt, or payment — draft or posted — the box is greyed out. The customer form explains “Currency is locked once the customer has transactions.”; the vendor form’s note reads “Currency is locked once a vendor has posted transactions.”, though a draft locks it just the same. Two customers, or two vendors, can only be merged when they share a currency. See\n Customers \n and\n Vendors .",
       "A US-dollar checking account or a credit card billed in euros needs its own account in your chart, denominated in that currency. Once a foreign currency is enabled, the account dialog offers a Currency box for Bank and Credit Card accounts only; every other account stays in your home currency.",
@@ -7007,7 +7028,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Once enabled, a currency appears under Foreign currencies with an Active badge. Select Deactivate to stop offering it on new contacts and accounts; existing transactions are unaffected, but there is no Reactivate button on this page, so deactivate only when you are done with that currency. The list offers the major two-decimal currencies — USD, EUR, GBP, AUD, and the like. Currencies with no decimals or three, such as the Japanese yen, cannot be enabled yet."
+        "text": "Once enabled, a currency appears under Foreign currencies with an Active badge. Select Deactivate to stop offering it on new contacts and accounts; existing transactions are unaffected. Select Reactivate to offer it again. The list offers the major two-decimal currencies — USD, EUR, GBP, AUD, and the like. Currencies with no decimals or three, such as the Japanese yen, cannot be enabled yet."
       },
       {
         "type": "callout",
@@ -7684,7 +7705,11 @@ export const docPages: DocPage[] =
     "paragraphs": [
       "Open Payroll → Employee setup to enter the employee’s pay frequency, rate, vacation policy and recurring items. An employee tax ID is encrypted when saved.",
       "Create a pay run, select employees, enter their hours or regular pay, and review the draft. Net pay is gross pay less explicit deductions. Enter US withholding as explicit deductions.",
-      "Post the pay run to record wages, contributions, deductions and net pay clearing. Payroll checks pay down clearing. Void issued checks before voiding the run."
+      "Post the pay run to record wages, contributions, deductions and net pay clearing. Payroll checks pay down clearing. Void issued checks before voiding the run.",
+      "On a posted pay run, select Email pay statements to send each employee their statement as a PDF, or select Email on one row. Each row shows when it was last emailed, and you can send it again. Employees without a valid email address are listed so you can fix them.",
+      "To send statements automatically, open Settings → Payroll and turn on “Email each employee their pay statement when a pay run is posted”. It is off to begin with. The server also needs outgoing email set up.",
+      "The message shows no pay amounts, but the PDF has no password. If a run is voided before its emails go out, they are not sent.",
+      "People without Payroll access see payroll entries as “Payroll” with a total. Names, memos and net pay stay hidden in the journal, general ledger, search and bank reconciliation. Contact statements and balances, and paychecks imported from QuickBooks, are not hidden."
     ],
     "blocks": [
       {
@@ -7710,6 +7735,32 @@ export const docPages: DocPage[] =
       {
         "type": "paragraph",
         "text": "Post the pay run to record wages, contributions, deductions and net pay clearing. Payroll checks pay down clearing. Void issued checks before voiding the run."
+      },
+      {
+        "type": "heading",
+        "text": "Email pay statements"
+      },
+      {
+        "type": "paragraph",
+        "text": "On a posted pay run, select Email pay statements to send each employee their statement as a PDF, or select Email on one row. Each row shows when it was last emailed, and you can send it again. Employees without a valid email address are listed so you can fix them."
+      },
+      {
+        "type": "paragraph",
+        "text": "To send statements automatically, open Settings → Payroll and turn on “Email each employee their pay statement when a pay run is posted”. It is off to begin with. The server also needs outgoing email set up."
+      },
+      {
+        "type": "callout",
+        "kind": "note",
+        "heading": "What the email contains",
+        "text": "The message shows no pay amounts, but the PDF has no password. If a run is voided before its emails go out, they are not sent."
+      },
+      {
+        "type": "heading",
+        "text": "Who can see payroll"
+      },
+      {
+        "type": "paragraph",
+        "text": "People without Payroll access see payroll entries as “Payroll” with a total. Names, memos and net pay stay hidden in the journal, general ledger, search and bank reconciliation. Contact statements and balances, and paychecks imported from QuickBooks, are not hidden."
       }
     ]
   },
@@ -9346,7 +9397,7 @@ export const docPages: DocPage[] =
       "Select Add line for more than one item, then Save & post to finalize — or Save draft to finish later.",
       "The receipt is dated on or before the organization’s lock date. Closed periods stay closed — move the date forward, or ask an owner or admin to change the lock date.",
       "A sales tax return has already been filed for the period the receipt date falls in, and a line uses one of that agency’s tax codes. Void the return first if the receipt genuinely belongs in that period.",
-      "The receipt has no lines, or its total is zero or less.",
+      "The receipt has no lines, or its total is below zero. A $0.00 receipt can be posted.",
       "A line sells more of an inventory-tracked item than you have on hand. The message names the item, the quantity requested, and the quantity available; receive the stock first, or reduce the quantity.",
       "Print — open a PDF of the receipt in a new tab, headed SALES RECEIPT with a PAID stamp, a Sold To block, and a Total Paid line, ready to hand or email to the customer. Your logo, the tax registration line, and the footer message come from Settings → Invoices; the receipt’s own memo prints in the footer as well.",
       "Edit — change a draft freely, or update a posted receipt. On a posted receipt the buttons collapse to a single Save changes, and saving reposts it in place, adjusting the same journal entry rather than creating another. A voided receipt cannot be edited, so Edit disappears from its menu.",
@@ -9458,7 +9509,7 @@ export const docPages: DocPage[] =
         "items": [
           "The receipt is dated on or before the organization’s lock date. Closed periods stay closed — move the date forward, or ask an owner or admin to change the lock date.",
           "A sales tax return has already been filed for the period the receipt date falls in, and a line uses one of that agency’s tax codes. Void the return first if the receipt genuinely belongs in that period.",
-          "The receipt has no lines, or its total is zero or less.",
+          "The receipt has no lines, or its total is below zero. A $0.00 receipt can be posted.",
           "A line sells more of an inventory-tracked item than you have on hand. The message names the item, the quantity requested, and the quantity available; receive the stock first, or reduce the quantity."
         ]
       },
@@ -9504,6 +9555,7 @@ export const docPages: DocPage[] =
         "items": [
           "Print — open a PDF of the receipt in a new tab, headed SALES RECEIPT with a PAID stamp, a Sold To block, and a Total Paid line, ready to hand or email to the customer. Your logo, the tax registration line, and the footer message come from Settings → Invoices; the receipt’s own memo prints in the footer as well.",
           "Edit — change a draft freely, or update a posted receipt. On a posted receipt the buttons collapse to a single Save changes, and saving reposts it in place, adjusting the same journal entry rather than creating another. A voided receipt cannot be edited, so Edit disappears from its menu.",
+          "Refund — for a posted receipt, give the whole sale back in one step. Choose Card or Check, the date and the account the money comes from. The app posts a credit memo for the full amount, returns items to stock, and records the card refund or a draft check for you to review. A cash sale needs a customer chosen first. For part of a sale, create a credit memo instead. A refunded receipt can’t be refunded again, edited or voided while the refund stands.",
           "Void — for a posted receipt, reverse it: after you confirm, the app writes a reversing journal entry dated today, returns any issued stock to inventory, and keeps the voided receipt on file.",
           "Delete draft — remove a receipt that was never posted, so it leaves no trace in your books."
         ]
@@ -9672,7 +9724,7 @@ export const docPages: DocPage[] =
       "The forwarding address only appears once your operator has configured an inbound mail domain on the server. Until then, switching on Accept documents by email shows a “not configured” notice instead of an address. Automatic reading also depends on the operator enabling the AI layer, so both you and the operator must opt in before any document is read. See\n Self-hosting .",
       "Settings → Currencies is where you enable the foreign currencies you trade in, manage exchange rates, and run period-end revaluations. The Home currency block at the top shows the currency your books are kept in — the Base currency chosen when the organization was created — with the note that it is fixed and cannot be changed. Every amount already in your ledger is recorded in that currency. The organization edit page still shows it in an editable Currency field, but editing it there converts nothing: your posted amounts would simply carry the wrong currency label, so leave it as it is. See\n Multi-currency \n for how foreign transactions are recorded.",
       "A company owner can create a signed backup ZIP under Settings → Backup & Export. Finish the security confirmation if prompted, wait for Ready, and download the ZIP before the seven-day expiry.",
-      "Open Restore from backup on the organization picker, upload the signed ZIP, review the preview and confirm. Restore creates a separate company. Configure fresh external credentials for that company. Full-instance recovery uses a native PocketBase backup.",
+      "Open Restore from backup on the organization picker, upload the signed ZIP, review the preview and confirm. Restore creates a separate company. Anyone in the backup whose email matches an account on this server gets their old role in it, including people you have removed since, so check its Members page first. Configure fresh external credentials for that company. Full-instance recovery uses a native PocketBase backup.",
       "An owner can connect Stripe from Online payments in Company settings. A connected company can accept supported USD payments through Stripe-hosted Checkout in the customer portal.",
       "Under Settings → Sidebar you can tailor the sidebar to the work you actually do. Each group — Sales (called Revenues for a non-profit organization), Purchases, Banking, Accounting, Reports, and so on — and every individual link inside it has its own switch. Turning off a whole section hides it and all its links, even if individual links are still on. A Reset to defaults button brings everything back. Links that only some members can reach, such as the Owner-only Opening balances entry under Accounting, are listed only for those members.",
       "Your choices are saved per person and per organization: they only change what you see, never what your teammates see, and you can keep different layouts in different organizations. In the sidebar itself you can collapse or expand each group as you work, and the Reports group keeps a Favorites quick-list of the reports you star.",
@@ -10173,7 +10225,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Open Restore from backup on the organization picker, upload the signed ZIP, review the preview and confirm. Restore creates a separate company. Configure fresh external credentials for that company. Full-instance recovery uses a native PocketBase backup."
+        "text": "Open Restore from backup on the organization picker, upload the signed ZIP, review the preview and confirm. Restore creates a separate company. Anyone in the backup whose email matches an account on this server gets their old role in it, including people you have removed since, so check its Members page first. Configure fresh external credentials for that company. Full-instance recovery uses a native PocketBase backup."
       },
       {
         "type": "heading",
@@ -10307,7 +10359,7 @@ export const docPages: DocPage[] =
       "Overview is the landing page. Four tiles count Users, Site admins, Companies, and Deleted companies across the platform. Below them, Site status shows the state of the switches from Feature toggles as badges: Live or Maintenance mode ON, Registrations open or Registrations closed, and either All sections enabled or one amber badge per section you have switched off (Payroll disabled, for example). Manage feature toggles jumps to the page where you change them.",
       "Feature toggles holds the site-wide kill switches. Every switch saves the moment you flip it (a Saved toast confirms) and takes effect immediately for everyone — there is no publish step. The page has two groups, Access and Main sections.",
       "Public registration starts closed. A site administrator can open or close it in Site Admin settings. Company invitations remain tied to their invited email address.",
-      "Off by default. When it is on, everyone except site admins who opens Juniper Tally in a browser sees a “We’ll be right back” page instead of the app, with a 503 status so monitors and search engines know the outage is deliberate. Site admins pass straight through, and the login, logout, password-reset, and two-factor pages stay reachable, so you can always sign in and switch it back off. This is Juniper Tally’s own switch rather than Laravel’s artisan down, which would lock you out of the portal too.",
+      "Off by default. When it is on, everyone except site admins who opens Juniper Tally in a browser sees a “We’ll be right back” page instead of the app, with a 503 status so monitors and search engines know the outage is deliberate. Site admins pass straight through, and the login, logout, password-reset, and two-factor pages stay reachable, so you can always sign in and switch it back off.",
       "To put the web app into maintenance mode:",
       "Maintenance mode covers the web app only. The REST API (/api/v1) and the MCP endpoints that AI assistants connect to never check it, so integrations using an API key and connected assistants keep reading and writing organizations’ books the whole time it is on. If your work needs the books to hold still, plan around those integrations separately.",
       "Each row is one of the app’s main sections — Customers, Vendors, Employees, Payroll, Inventory, Accounting, Banking, Inbox, Fundraising, Reports, Lists, and Documents — with a one-line description of what it covers and a switch. Turning a section off hides it from the sidebar and blocks its pages for every organization on the platform; anyone who follows an old link gets a 404. Settings is deliberately not on the list, because switching it off would lock every organization out of its own configuration.",
@@ -10412,7 +10464,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "Off by default. When it is on, everyone except site admins who opens Juniper Tally in a browser sees a “We’ll be right back” page instead of the app, with a 503 status so monitors and search engines know the outage is deliberate. Site admins pass straight through, and the login, logout, password-reset, and two-factor pages stay reachable, so you can always sign in and switch it back off. This is Juniper Tally’s own switch rather than Laravel’s artisan down, which would lock you out of the portal too."
+        "text": "Off by default. When it is on, everyone except site admins who opens Juniper Tally in a browser sees a “We’ll be right back” page instead of the app, with a 503 status so monitors and search engines know the outage is deliberate. Site admins pass straight through, and the login, logout, password-reset, and two-factor pages stay reachable, so you can always sign in and switch it back off."
       },
       {
         "type": "paragraph",
@@ -10665,7 +10717,8 @@ export const docPages: DocPage[] =
     "subheading": "Open Sales tax returns, set up a sales tax agency and its payable account, and define the rates you need. Select an agency and period to review the prepared amounts.",
     "paragraphs": [
       "Open Sales tax returns, set up a sales tax agency and its payable account, and define the rates you need. Select an agency and period to review the prepared amounts.",
-      "Review the return before marking it filed. Filing locks the agency’s period against changes. Void a filing to reverse it and reopen the period."
+      "Review the return before marking it filed. Filing locks the agency’s period against changes. Void a filing to reverse it and reopen the period.",
+      "Open a voided return and select Delete to take it off the list and free its number. The journal entries from filing and voiding stay in your books. Delete the return’s payments first if it has any."
     ],
     "blocks": [
       {
@@ -10683,6 +10736,14 @@ export const docPages: DocPage[] =
       {
         "type": "paragraph",
         "text": "Review the return before marking it filed. Filing locks the agency’s period against changes. Void a filing to reverse it and reopen the period."
+      },
+      {
+        "type": "heading",
+        "text": "Delete a voided return"
+      },
+      {
+        "type": "paragraph",
+        "text": "Open a voided return and select Delete to take it off the list and free its number. The journal entries from filing and voiding stay in your books. Delete the return’s payments first if it has any."
       }
     ]
   },
@@ -10738,10 +10799,10 @@ export const docPages: DocPage[] =
       "Select New vendor in the top-right corner.",
       "Enter a Display name — this is what you will pick from lists everywhere else in the app. If an active contact already uses that name, a warning appears under the field so you do not create a duplicate.",
       "Fill in any contact details you have: Company name, Account no., Email, and Phone. Under More details you can add the contact person’s name, job title, mobile number, and a billing address.",
-      "Optionally set Default terms and a Default tax code so they prefill on every new bill for this vendor, and a Default expense account for the app to propose when a bank statement line is matched to them.",
+      "Optionally set Default terms and a Default tax code so they prefill on every new bill for this vendor, and a Default expense account to fill in on lines that have no account yet, and to propose when a bank statement line is matched to them.",
       "Select Save.",
       "Account no. — your account number with this supplier. It prefills the Memo when you choose the vendor on the Pay bills form, or pick them as the payee on an expense or check, and the Memo prints in the memo line of a printed check, so the supplier can match your payment to your account. Payments made with Pay multiple suppliers carry the batch’s own Memo instead.",
-      "Default terms and Default tax code — prefill the due date and each line’s tax on new bills, so a recurring supplier takes two clicks instead of ten. Default expense account — the account the app proposes when an imported bank statement line is matched to this vendor.",
+      "Default terms and Default tax code — prefill the due date and each line’s tax on new bills, so a recurring supplier takes two clicks instead of ten. Default expense account — fills lines that have no account yet when you choose the vendor on a bill, expense, check, purchase order or vendor credit. It is also proposed when an imported bank statement line is matched to this vendor.",
       "Currency — leave it on your home currency unless the supplier bills you in another one. It locks once the vendor has posted transactions. See\n Multi-currency .",
       "Attachments — the vendor dialog has its own Attachments panel for paperwork that belongs to the supplier rather than to one bill: contracts, insurance certificates, W-8 or W-9 forms.",
       "Open Purchases → Bills from the sidebar, then select New bill.",
@@ -10835,7 +10896,7 @@ export const docPages: DocPage[] =
           "Select New vendor in the top-right corner.",
           "Enter a Display name — this is what you will pick from lists everywhere else in the app. If an active contact already uses that name, a warning appears under the field so you do not create a duplicate.",
           "Fill in any contact details you have: Company name, Account no., Email, and Phone. Under More details you can add the contact person’s name, job title, mobile number, and a billing address.",
-          "Optionally set Default terms and a Default tax code so they prefill on every new bill for this vendor, and a Default expense account for the app to propose when a bank statement line is matched to them.",
+          "Optionally set Default terms and a Default tax code so they prefill on every new bill for this vendor, and a Default expense account to fill in on lines that have no account yet, and to propose when a bank statement line is matched to them.",
           "Select Save."
         ]
       },
@@ -10848,7 +10909,7 @@ export const docPages: DocPage[] =
         "ordered": false,
         "items": [
           "Account no. — your account number with this supplier. It prefills the Memo when you choose the vendor on the Pay bills form, or pick them as the payee on an expense or check, and the Memo prints in the memo line of a printed check, so the supplier can match your payment to your account. Payments made with Pay multiple suppliers carry the batch’s own Memo instead.",
-          "Default terms and Default tax code — prefill the due date and each line’s tax on new bills, so a recurring supplier takes two clicks instead of ten. Default expense account — the account the app proposes when an imported bank statement line is matched to this vendor.",
+          "Default terms and Default tax code — prefill the due date and each line’s tax on new bills, so a recurring supplier takes two clicks instead of ten. Default expense account — fills lines that have no account yet when you choose the vendor on a bill, expense, check, purchase order or vendor credit. It is also proposed when an imported bank statement line is matched to this vendor.",
           "Currency — leave it on your home currency unless the supplier bills you in another one. It locks once the vendor has posted transactions. See\n Multi-currency .",
           "Attachments — the vendor dialog has its own Attachments panel for paperwork that belongs to the supplier rather than to one bill: contracts, insurance certificates, W-8 or W-9 forms."
         ]

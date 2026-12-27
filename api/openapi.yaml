@@ -1,14 +1,14 @@
 openapi: 3.1.0
 info:
   title: LineLedger REST API
-  version: "1.4.4"
+  version: "0.1.0"
   description: >
     Programmatic access to a single company's accounting data over REST.
 
     **Authentication** — every request carries a company API key, either as
     `Authorization: Bearer <key>` or `X-Api-Key: <key>`. The key resolves the
-    company server-side; there is no company id in the URL. Manage keys under
-    Settings → API keys.
+    company server-side; there is no company id in the URL. Owners and admins
+    issue and revoke keys through the staff API.
 
     **Abilities** — keys require explicit abilities. Grant either the single
     `*` ability for full access, or a list of `{target}:{read|write}` abilities
@@ -906,15 +906,15 @@ components:
         A priced line on an invoice. Between 1 and 1000 lines per invoice. Unlike
         the other documents, unit_price_cents MAY BE NEGATIVE — a discount or
         credit recorded as its own line — while quantity stays positive (the sign
-        lives on the price). The lines as a whole must still net to a total
-        greater than zero; a payload whose lines net to zero or to a credit is
+        lives on the price). The lines as a whole must still net to zero or more;
+        a payload whose lines net to a credit is
         refused with 422 ("Use a credit memo for a net credit"). A leg that nets
         negative is posted as a debit to its account.
       required: [quantity, unit_price_cents, account_id]
       properties:
         description: { type: [string, "null"], maxLength: 1000 }
         quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000." }
-        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (discount / credit line); the invoice total must still be greater than zero." }
+        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (discount / credit line); the invoice total must still be zero or more." }
         account_id: { type: integer }
         item_id: { type: [integer, "null"] }
         tax_code_id: { type: [integer, "null"] }

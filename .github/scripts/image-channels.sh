@@ -5,20 +5,18 @@
 #   next=true|false     the tag is the newest release of any kind, release
 #                       candidates included
 #
-# "Newest" means semver precedence over every v* tag, not push order: a 1.4.x
-# patch tagged after 1.5.0-rc.1 moves latest but not next, and rebuilding an
+# "Newest" means semver precedence over every v* tag, not push order: a 0.1.x
+# patch tagged after 0.2.0-rc.1 moves latest but not next, and rebuilding an
 # old tag moves neither.
 #
-#   .github/scripts/image-channels.sh v1.5.0-rc.1        compare with `git tag -l 'v*'`
-#   printf 'v1.4.3\n' | .github/scripts/image-channels.sh v1.5.0-rc.1 --tags-from-stdin
+#   .github/scripts/image-channels.sh v0.2.0-rc.1        compare with `git tag -l 'v*'`
+#   printf 'v0.1.1\n' | .github/scripts/image-channels.sh v0.2.0-rc.1 --tags-from-stdin
 
 set -euo pipefail
 
 tag=${1:?usage: image-channels.sh vX.Y.Z[-pre] [--tags-from-stdin]}
 
-# Semver precedence for release tags, in jq. Kept identical in
-# .github/scripts/image-channels.sh, docker/digitalocean/droplet/install.sh and
-# docker/digitalocean/droplet/lineledger; ReleaseChannelsTest checks that.
+# Semver precedence for release tags, in jq.
 SEMVER_JQ='
 def valid: test("^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$");
 def semver: ltrimstr("v") | capture("^(?<core>[0-9]+\\.[0-9]+\\.[0-9]+)(-(?<pre>.+))?$")

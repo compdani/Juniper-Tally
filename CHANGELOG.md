@@ -1,0 +1,42 @@
+# Changelog
+
+Juniper Tally has its own version numbers. They don't follow LineLedger's.
+Changes taken from upstream are tracked in
+[docs/upstream-backports.md](docs/upstream-backports.md).
+
+## 0.1.0
+
+First numbered version of the Go, PocketBase and Vue app. It is based on
+LineLedger 1.4.4 and includes the US fixes and features chosen from LineLedger
+1.4.5 to 1.6.0.
+
+### Added
+
+- Undo a bank statement import.
+- Apply a bank deposit to customer invoices, from an import or For Review.
+- Confirm or reject a possible match in For Review.
+- Refund a sales receipt in one step.
+- Email pay statements, by hand or when a pay run is posted.
+- Delete a voided sales tax return and reuse its number.
+- Reactivate a currency.
+- `payroll:check-accounts` lists unrelated accounts payroll had posted to.
+
+### Changed
+
+- Payroll posts to its own marked accounts instead of looking them up by number.
+- A whole-invoice discount lowers sales tax. Posted invoices keep their tax.
+- Invoices and sales receipts can total $0.00.
+- A vendor's default expense account fills empty lines on purchase documents.
+- API keys stop working when their creator is removed or is no longer an owner or admin.
+- API updates keep several optional fields that are left out.
+- Changing a contact's email ends the old address's portal access.
+- Payroll names, memos and net pay are hidden from people and API keys without payroll access.
+
+### Fixed
+
+- Rounding, stock cost, depreciation, fund, aging, tax return and multicurrency
+  errors. The [backport list](docs/upstream-backports.md#done) has each one.
+
+### Upgrading
+
+Migrations `1795700006` to `1795700011` run on startup. Back up first.

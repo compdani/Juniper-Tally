@@ -1,5 +1,5 @@
 // Package ops owns the operator-only bootstrap for native PocketBase settings
-// used by Juniper Tally (migration plan work item 15).
+// used by Juniper Tally.
 //
 // The package deliberately does not touch PocketBase routes, built-in system
 // jobs, the PocketBase cron scheduler, or the cron production release gate. It

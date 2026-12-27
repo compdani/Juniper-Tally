@@ -56,8 +56,8 @@ var postingAuthOptions = access.CompanyAuthOptions{
 	RequiredScopes: []string{"journal-entries:write"},
 }
 
-// Service implements LineLedger's transactional manual journal posting kernel
-// (migration plan Phase 2 items 21–23). Every command reauthorizes live inside
+// Service implements LineLedger's transactional manual journal posting kernel.
+// Every command reauthorizes live inside
 // a single PocketBase write transaction and uses only txApp for all reads and
 // writes so failures roll back sequences, journal headers/lines, account
 // balances, audit rows, outbox intents, and idempotency records atomically.

@@ -1,6 +1,6 @@
 # internal/web
 
-`internal/web` is the LineLedger HTTP boundary that sits beside PocketBase's
+`internal/web` is the Juniper Tally HTTP boundary that sits beside PocketBase's
 native APIs. It owns:
 
 - the application API prefix (`/api/lineledger`),
@@ -80,7 +80,7 @@ Locked periods return `423`. A warning requires resubmission with
 ### Staff workspace, search and reminders
 
 `GET /api/lineledger/companies/{slug}/dashboard` returns the staff dashboard
-widgets. The route itself is ungated like Laravel's dashboard, but each widget
+widgets. The route itself is open to every member, but each widget
 is filtered by live section access: cash balances need Banking, AR needs
 Customers, AP needs Vendors, and the profit summary needs Reports. The figures
 come from the existing `internal/reporting` builders rather than new accounting

@@ -24,13 +24,13 @@ const (
 	// ActorEmployee is an external employee portal account backed by "employee_portal_accounts".
 	ActorEmployee ActorKind = "employee"
 
-	// ActorAPIKey is a tenant-scoped machine credential (v1 REST / API-key MCP, Phase 4 item 50).
+	// ActorAPIKey is a tenant-scoped machine credential (v1 REST / API-key MCP).
 	ActorAPIKey ActorKind = "key"
 
-	// ActorIntegration is a delegated integration/OAuth/webhook actor (Phase 4 items 51 & 53).
+	// ActorIntegration is a delegated integration/OAuth/webhook actor.
 	ActorIntegration ActorKind = "integration"
 
-	// ActorWorker is an internal durable job or scheduled worker actor (Phase 4 item 52).
+	// ActorWorker is an internal durable job or scheduled worker actor.
 	ActorWorker ActorKind = "worker"
 )
 
@@ -67,7 +67,7 @@ func (k ActorKind) PortalAudience() (auth.PortalAudience, bool) {
 }
 
 // Principal is the typed, fail-closed actor context used across LineLedger's
-// Go services and HTTP handlers (migration plan item 13).
+// Go services and HTTP handlers.
 //
 // Zero-value or manually fabricated Principals have liveVerified=false and are
 // rejected by every authorization check. Interactive principals are resolved
@@ -232,30 +232,30 @@ func (p *Principal) clone() *Principal {
 }
 
 // ---------------------------------------------------------------------------
-// Distinct narrow interfaces for future non-interactive actors (Phase 4)
+// Distinct narrow interfaces for non-interactive actors
 // ---------------------------------------------------------------------------
 
-// APIKeyAuthenticator resolves a tenant-scoped v1/MCP API key (Phase 4 item 50)
+// APIKeyAuthenticator resolves a tenant-scoped v1/MCP API key
 // into a verified ActorAPIKey Principal.
 type APIKeyAuthenticator interface {
 	AuthenticateAPIKey(ctx context.Context, app core.App, rawKey string) (*Principal, error)
 }
 
 // IntegrationAuthenticator resolves a delegated integration or MCP OAuth token
-// (Phase 4 items 51 & 53) into a verified ActorIntegration Principal bound to
+// into a verified ActorIntegration Principal bound to
 // the requested company slug.
 type IntegrationAuthenticator interface {
 	AuthenticateIntegration(ctx context.Context, app core.App, token, companySlug string) (*Principal, error)
 }
 
-// WorkerAuthorizer resolves a leased background job execution (Phase 4 item 52)
+// WorkerAuthorizer resolves a leased background job execution
 // into a verified ActorWorker Principal bound to a specific job lease and tenant.
 type WorkerAuthorizer interface {
 	AuthorizeWorker(ctx context.Context, app core.App, jobName, leaseToken, companyID string) (*Principal, error)
 }
 
 // NewAPIKeyPrincipal validates the target company is live and active in app and
-// returns a verified ActorAPIKey Principal for Phase 4 API-key authenticators.
+// returns a verified ActorAPIKey Principal for API-key authenticators.
 func NewAPIKeyPrincipal(app core.App, keyID, companyID string, scopes []string) (*Principal, error) {
 	if app == nil || strings.TrimSpace(keyID) == "" || strings.TrimSpace(companyID) == "" {
 		return nil, ErrInvalidActor
@@ -275,7 +275,7 @@ func NewAPIKeyPrincipal(app core.App, keyID, companyID string, scopes []string) 
 }
 
 // NewIntegrationPrincipal validates the target company is live and active in app
-// and returns a verified ActorIntegration Principal for Phase 4 OAuth/webhook adapters.
+// and returns a verified ActorIntegration Principal for OAuth/webhook adapters.
 func NewIntegrationPrincipal(app core.App, integrationID, companyID string, scopes []string) (*Principal, error) {
 	if app == nil || strings.TrimSpace(integrationID) == "" || strings.TrimSpace(companyID) == "" {
 		return nil, ErrInvalidActor
@@ -296,7 +296,7 @@ func NewIntegrationPrincipal(app core.App, integrationID, companyID string, scop
 
 // NewWorkerPrincipal validates the job lease metadata and (when companyID is set)
 // that the target company is live and active in app, returning a verified
-// ActorWorker Principal for Phase 4 durable job runners.
+// ActorWorker Principal for durable job runners.
 func NewWorkerPrincipal(app core.App, jobName, leaseToken, companyID string) (*Principal, error) {
 	jobName = strings.TrimSpace(jobName)
 	leaseToken = strings.TrimSpace(leaseToken)

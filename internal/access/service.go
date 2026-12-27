@@ -362,7 +362,7 @@ func (a *Access) AuthorizeCombinedReport(
 		uniqueIDs = append(uniqueIDs, id)
 	}
 
-	// Phase 1: verify active membership across ALL constituent companies first so
+	// First verify active membership across ALL constituent companies first so
 	// an attacker cannot distinguish a nonexistent company ID from an unauthorized
 	// company via section/setup error codes.
 	type candidate struct {
@@ -385,7 +385,7 @@ func (a *Access) AuthorizeCombinedReport(
 		candidates = append(candidates, candidate{company: company, membership: membership})
 	}
 
-	// Phase 2: now that active membership in every constituent company is proven,
+	// Now that active membership in every constituent company is proven,
 	// verify completed setup and every requested section.
 	tenants := make([]*AuthorizedTenant, 0, len(candidates))
 	for _, c := range candidates {

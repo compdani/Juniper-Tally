@@ -64,7 +64,7 @@ COPY api ./api
 # Replace the placeholder SPA with the Vite build so production does not need --webDir.
 COPY --from=web-build /src/web/dist ./internal/webassets/dist
 
-ARG VERSION=dev
+ARG VERSION=0.1.0
 ARG TARGETOS
 ARG TARGETARCH
 RUN GOOS="${TARGETOS:-linux}" \
@@ -82,7 +82,7 @@ RUN GOOS="${TARGETOS:-linux}" \
 ############################################################
 FROM alpine:${ALPINE_VERSION} AS runtime
 
-ARG VERSION=dev
+ARG VERSION=0.1.0
 ARG SOURCE_URL=https://github.com/compdani/lineledger
 
 LABEL org.opencontainers.image.title="Juniper Tally" \

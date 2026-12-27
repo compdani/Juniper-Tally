@@ -27,12 +27,12 @@ const (
 	QuickBooksChartActionSkipExists = "skip (exists)"
 
 	// QuickBooksChartMaxPreviewRows caps the sample rows returned in
-	// QuickBooksChartResult.PreviewRows, matching the migration plan and
+	// QuickBooksChartResult.PreviewRows, matching the
 	// wizard state limit while Summary still reports exact file-wide counts.
 	QuickBooksChartMaxPreviewRows = 200
 
 	// QuickBooksChartMaxErrors caps the diagnostics returned in
-	// QuickBooksChartResult.Errors, matching the migration plan and wizard
+	// QuickBooksChartResult.Errors, matching the wizard
 	// state limit while Summary.Errors reports the exact total.
 	QuickBooksChartMaxErrors = 100
 

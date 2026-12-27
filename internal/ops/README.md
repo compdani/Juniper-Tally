@@ -1,7 +1,7 @@
 # internal/ops
 
 `internal/ops` is the operator-only bootstrap for the native PocketBase v0.42.3
-settings used by LineLedger (migration plan work item 15). It owns:
+settings used by Juniper Tally. It owns:
 
 - canonical metadata: public URL, application name, sender name and address;
 - native SMTP configuration;
@@ -169,7 +169,7 @@ The bootstrap always sets:
 - `RateLimits.Enabled = true` with the reviewed rule set;
 - `TrustedProxy.Headers = ["X-Forwarded-For"]` and `UseLeftmostIP = false`;
 - `Logs.MaxDays` and `Logs.LogIP = true`;
-- `Batch.Enabled = false` (migration plan item 13).
+- `Batch.Enabled = false`.
 
 The bootstrap sets `SuperuserIPs` when provided. Local bootstrap defaults to
 loopback addresses.
@@ -221,16 +221,9 @@ real superuser MFA/IP-allowlist HTTP behavior, CLI registration, and the Caddy
 example. `TestCaddyfileExampleValidates` runs `caddy adapt --validate` when a
 Caddy binary is installed and skips otherwise.
 
-## Remaining work-item 15 scope
+## Outside this package
 
-This package does not perform deployment or external changes. Still owned
-outside this slice:
-
-- applying the Caddy example on a real host, operator VPN configuration, and a
-  deliberate SMTP failure/recovery drill;
-- provisioning the PocketBase settings-encryption key and volume, plus the
-  separate managed key for field-level application encryption;
-- protected-file policy and Go-streamed reauthorized downloads for sensitive
-  attachments, payroll, and backups (`internal/access`, `web/`);
-- full fresh-VM install, restore, readiness, and release-evidence rehearsal
-  (work item 16) and the cron production release gate.
+This package makes no deployment or external changes. The
+[deployment guide](../../deploy/pocketbase/README.md) covers the proxy, keys and
+volume, and the [release checklist](../../docs/release-checklist.md) covers the
+mail recovery drill and the restore rehearsal.

@@ -1,6 +1,6 @@
 # internal/access
 
-`internal/access` implements LineLedger's fail-closed authorization layer, typed `Principal` model, explicit collection access manifest, native collection/write/batch/realtime/file boundary hooks, and `GET /api/lineledger/me` for migration plan work item 13.
+`internal/access` implements LineLedger's fail-closed authorization layer, typed `Principal` model, explicit collection access manifest, native collection/write/batch/realtime/file boundary hooks, and `GET /api/lineledger/me`.
 
 ## Wiring into `cmd/lineledger`
 
@@ -32,9 +32,9 @@ Every authorization method fails closed on `nil`, zero-value, or manually instan
 | `staff` | PocketBase `users` auth collection | Must be `verified = true`, `active = true`, `disabled_at = ''` on every live reload. |
 | `customer` | PocketBase `customer_portal_accounts` | Must be `verified = true`, `active = true`, `has_active_link = true`, plus at least one live `status = 'active'` `portal_contact_links` row on an active non-deleted company. |
 | `employee` | PocketBase `employee_portal_accounts` | Same as `customer` for `audience = 'employee'`, plus Payroll section kill-switch gating. |
-| `key` | Future `APIKeyAuthenticator` (Phase 4 item 50) | Tenant-bound (`CompanyID`), checked against live active company and `{domain|resource}:{read|write}` scopes. |
-| `integration` | Future `IntegrationAuthenticator` (Phase 4 items 51 & 53) | Tenant-bound (`CompanyID`), checked against live active company and scopes. |
-| `worker` | Future `WorkerAuthorizer` (Phase 4 item 52) | Bound to job name, lease token, and (when scoped) live active company. |
+| `key` | `api_keys`, through `internal/apiv1` | Tenant-bound (`CompanyID`), checked against live active company and `{domain|resource}:{read|write}` scopes. The key's creator must still be an owner or admin. |
+| `integration` | MCP OAuth grants, through `internal/oauth` and `internal/mcp` | Tenant-bound (`CompanyID`), checked against live active company and scopes. |
+| `worker` | A durable job lease, through `internal/jobs` | Bound to job name, lease token, and (when scoped) live active company. |
 
 PocketBase `_superusers` are strictly reserved for operators and are **never** mapped to an application `Principal` (rejected with `403 Forbidden` on `/api/lineledger/me` and all `Access` authorization methods).
 
@@ -76,11 +76,11 @@ Uses native PocketBase request authentication (`Authorization: Bearer <token>` o
 | Surface | Staff (`users`) | Customer portal | Employee portal |
 |---|---|---|---|
 | `GET /api/lineledger/me` | **Legal: exempt.** **Setup: exempt.** **Maintenance: exempt.** Allows the SPA shell to identify the signed-in user and route to legal acceptance, company creation, setup wizard, or maintenance notice. | Legal & setup do not apply. Only live active links on active companies are returned. | Legal & setup do not apply. Only live active links on active Payroll-enabled companies are returned. |
-| Staff tenant Go endpoints (`AuthorizeCompany*`, `AuthorizeSection`, `AuthorizeCombinedReport`, `AuthorizeInTx`) | **Legal: required** (`terms@2026-07-28`, `privacy@2026-07-28`) unless `AllowPendingLegal: true` (for legal acceptance and edit-lock release). **Setup: required** (`setup_completed_at != ''`) unless `AllowIncompleteSetup: true` (for onboarding/setup wizard). **Maintenance: enforced** (site admins bypass) unless `AllowDuringMaintenance: true`. **Sections: enforced** (platform kill switch → 404, missing member section → 403). | Must explicitly opt in via `AllowedAudiences: [ActorCustomer]`; legal & setup do not apply; maintenance applies. | Must explicitly opt in via `AllowedAudiences: [ActorEmployee]`; legal & setup do not apply; maintenance & Payroll kill switch apply. |
+| Staff tenant Go endpoints (`AuthorizeCompany*`, `AuthorizeSection`, `AuthorizeCombinedReport`, `AuthorizeInTx`) | **Legal: required** (the versions in `internal/project`) unless `AllowPendingLegal: true` (for legal acceptance and edit-lock release). **Setup: required** (`setup_completed_at != ''`) unless `AllowIncompleteSetup: true` (for onboarding/setup wizard). **Maintenance: enforced** (site admins bypass) unless `AllowDuringMaintenance: true`. **Sections: enforced** (platform kill switch → 404, missing member section → 403). | Must explicitly opt in via `AllowedAudiences: [ActorCustomer]`; legal & setup do not apply; maintenance applies. | Must explicitly opt in via `AllowedAudiences: [ActorEmployee]`; legal & setup do not apply; maintenance & Payroll kill switch apply. |
 | Native `company_nav_summaries` (read-only view) | **Legal, Setup (`setup_completed_at != ''`), Maintenance, and live active membership ALL enforced declaratively.** | Denied (`0` list items / `404` view). | Denied (`0` list items / `404` view). |
 | Native `user_preferences` (self-owned CRUD) | **Legal & Maintenance enforced declaratively + in hooks.** Global preferences (`company = ''`) allowed for eligible staff; company-scoped preferences also require **Setup (`setup_completed_at != ''`) + live active membership**. Body allowlist: create allows `company`, `pref_key`, `value` only; update allows `value` only; `user` and immutable tenant keys are server-managed. | Denied. | Denied. |
 
-## Collection access manifest (Phase 1)
+## Collection access manifest
 
 The executable calls `ValidateSchema(app)` before serving. Every non-system collection must appear in `Manifest()` and match its declared type and API rules. Native `/api/batch` must remain disabled. Preference writes recheck live authorization inside the same database transaction as the native mutation.
 
@@ -102,9 +102,9 @@ The executable calls `ValidateSchema(app)` before serving. Every non-system coll
 | `security_events` | base | `locked` | All `nil` | Disabled |
 | `ll_audit_rows` | base | `locked` | All `nil` | Disabled |
 
-## Scope beyond the original identity slice
+## Everything else
 
-The table above documents the identity and navigation collections. The
+The table above covers the identity and navigation collections. The
 [access registry](manifest.go) and [baseline collection definitions](../../migrations/baseline_collections.json)
 govern the full application. Form reference choices use custom routes scoped
 to the section that owns the form. Those projections omit balances. Sensitive

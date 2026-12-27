@@ -4,8 +4,7 @@
 // It stores one locked ll_schedule_runs row per company and window. The row is
 // the dedupe key, the lease, and the visible outcome. An anomalous check queues
 // the LedgerIntegrityAlert email on the durable outbox (never inline), so the
-// 04:00 run reaches ops exactly like Laravel's scheduled command. Other Phase 4
-// schedules are not registered and are never marked successful.
+// 04:00 run reaches ops exactly like Laravel's scheduled command.
 //
 // Startup: call Register from OnServe, after PocketBase has applied migrations
 // and before the serve hook returns. PocketBase starts app.Cron() later in

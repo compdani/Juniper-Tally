@@ -1,5 +1,5 @@
 // Package auth implements LineLedger's native PocketBase authentication
-// boundary hooks and identity services for Phase 1 (migration plan items 11–12).
+// boundary hooks and identity services.
 package auth
 
 import (
@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Collection names managed by the Phase 1 identity migrations.
+// Collection names for identity and access.
 const (
 	CollectionUsers                 = "users"
 	CollectionCustomerPortal        = "customer_portal_accounts"
@@ -26,7 +26,7 @@ const (
 	CollectionAuditRows             = "ll_audit_rows"
 )
 
-// Token and challenge windows mandated by migration plan item 12.
+// Token and challenge windows.
 const (
 	StaffTokenDuration      = 8 * time.Hour
 	PortalTokenDuration     = time.Hour

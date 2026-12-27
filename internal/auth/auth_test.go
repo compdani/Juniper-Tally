@@ -57,7 +57,7 @@ func newTestEnv(t testing.TB, opts ...auth.Options) *testEnv {
 		t.Fatalf("bootstrap fresh temp app: %v", err)
 	}
 	if err := app.RunAppMigrations(); err != nil {
-		t.Fatalf("run phase 1 app migrations: %v", err)
+		t.Fatalf("run app migrations: %v", err)
 	}
 	if err := app.ReloadCachedCollections(); err != nil {
 		t.Fatalf("reload cached collections: %v", err)

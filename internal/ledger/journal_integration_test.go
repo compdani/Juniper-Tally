@@ -1,6 +1,6 @@
 package ledger_test
 
-// Phase 2 integration tests for the disposable PocketBase journal service.
+// Integration tests for the disposable PocketBase journal service.
 //
 // The fixture deliberately applies the registered Go migrations (never a
 // synthetic in-test schema) and resolves the executing staff member through the

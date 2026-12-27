@@ -41,7 +41,7 @@ type Options struct {
 	EnforceMaintenance bool
 }
 
-// DefaultOptions returns the fail-closed Phase 1 authorization defaults.
+// DefaultOptions returns the fail-closed authorization defaults.
 func DefaultOptions() Options {
 	return Options{
 		RequiredLegalDocs: []LegalDocumentRequirement{
@@ -118,9 +118,8 @@ func DisabledSections(app core.App) ([]auth.Section, error) {
 	return out, nil
 }
 
-// SectionEnabled reports whether section is enabled platform-wide (and for
-// company once Phase 2/3 per-company override columns are added). Settings can
-// never be switched off, matching app/Support/SiteSettings.php::sectionEnabled().
+// SectionEnabled reports whether section is enabled platform-wide and for
+// company. Settings can never be switched off, matching app/Support/SiteSettings.php::sectionEnabled().
 func SectionEnabled(app core.App, company *core.Record, section auth.Section) (bool, error) {
 	if !section.IsValid() {
 		return false, nil

@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase"
@@ -37,10 +38,11 @@ import (
 	"github.com/compdani/lineledger/migrations"
 )
 
-// buildVersion is set at build time with:
+// buildVersion is the release version. Image builds replace it with the exact
+// tag or commit:
 //
 //	go build -ldflags "-X main.buildVersion=<version>" ./cmd/lineledger
-var buildVersion = "dev"
+var buildVersion = project.Version
 
 func main() {
 	if err := run(); err != nil {
@@ -51,6 +53,7 @@ func main() {
 func run() error {
 	app := pocketbase.NewWithConfig(pocketbase.Config{})
 	scheduler.BindClock(app)
+	buildVersion = strings.TrimPrefix(buildVersion, "v")
 	app.RootCmd.Version = buildVersion
 	turnstile := auth.TurnstileFromEnv()
 	auth.RegisterWithOptions(app, auth.Options{

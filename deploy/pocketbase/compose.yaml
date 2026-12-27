@@ -23,7 +23,7 @@ services:
       context: ../..
       dockerfile: deploy/pocketbase/Dockerfile
       args:
-        VERSION: ${JUNIPER_TALLY_VERSION:-dev}
+        VERSION: ${JUNIPER_TALLY_VERSION:-0.1.0}
         SOURCE_URL: ${JUNIPER_TALLY_SOURCE_URL:-https://github.com/compdani/lineledger}
     image: ${JUNIPER_TALLY_IMAGE:-juniper-tally:local}
     restart: unless-stopped

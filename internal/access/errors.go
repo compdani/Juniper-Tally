@@ -1,7 +1,6 @@
 // Package access implements LineLedger's fail-closed authorization layer,
 // typed principal model, explicit collection access manifest, native rule
-// enforcement hooks, and the /api/lineledger/me identity endpoint for Phase 1
-// (migration plan item 13).
+// enforcement hooks, and the /api/lineledger/me identity endpoint.
 package access
 
 import (

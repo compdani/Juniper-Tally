@@ -1,6 +1,5 @@
 // Package audit implements LineLedger's immutable per-company accounting audit
-// log chain on top of PocketBase's locked ll_audit_rows collection (Phase 2
-// migration plan item 24).
+// log chain on top of PocketBase's locked ll_audit_rows collection.
 //
 // # Durability and Integrity Model
 //
@@ -36,8 +35,8 @@
 //     not against an adversary with direct filesystem write access to data.db
 //     who can drop triggers offline. Offline tampering is detected by Verify
 //     and external checkpoints detect truncated or rewritten histories.
-//  2. Dedicated audited tenant archive/purge is intentionally deferred to a
-//     later phase (plan items 24/55). That future path must verify the chain,
+//  2. Dedicated audited tenant archive/purge is not implemented.
+//     A future path must verify the chain,
 //     export an immutable archive (including retention metadata and attached
 //     files), and execute an explicitly audited administrative purge transaction
 //     rather than relying on relation cascades.
@@ -420,7 +419,7 @@ func Verify(app core.App, companyID string) (Report, error) {
 		expectedPrevHash       = GenesisHash
 	)
 
-	// The legacy migration verifier also runs directly against the Phase 2 schema.
+	// The legacy migration verifier also runs directly against the baseline schema.
 	col, err := app.FindCollectionByNameOrId(CollectionAuditRows)
 	if err != nil {
 		return Report{}, err

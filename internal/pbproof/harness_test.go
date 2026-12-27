@@ -1,5 +1,5 @@
-// Package pbproof contains disposable, executable proofs for the PocketBase
-// migration plan (work item 02). Every file in this package is a test or test
+// Package pbproof contains disposable, executable proofs of the
+// PocketBase behavior this app relies on. Every file in this package is a test or test
 // helper; it is not production scaffolding.
 //
 // The proofs run against the pinned PocketBase module using its native router,
@@ -112,7 +112,7 @@ func (e *proofEnv) startRouter() {
 	e.mux = mux
 }
 
-// installAuthPolicyHooks models the two auth boundary rules from plan item 12:
+// installAuthPolicyHooks models the two auth boundary rules:
 // staff OTP verification requires a password-first MFA challenge for the same
 // staff record, and app-user token refresh is disabled.
 func installAuthPolicyHooks(app core.App) {

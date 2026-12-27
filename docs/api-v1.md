@@ -25,14 +25,14 @@ Save the plaintext returned at creation in a secret manager. For rotation,
 issue a replacement, update the consumer, then revoke the old key. Recreate
 credentials for a fresh PocketBase installation.
 
-The sections below are the Laravel 1.4.4 compatibility reference. Its UI
-instructions and version notes apply to that release. Follow the
-[MCP guide](pocketbase-mcp.md) for Juniper Tally connector setup.
+A key stops working when its creator is removed from the company or is no longer
+an owner or admin. Issue keys from an account that will stay.
 
-## What's new in 1.2.0 for integrators
+The v1 contract started from LineLedger 1.4.4 and keeps its resource names,
+including `cheques`. This guide describes Juniper Tally 0.1.0. For AI
+connectors, follow the [MCP guide](pocketbase-mcp.md).
 
-No endpoint or field was removed or renamed. Two responses change meaning and one action
-can now refuse a request it used to accept; everything else is additive.
+## Behavior to know before you integrate
 
 - **Filing a tax return checks it against the ledger.** `POST /tax-returns/{id}/file`
   answers `422` when the return's net differs from the agency's tax payable account,
@@ -47,8 +47,7 @@ can now refuse a request it used to accept; everything else is additive.
   the return; coded to any other account, filing posts it against the payable account.
   Responses add `adjustments`, `other_adjustments_cents`,
   `adjustment_journal_entry_id` and `reconciliation`. On a `PATCH`, leaving out
-  `adjustments` or `excluded_journal_line_ids` keeps the saved values (1.1.0 cleared
-  the excluded lines).
+  `adjustments` or `excluded_journal_line_ids` keeps the saved values.
 - **`unapplied_cents` on a receipt nets out refunds**, and a refund receipt reports 0
   rather than its negative amount. Receipts add `refunded_cents`, `credit_memo_id`,
   `refunded_receipt_id` and `from_invoice_id`; cheques add `refunded_receipt_id` and
@@ -63,16 +62,6 @@ can now refuse a request it used to accept; everything else is additive.
 - **Paid and refunded documents.** Editing an invoice below what its receipts applied,
   editing a credit memo below its refunds, and voiding a refunded credit memo or
   payment all answer `422`.
-- **The OpenAPI spec is version `1.2.0`.** The MCP servers report 1.2.0 and speak
-  protocol revision 2026-07-28, with no `Mcp-Session-Id` header.
-
-## What's new in 1.1.0 for integrators
-
-No endpoint or field was removed or renamed. One requirement was added: a cheque line
-coded to Accounts Receivable or Payable now needs `lines.*.contact_id` to post (see
-[Cheques](#cheques)); everything else is additive. Each item is checked against the
-1.1.0 controllers, requests and resources.
-
 - **`423 Locked` on a record someone is editing.** `PATCH`/`PUT`, `DELETE` and every
   `POST /{resource}/{id}/{action}` return `423` with a `Retry-After` header while a
   member has that record open in the web app. Never for `GET` or for creates; never
@@ -80,31 +69,29 @@ coded to Accounts Receivable or Payable now needs `lines.*.contact_id` to post (
   take no edit lock; and a wrong-role contact (`/vendors/{id}` on a customer) still
   answers `404`, not `423`. See [Being edited (423)](#being-edited-423).
 - **Negative invoice lines.** `unit_price_cents` may be negative on an invoice line
-  (a discount or credit). The invoice must still net **above zero**, or the request
+  (a discount or credit). The invoice must still net to **zero or more**, or the request
   fails with `422` — a net credit is a credit memo. Credit memos and sales orders
   keep `unit_price_cents >= 0`. See [§2](#2-conventions).
 - **`balance_cents` on invoices, `unapplied_cents` on receipts.** The server's own
-  figures for what is still owed and what a receipt has not yet applied — stop
-  computing `total_cents - amount_paid_cents`. See
+  figures for what is still owed and what a receipt has not yet applied. Use them
+  instead of computing `total_cents - amount_paid_cents`. See
   [§5.3](#53-invoice--payment-end-to-end).
 - **`sales_rep_id` on invoices and credit memos.** Accepted on create and update and
   echoed in the response. The contact must be an employee (`is_employee = true`) in
   the calling key's company. See [§8](#8-reference-foreign-key-tables-per-company).
-- **`PATCH /cheques/{id}` reposts a posted cheque** instead of returning `409`; only a
+- **`PATCH /cheques/{id}` reposts a posted cheque**; only a
   voided cheque is frozen. Cheques also take `payee_address`, carry no tax on Accounts
-  Receivable / Payable lines, and accept a `cheque_no` that may repeat. The one new
-  requirement: `lines.*.contact_id` on an AR/AP line when the cheque posts. See
+  Receivable / Payable lines, and accept a `cheque_no` that may repeat. An AR/AP
+  line needs `lines.*.contact_id` when the cheque posts. See
   [Cheques](#cheques).
-- **Document numbers are now validated everywhere.** A duplicate `bill_no`,
-  `deposit_no` or bill-payment `payment_no` is a `422` naming the field, as
-  `invoice_no`, `credit_memo_no` and `receipt_no` already were, and
+- **Document numbers are validated everywhere.** A duplicate `bill_no`,
+  `deposit_no`, bill-payment `payment_no`, `invoice_no`, `credit_memo_no` or
+  `receipt_no` is a `422` naming the field, and
   `PATCH /deposits/{id}` checks the same way. Server-assigned numbers skip any that
   already exist. See [§2.2](#22-document-numbers).
-- **The OpenAPI spec is version `1.1.0`** and now documents `/transfers`, which was
-  missing, so a generated client covers every resource in [§3](#3-the-resource-map).
-
-Rate limits are unchanged: 120 requests/minute per IP and 60 per key
-([§1.2](#12-rate-limits)).
+- **Payroll is masked.** An API key sees journal entries posted by payroll as "Payroll"
+  with a total per account, never names, memos or net pay. Contact statements and
+  balances, and paychecks imported from QuickBooks, are not masked.
 
 ---
 
@@ -114,8 +101,9 @@ All requests authenticate with a **company-scoped API key**.
 
 - A key belongs to exactly one company. The key implies the company on
   every request — there is **no** `{company}` in the URL.
-- A user with the **Owner** or **Admin** role on a company can mint, rotate,
-  and revoke keys from **Settings → Security → API keys** in the web UI.
+- A user with the **Owner** or **Admin** role on a company issues and revokes
+  keys through the [staff API](#api-keys-on-pocketbase). The web app has no page
+  for this yet.
 - Keys are shown **once** at creation. We store only a SHA-256 hash, plus
   the prefix and last 4 characters for display. Lost keys must be rotated.
 
@@ -134,11 +122,11 @@ header.
 { "message": "Invalid API key" }
 ```
 
-Reasons: missing header, unknown token, revoked key.
+Reasons: missing header, unknown token, a revoked or expired key, or a creator who
+is no longer an owner or admin of the company.
 
-**Rotation:** rotating a key in the UI creates a new key and immediately
-revokes the old one. Plan for short-lived overlap by deploying the new
-key first, then rotating (or accept brief 401s during rollout).
+**Rotation:** issue a new key, deploy it, then revoke the old one. Both work until
+you revoke.
 
 ### 1.1 Scopes
 
@@ -152,8 +140,7 @@ A key can be restricted to a set of **abilities**. There are two grains:
 The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`,
 `tax`, and `settings`. Resolution rules, most to least specific:
 
-- **A key with no abilities has full access.** This is the default for keys minted
-  before scopes existed, and for keys created without selecting any.
+- `abilities` is required when issuing a key. Send `["*"]` for full access.
 - An exact grant matches.
 - A `:write` grant satisfies the matching `:read` requirement.
 - A **domain** grant is a superset of every resource under it — `sales:write`
@@ -189,7 +176,7 @@ throttle runs *before* key authentication, so requests with bad keys are limited
 | Content type | `application/json` for both request and response |
 | Money | All money fields are **integer cents** (e.g. `total_cents: 10500` = $105.00). Never floats. |
 | Quantities | Strings, up to 4 decimal places (e.g. `"quantity": "1.5"`). |
-| Negative lines | `unit_price_cents` may be **negative** on an invoice line to record a discount or credit against the invoice (e.g. a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The invoice **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price. |
+| Negative lines | `unit_price_cents` may be **negative** on an invoice line to record a discount or credit against the invoice (e.g. a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The invoice **total must be zero or more**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price. |
 | Negative quantities | `quantity` may be **negative** on a credit memo line, but not zero (`"0"` and `"0.00"` are both refused). Use it when a credit memo refunds one item and re-charges the customer for a substituted one: `"quantity": "-1"` × `unit_price_cents: 19500` is a −$195.00 line, Sales by Item counts it as one sold, and it posts as a **credit** to its account (and to tax payable, if it is taxed). `unit_price_cents` stays at 0 or above. The credit memo **total must stay above zero**; the check runs on the lines' pre-tax subtotal, draft or not. |
 | Document numbers | Optional on create for every numbered document except sales orders (`invoice_no`, `bill_no`, `deposit_no`, …); omit the field and the server assigns the next free number. **Unique per organization** — a duplicate is a `422` naming the field. See [§2.2](#22-document-numbers). |
 | Dates | ISO `YYYY-MM-DD`. |
@@ -424,7 +411,7 @@ Three consequences worth designing around:
   a reversing entry and returns the resource; calling it again returns `409`
   (`"Invoice is already voided."`). Check the status code, not just success.
 - **Repost support is per document type.** Invoices, credit memos, receipts, bills,
-  bill payments, journal entries, deposits and — since 1.1.0 — cheques repost in
+  bill payments, journal entries, deposits and cheques repost in
   place. Stock adjustments, transfers and tax-return payments do **not** — editing
   one after posting returns `409` (`"This posted document cannot be edited; void and
   recreate."`). Two more `409`s to expect: a voided document of any type can't be
@@ -702,7 +689,7 @@ Intentional omissions — call them out if a coder asks.
   index endpoint with a `from` filter.
 - **No cross-company access.** One key, one company, always. To integrate with
   several organizations, mint a key per organization.
-- **No key expiry.** Keys live until revoked.
+- **Key expiry is optional.** A key without `expires_at` works until it is revoked.
 - **No way to override a web edit.** An API key can't take over a record someone is
   editing in the web app, and it can't see who is editing — only an Owner or Admin
   in the web app can take over. Retry after the `423`'s `Retry-After`.

@@ -103,6 +103,9 @@ recent password confirmation. Store the plaintext returned at creation in a
 secret manager. Revocation takes effect on the next request. Create a
 replacement, update the client, then revoke the previous key.
 
+Removing the person who issued a key, or lowering their role below admin, stops
+the key too. Have someone else issue a replacement first.
+
 ## 3. Exchange-rate and mail health
 
 ### Rates
@@ -148,6 +151,13 @@ For Brevo, use `smtp-relay.brevo.com`, the Brevo SMTP login and SMTP key, and
 a verified From address. Port `587` uses STARTTLS. For environment-managed
 settings, set `LINELEDGER_SMTP_ENABLED=true` and redeploy to apply the values.
 [Brevo SMTP settings](https://help.brevo.com/hc/en-us/articles/7924908994450-Send-transactional-emails-using-Brevo-SMTP)
+
+### Pay statement email
+
+Pay statements go through the same mail queue. Nothing is sent while SMTP is off:
+the button on a pay run says so, and posting a run queues nothing. Each statement
+is a PDF without a password, and the message shows no amounts. Automatic sending
+is off until a company turns it on in **Settings → Payroll**.
 
 ## 4. Full-instance backup and restore
 
@@ -196,6 +206,8 @@ for server disaster recovery.
    (`/companies/restore`). Upload the signed archive, review the preview, then
    confirm. Restore creates a separate company. Compare its counts, opening
    and closing balances, audit chain and attachments before anyone uses it.
+   Members whose email matches an account here get their old role in the restored
+   company, including people removed since the backup. Check its member list first.
 3. Credentials and external destinations must be set up independently.
    For cross-installation restore, get the source's public verification key
    with `lineledger backup:public-key` and add it to the target's
@@ -238,8 +250,8 @@ new import before opening posting. [First-company plan](quickbooks-import.md)
 
 ## 8. PocketBase upgrades
 
-1. The first release starts on the fresh-install baseline. Subsequent schema
-   changes use new, ordered Go migrations. Review the pinned dependency change,
+1. Version 0.1.0 adds migrations `1795700006` to `1795700011` after the baseline.
+   They run on startup. Review the pinned dependency change,
    collection policy, and release notes before changing an installation.
 2. Restore the full backup and keys onto an isolated volume. Run the upgraded
    binary against that copy:
@@ -257,6 +269,19 @@ new import before opening posting. [First-company plan](quickbooks-import.md)
 4. Keep the pre-upgrade image, backup and matching keys. If rollback is
    necessary, stop writes and restore that set. The initial baseline refuses
    `migrate down`.
+
+### Payroll accounts after upgrading to 0.1.0
+
+Earlier builds found payroll's accounts by number, so on some charts wages posted
+to an unrelated account. List what was affected, for one company or all of them:
+
+```sh
+/pb/pocketbase payroll:check-accounts COMPANY_SLUG \
+  --dir="${RAILWAY_VOLUME_MOUNT_PATH:-/pb/pb_data}" \
+  --encryptionEnv=LINELEDGER_PB_SETTINGS_KEY
+```
+
+It only reports. Move the amounts with a journal entry if your accountant agrees.
 
 ## 9. Bank statement PDF import (pdftotext)
 

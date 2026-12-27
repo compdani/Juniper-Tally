@@ -319,7 +319,7 @@ func RotateCollectionAuthSecret(app core.App, collectionName string) error {
 }
 
 // VerifyRecentStaffToken verifies a PocketBase-signed staff auth token and
-// enforces migration plan item 12.4 for privileged step-up actions:
+// enforces the rules for privileged step-up actions:
 //   - verified by PocketBase (signature, expiry, live tokenKey)
 //   - belongs to the staff "users" collection (not superuser or portal)
 //   - live staff record is verified, active, and not disabled

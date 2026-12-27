@@ -193,7 +193,7 @@ func proposedSettings(app core.App, cfg Config) (*core.Settings, error) {
 	next.TrustedProxy.Headers = trustedProxyHeaders(cfg)
 	next.TrustedProxy.UseLeftmostIP = false
 
-	// Migration plan item 13 disables the native batch API for this release.
+	// The native batch API stays disabled.
 	next.Batch.Enabled = false
 
 	return next, nil

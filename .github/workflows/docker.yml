@@ -90,7 +90,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           # latest and next come from the channels step only; main publishes as
           # edge. {{major}}.{{minor}} skips release candidates by itself, so an
-          # RC never moves 1.5 either.
+          # RC never moves 0.2 either.
           flavor: |
             latest=false
           tags: |

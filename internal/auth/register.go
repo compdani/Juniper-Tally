@@ -231,7 +231,7 @@ func registerOTPRequestHooks(app core.App) {
 			}
 			if !eligible {
 				// Unknown and ineligible portal emails return the same dummy response
-				// and never send mail or auto-create identities (plan item 12).
+				// and never send mail or auto-create identities.
 				e.Record = nil
 			}
 		}
@@ -841,7 +841,7 @@ func registerContactEmailHook(app core.App) {
 }
 
 func registerCollectionLifetimeRotationHook(app core.App) {
-	// Plan item 12.4: rotate collection auth secrets whenever an app auth
+	// Rotate collection auth secrets whenever an app auth
 	// collection's token lifetime changes so derived issue times stay valid.
 	app.OnCollectionUpdate().BindFunc(func(e *core.CollectionEvent) error {
 		switch e.Collection.Name {

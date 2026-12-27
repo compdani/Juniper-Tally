@@ -19,6 +19,7 @@ import (
 	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/companies"
 	"github.com/compdani/lineledger/internal/oauth"
+	"github.com/compdani/lineledger/internal/project"
 )
 
 const (
@@ -314,7 +315,7 @@ func (s server) handle(e *core.RequestEvent, tenant *access.AuthorizedTenant, sc
 		return map[string]any{
 			"protocolVersion": params.Version,
 			"capabilities":    capabilities,
-			"serverInfo":      map[string]string{"name": s.name, "version": "1.4.4"},
+			"serverInfo":      map[string]string{"name": s.name, "version": project.Version},
 			"instructions":    s.instructions,
 		}, nil
 	case "ping":

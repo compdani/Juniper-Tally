@@ -6,7 +6,7 @@ import (
 	"github.com/compdani/lineledger/internal/auth"
 )
 
-// Collection names for the Phase 2 posting kernel and supporting operational stores.
+// Collection names for the posting kernel and supporting operational stores.
 const (
 	CollectionAccounts       = "accounts"
 	CollectionJournalEntries = "journal_entries"
@@ -19,10 +19,9 @@ const (
 
 // Action identifies a manual journal lifecycle command executed by Service.Execute.
 //
-// Phase 2 deliberately scopes this service to manual home-currency journal entries
-// (create-draft, update, post, void, reverse). Foreign-currency entry workflows
-// and dependent source-document posters (invoices, bills, cheques, deposits,
-// reconciliations, payroll, tax) arrive in Phase 3.
+// These cover manual home-currency journal entries only. Source documents
+// (invoices, bills, cheques, deposits, payroll, tax) post through their own
+// commands.
 type Action string
 
 const (

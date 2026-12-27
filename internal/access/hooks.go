@@ -47,7 +47,7 @@ func (a *Access) registerRoutes(app core.App) {
 }
 
 func (a *Access) registerBatchGuard(app core.App) {
-	// Plan item 13: disable native batch for this release. Even if the PocketBase
+	// Native batch stays disabled. Even if the PocketBase
 	// Batch.Enabled setting were toggled in the Dashboard, this hook fails closed.
 	app.OnBatchRequest().BindFunc(func(e *core.BatchRequestEvent) error {
 		return e.ForbiddenError("Native batch requests are disabled.", nil)
@@ -55,7 +55,7 @@ func (a *Access) registerBatchGuard(app core.App) {
 }
 
 func (a *Access) registerRealtimeGuard(app core.App) {
-	// Plan item 13: leave application subscriptions disabled for sensitive records.
+	// Leave application subscriptions disabled for sensitive records.
 	// Superusers retain Dashboard functionality; non-superusers may only unsubscribe
 	// (empty list) or subscribe to collections explicitly permitted in Manifest().
 	app.OnRealtimeSubscribeRequest().BindFunc(func(e *core.RealtimeSubscribeRequestEvent) error {
