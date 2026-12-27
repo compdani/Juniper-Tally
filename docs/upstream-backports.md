@@ -10,7 +10,7 @@ here. This file tracks what was taken, what is left and what is skipped.
 | Upstream base | 1.4.4 |
 | Upstream reviewed through | [1.6.0](https://github.com/lineledger/lineledger/releases/tag/v1.6.0), the newest release on 2026-12-27 |
 | Done | 39 items |
-| Open | 25 items, plus 2 known gaps |
+| Open | 25 items |
 
 **US only.** Canadian and Québec payroll, taxes, forms and charity rules, UK VAT,
 and French fixes are out of scope.
@@ -30,13 +30,6 @@ Size: **S** = one or two functions, **M** = several files, **L** = migration plu
 "From" is the upstream release with the matching change.
 
 ## Open
-
-### Known gaps
-
-| # | Gap |
-|---|---|
-| G1 | Book value uses the amount a depreciation draft was generated with. Changing the amount in the draft before posting it isn't picked up. |
-| G2 | A recurring invoice or bill that needs a missing exchange rate is retried daily, and nothing on the schedule says so. Other refusals pause it with the reason. |
 
 ### Strong fit for a US business
 
@@ -107,7 +100,7 @@ Not checked: QuickBooks import parsing beyond fixed-asset dates.
 | 9 | 1.6.0 | Reconciliation adjustments reverse in the statement's month | `cb995604` | If the books are now locked for the statement's month, the correction is refused. It used to post today instead. |
 | 10 | 1.6.0 | Filed tax periods protected from journals and vendor credit edits | `998eb648` | Any journal line on a tax agency's payable account counts, with or without a tax code, because the return counts it too. |
 | 11 | 1.6.0 | Close settled balance: dates, currencies, release | `998eb648` | Closed amounts are also given back when a manual journal or customer refund uses up the credit. |
-| 12 | 1.6.0 | Depreciation after changing cost, salvage value or life | `998eb648` | Applies to generated drafts and to months posted from the asset page. Posted drafts count in the book value and in the gain or loss. An asset can't be sold or retired while a draft for it is waiting. Not fixed for assets retired before this change. |
+| 12 | 1.6.0 | Depreciation after changing cost, salvage value or life | `998eb648` | Applies to generated drafts and to months posted from the asset page. Posted drafts count in the book value and in the gain or loss. An asset can't be sold or retired while a draft for it is waiting. An edited draft counts with its edited amounts. Not fixed for assets retired before this change. |
 | 13 | 1.6.0 | Funds carried onto every posting | `998eb648` | Covers every document that has a fund, not only sales receipts and expenses. |
 | 14 | 1.6.0 | $0.00 sales allowed | `cb995604` | Covers invoices and sales receipts, not credit memos. A free invoice shows as paid. It gets a journal entry only when there is a discount or stock cost to record. A sale already in the ledger can't be edited down to nothing; it has to be voided. |
 | 15 | 1.6.0 | Bill stock cost keeps the line total | `998eb648` | Stock already received keeps its saved unit cost. Its last unit out takes whatever value is left. |
@@ -120,7 +113,7 @@ Not checked: QuickBooks import parsing beyond fixed-asset dates.
 | 22 | 1.6.0 | API updates keep omitted fields | `cb995604` | Only the REST API was affected. `customer_po` on invoices, and `reference` and `payment_method_id` on receipts, are kept too. A credit memo's customer message, which the API can't send, was erased by every API edit and is now kept. Bills and other documents still clear what is left out. |
 | 23 | 1.6.0 | Contact and document currency guard, drained foreign accounts clear | `998eb648` | The guard applies to contacts with a foreign currency; contacts without one can still be billed in any. Leftover value on an emptied foreign account goes to Exchange Gain/Loss for good, but receivables and payables wait until no documents are open in that currency. |
 | 24 | 1.5.0, 1.5.8, 1.5.10 | Payroll hidden from people and keys without payroll access | `6dfd2da3` | API keys never see payroll names or memos. Contact statements and balances, and paychecks imported from QuickBooks, are not masked. |
-| 25 | 1.5.0, 1.6.0 | Restoring a backup asks who gets access | Not committed yet | The preview names each member with an account here and marks people removed since. Nobody but the importer gets access unless ticked, or named with `--member` on the command line. Password prompts already allowed 5 tries a minute. |
+| 25 | 1.5.0, 1.6.0 | Restoring a backup asks who gets access | `3a25026c` | The preview names each member with an account here and marks people removed since. Nobody but the importer gets access unless ticked, or named with `--member` on the command line. Password prompts already allowed 5 tries a minute. |
 | 26 | 1.6.0 | Refund a sales receipt in one step | `e47e85d8` | The refund posts a credit memo and its refund together, dated and paid from the account you pick. |
 | 28 | 1.6.0 | Email pay statements | `e47e85d8` | Off by default, and does nothing until the server has outgoing mail. Statements can also be sent or resent from a posted run. The PDF isn't password protected. |
 | 29 | 1.6.0 | Delete a voided tax return | `e47e85d8` | Works for voided returns, as it already did for drafts. A deleted return is hidden but its journal entries stay, and its number can be used again. |

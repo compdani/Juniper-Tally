@@ -364,8 +364,8 @@ func (recurringTemplatePaused) Detect(app core.App, company *core.Record, today 
 	var paused int64
 	err := app.DB().NewQuery(`
 		SELECT
-			(SELECT COUNT(*) FROM recurring_documents WHERE company = {:company} AND deleted_at = '' AND is_active = 0 AND paused_reason != '') +
-			(SELECT COUNT(*) FROM recurring_journal_entries WHERE company = {:company} AND deleted_at = '' AND is_active = 0 AND paused_reason != '')
+			(SELECT COUNT(*) FROM recurring_documents WHERE company = {:company} AND deleted_at = '' AND paused_reason != '') +
+			(SELECT COUNT(*) FROM recurring_journal_entries WHERE company = {:company} AND deleted_at = '' AND paused_reason != '')
 	`).Bind(bind(company)).Row(&paused)
 	if err != nil {
 		return nil, err
@@ -373,10 +373,10 @@ func (recurringTemplatePaused) Detect(app core.App, company *core.Record, today 
 	if paused < 1 {
 		return nil, nil
 	}
-	headline := "A recurring template is paused"
+	headline := "A recurring template needs attention"
 	body := "Something stopped it from generating on schedule. Review it so invoices and bills keep flowing automatically."
 	if paused != 1 {
-		headline = fmt.Sprintf("%d recurring templates are paused", paused)
+		headline = fmt.Sprintf("%d recurring templates need attention", paused)
 		body = "Something stopped them from generating on schedule. Review them so invoices and bills keep flowing automatically."
 	}
 	return []Candidate{{

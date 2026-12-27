@@ -628,9 +628,7 @@ func setRecurringDocumentActive(e *core.RequestEvent, policy *access.Access, act
 			return recurringJournalValidation("This schedule has ended. Create a new schedule to run it again.")
 		}
 		row.Set("is_active", active)
-		if active {
-			row.Set("paused_reason", "")
-		}
+		row.Set("paused_reason", "")
 		if err := tx.Save(row); err != nil {
 			return err
 		}

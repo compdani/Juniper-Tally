@@ -65,10 +65,24 @@ func (s *Service) recurringForCompany(ctx context.Context, lease *jobs.Lease) er
 			if errors.Is(err, jobs.ErrLeaseLost) {
 				return err
 			}
-			if reason := recurringRefusal(err); reason != "" {
+			var rate *ledger.MissingExchangeRateError
+			if errors.As(err, &rate) {
+				// Still an error, so the job tries again; the schedule says why.
+				note := fmt.Sprintf("There is no exchange rate from %s to %s for %s. Add it, or wait: this is tried again every day.", rate.BaseCode, rate.QuoteCode, rate.AsOf)
+				if noteErr := lease.TransactionAsWorker(func(tx core.App, _ *access.Principal) error {
+					return noteRecurring(tx, table, id, func(record *core.Record) error {
+						record.Set("paused_reason", note)
+						return tx.Save(record)
+					})
+				}); noteErr != nil {
+					err = errors.Join(err, noteErr)
+				}
+			} else if reason := recurringRefusal(err); reason != "" {
 				// The failed run rolled back, so nothing half-made is left.
 				err = lease.TransactionAsWorker(func(tx core.App, _ *access.Principal) error {
-					return pauseRefusedRecurring(tx, table, id, reason)
+					return noteRecurring(tx, table, id, func(record *core.Record) error {
+						return pauseRecurring(tx, record, reason)
+					})
 				})
 				if errors.Is(err, jobs.ErrLeaseLost) {
 					return err
@@ -84,7 +98,7 @@ func (s *Service) recurringForCompany(ctx context.Context, lease *jobs.Lease) er
 
 // recurringRefusals are answers that stay the same until someone changes the
 // schedule or what it uses. A missing exchange rate can still arrive, so that
-// is retried instead.
+// is noted on the schedule and retried instead.
 var recurringRefusals = []error{
 	ledger.ErrInvalidDocument, ledger.ErrDocumentNotFound, ledger.ErrDocumentConflict, ledger.ErrInvoiceTotal,
 	ledger.ErrInvalidCommand, ledger.ErrInvalidDate, ledger.ErrAmountRange, ledger.ErrInvalidDecimal, ledger.ErrUnbalanced,
@@ -111,7 +125,8 @@ func recurringRefusal(err error) string {
 	return ""
 }
 
-func pauseRefusedRecurring(tx core.App, table, id, reason string) error {
+// noteRecurring runs save on a schedule that is still active.
+func noteRecurring(tx core.App, table, id string, save func(*core.Record) error) error {
 	record, err := tx.FindRecordById(table, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -122,7 +137,7 @@ func pauseRefusedRecurring(tx core.App, table, id, reason string) error {
 	if !record.GetBool("is_active") || record.GetString("deleted_at") != "" {
 		return nil
 	}
-	return pauseRecurring(tx, record, reason)
+	return save(record)
 }
 
 type recurringDocumentTemplate struct {
@@ -320,6 +335,7 @@ func generateRecurringOneInTx(ctx context.Context, tx core.App, actor *access.Pr
 		template.Set("is_active", false)
 		template.Set("next_run_date", "")
 	}
+	template.Set("paused_reason", "")
 	if err := tx.Save(template); err != nil {
 		return GeneratedRecurring{}, err
 	}
@@ -464,6 +480,7 @@ func generateRecurring(ctx context.Context, tx core.App, actor *access.Principal
 			template.Set("occurrences_generated", count)
 		}
 	}
+	template.Set("paused_reason", "")
 	if err := tx.Save(template); err != nil {
 		return err
 	}

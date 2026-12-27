@@ -306,7 +306,7 @@ func TestRecurringPausedCountsBothKinds(t *testing.T) {
 		dbx.Params{"id": f.nextID(), "company": company.Id, "now": f.now()})
 	candidate := detectOne(t, f.app, company, recurringTemplatePaused{}, today)
 	requireFact(t, candidate, "paused_count", int64(2))
-	if candidate.Headline != "2 recurring templates are paused" {
+	if candidate.Headline != "2 recurring templates need attention" {
 		t.Fatalf("headline = %q", candidate.Headline)
 	}
 }

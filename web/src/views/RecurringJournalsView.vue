@@ -1166,7 +1166,7 @@ watch(
         class="mt-4 rounded-lg border border-warning bg-warning-bg px-4 py-3 text-sm"
         data-testid="recurring-journal-paused-reason"
       >
-        {{ t('recurringJournalsPausedReason') }}: {{ detail.paused_reason }}
+        {{ t(detail.is_active ? 'recurringJournalsNeedsAttention' : 'recurringJournalsPausedReason') }}: {{ detail.paused_reason }}
       </p>
 
       <dl class="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">

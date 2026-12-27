@@ -319,7 +319,7 @@ func TestGenerateCommandSyncAndQueuedAreIdempotent(t *testing.T) {
 	if err := runGenerateCommand(command, app, []string{"insight-command"}, true); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "insight-command — A recurring template is paused (template).") {
+	if !strings.Contains(output.String(), "insight-command — A recurring template needs attention (template).") {
 		t.Fatalf("sync output = %q", output.String())
 	}
 	output.Reset()

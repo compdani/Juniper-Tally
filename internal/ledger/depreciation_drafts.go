@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math/big"
 	"slices"
 	"strings"
 	"time"
@@ -86,18 +87,24 @@ type depreciationCoverage struct {
 
 func loadDepreciationCoverage(tx core.App, companyID, assetID string) (depreciationCoverage, error) {
 	out := depreciationCoverage{generated: map[string]map[string]int64{}, posted: map[string]map[string]int64{}}
-	var rows []struct {
-		Generated bool   `db:"generated"`
-		Asset     string `db:"asset"`
-		Period    string `db:"period"`
-		Amount    int64  `db:"amount"`
+	generated, err := loadGeneratedDepreciation(tx, companyID, assetID)
+	if err != nil {
+		return out, err
 	}
-	err := tx.DB().NewQuery(`
-		SELECT 1 AS generated, asset, substr(period, 1, 7) AS period, CAST(amount_cents AS INTEGER) AS amount
-			FROM asset_depreciation_entries WHERE company = {:company} AND ({:asset} = '' OR asset = {:asset})
-		UNION ALL
-		SELECT 0, substr(j.source_external_id, 11, length(j.source_external_id) - 18), substr(j.source_external_id, -7),
-			CAST(COALESCE((SELECT SUM(l.debit_cents) FROM journal_lines l WHERE l.journal_entry = j.id), 0) AS INTEGER)
+	for _, row := range generated {
+		if out.generated[row.Asset] == nil {
+			out.generated[row.Asset] = map[string]int64{}
+		}
+		out.generated[row.Asset][row.Month] = row.Cents
+	}
+	var rows []struct {
+		Asset  string `db:"asset"`
+		Period string `db:"period"`
+		Amount int64  `db:"amount"`
+	}
+	err = tx.DB().NewQuery(`
+		SELECT substr(j.source_external_id, 11, length(j.source_external_id) - 18) AS asset, substr(j.source_external_id, -7) AS period,
+			CAST(COALESCE((SELECT SUM(l.debit_cents) FROM journal_lines l WHERE l.journal_entry = j.id), 0) AS INTEGER) AS amount
 			FROM journal_entries j
 			WHERE j.company = {:company} AND substr(j.source_external_id, 1, 10) = 'asset_dep:'
 			  AND ({:asset} = '' OR j.source_external_id LIKE 'asset_dep:' || {:asset} || ':%')
@@ -106,14 +113,10 @@ func loadDepreciationCoverage(tx core.App, companyID, assetID string) (depreciat
 		return out, err
 	}
 	for _, row := range rows {
-		months := out.posted
-		if row.Generated {
-			months = out.generated
+		if out.posted[row.Asset] == nil {
+			out.posted[row.Asset] = map[string]int64{}
 		}
-		if months[row.Asset] == nil {
-			months[row.Asset] = map[string]int64{}
-		}
-		months[row.Asset][row.Period] = row.Amount
+		out.posted[row.Asset][row.Period] = row.Amount
 	}
 	return out, nil
 }
@@ -274,29 +277,141 @@ func generatedDepreciationEntry(tx core.App, companyID string, assetID, period s
 		dbx.Params{"company": companyID, "asset": assetID, "period": strings.TrimSpace(period) + "-01"})
 }
 
+// generatedDepreciation is one asset's part of a generated monthly journal, as
+// the journal stands now.
+type generatedDepreciation struct {
+	Asset  string `db:"asset"`
+	Month  string `db:"month"`
+	Cents  int64  `db:"cents"`
+	Entry  string `db:"entry"`
+	Prefix string `db:"prefix"`
+	Accum  string `db:"accum"`
+	// Posted is false for drafts and for entries that were voided or reversed.
+	Posted bool `db:"posted"`
+}
+
+type depreciationLine struct {
+	Entry   string `db:"entry"`
+	Account string `db:"account"`
+	Memo    string `db:"memo"`
+	Cents   int64  `db:"cents"`
+}
+
+// loadGeneratedDepreciation reads what each generated journal charges per asset.
+// The stored amount is the one the draft was made with; people can edit the
+// journal, so its lines decide. An empty asset returns every asset.
+func loadGeneratedDepreciation(app core.App, companyID, assetID string) ([]generatedDepreciation, error) {
+	const entries = `SELECT journal_entry FROM asset_depreciation_entries WHERE company = {:company} AND ({:asset} = '' OR asset = {:asset})`
+	params := dbx.Params{"company": companyID, "asset": assetID}
+	var rows []generatedDepreciation
+	err := app.DB().NewQuery(`
+		SELECT d.asset, substr(d.period, 1, 7) AS month, CAST(d.amount_cents AS INTEGER) AS cents, d.journal_entry AS entry,
+			a.asset_no || ' — ' AS prefix, a.accum_depreciation_account AS accum,
+			(j.is_posted = 1 AND j.voided_at = '' AND j.reversed_by_entry = '') AS posted
+		FROM asset_depreciation_entries d
+		JOIN assets a ON a.id = d.asset AND a.company = d.company
+		JOIN journal_entries j ON j.id = d.journal_entry AND j.company = d.company
+		WHERE d.company = {:company} AND d.journal_entry IN (` + entries + `)
+		ORDER BY d.journal_entry, d.asset
+	`).Bind(params).All(&rows)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	var lines []depreciationLine
+	err = app.DB().NewQuery(`
+		SELECT journal_entry AS entry, account, memo,
+			SUM(CAST(credit_cents AS INTEGER) - CAST(debit_cents AS INTEGER)) AS cents
+		FROM journal_lines
+		WHERE company = {:company} AND journal_entry IN (` + entries + `)
+		GROUP BY journal_entry, account, memo
+	`).Bind(params).All(&lines)
+	if err != nil {
+		return nil, err
+	}
+	type key struct{ entry, account string }
+	byKey := map[key][]depreciationLine{}
+	for _, line := range lines {
+		byKey[key{line.Entry, line.Account}] = append(byKey[key{line.Entry, line.Account}], line)
+	}
+	shared := map[key][]*generatedDepreciation{}
+	for i := range rows {
+		k := key{rows[i].Entry, rows[i].Accum}
+		shared[k] = append(shared[k], &rows[i])
+	}
+	for k, items := range shared {
+		splitDepreciation(items, byKey[k])
+	}
+	if assetID != "" {
+		rows = slices.DeleteFunc(rows, func(row generatedDepreciation) bool { return row.Asset != assetID })
+	}
+	return rows, nil
+}
+
+// splitDepreciation gives each asset the lines whose memo names it. What no
+// memo explains goes to the assets without a line of their own, or else to all
+// of them, by the amounts already known. Without any line on the account the
+// generated amounts stay.
+func splitDepreciation(items []*generatedDepreciation, lines []depreciationLine) {
+	if len(lines) == 0 {
+		return
+	}
+	named := make([]bool, len(items))
+	cents := make([]int64, len(items))
+	var rest int64
+	for _, line := range lines {
+		i := slices.IndexFunc(items, func(item *generatedDepreciation) bool { return strings.HasPrefix(line.Memo, item.Prefix) })
+		if i < 0 {
+			rest += line.Cents
+			continue
+		}
+		named[i] = true
+		cents[i] += line.Cents
+	}
+	if rest != 0 {
+		weights := make([]int64, len(items))
+		var total int64
+		all := !slices.Contains(named, false)
+		for i, item := range items {
+			if all {
+				weights[i] = max(0, cents[i])
+			} else if !named[i] {
+				weights[i] = max(0, item.Cents)
+			}
+			total += weights[i]
+		}
+		if total == 0 {
+			weights[0], total = 1, 1
+		}
+		for i, weight := range weights {
+			if weight == 0 {
+				continue
+			}
+			share := new(big.Int).Mul(big.NewInt(rest), big.NewInt(weight))
+			part := share.Quo(share, big.NewInt(total)).Int64()
+			cents[i] += part
+			rest -= part
+			total -= weight
+		}
+	}
+	for i, item := range items {
+		item.Cents = max(0, cents[i])
+	}
+}
+
 // PostedGeneratedDepreciation sums the generated monthly depreciation that is
 // in the ledger, per asset record. The asset's own accumulated depreciation
 // covers only imported amounts and months posted from the asset page. An empty
 // asset returns every asset.
 func PostedGeneratedDepreciation(app core.App, companyID, assetID string) (map[string]int64, error) {
-	var rows []struct {
-		Asset string `db:"asset"`
-		Cents int64  `db:"cents"`
-	}
-	err := app.DB().NewQuery(`
-		SELECT d.asset, CAST(SUM(d.amount_cents) AS INTEGER) AS cents
-		FROM asset_depreciation_entries d
-		JOIN journal_entries j ON j.id = d.journal_entry AND j.company = d.company
-		WHERE d.company = {:company} AND ({:asset} = '' OR d.asset = {:asset})
-		  AND j.is_posted = 1 AND j.voided_at = '' AND j.reversed_by_entry = ''
-		GROUP BY d.asset
-	`).Bind(dbx.Params{"company": companyID, "asset": assetID}).All(&rows)
+	rows, err := loadGeneratedDepreciation(app, companyID, assetID)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]int64, len(rows))
+	out := map[string]int64{}
 	for _, row := range rows {
-		out[row.Asset] = row.Cents
+		if row.Posted {
+			out[row.Asset] += row.Cents
+		}
 	}
 	return out, nil
 }

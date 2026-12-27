@@ -20,8 +20,11 @@ Changes taken from upstream are tracked in
 - Automatic depreciation counts in an asset's book value and in the gain or loss
   when it is sold or retired. Assets already retired keep their old entry, so
   check any that used automatic depreciation.
+- Changing the amounts in a depreciation journal changes the asset's book value
+  and later depreciation.
 - Bank files with a separate DR/CR column import withdrawals as money out.
 - A recurring invoice or bill that can't be created pauses and shows the reason.
+  One that waits for an exchange rate says so and keeps trying every day.
 
 ## 0.1.0
 

@@ -277,7 +277,7 @@ func RegisterBankingAssetsReportsRoutes(r *router.Router[*core.RequestEvent], po
 			       j.entry_no AS entry_no,
 			       j.entry_date AS entry_date,
 			       CASE WHEN j.is_posted = 1 THEN 'posted' ELSE 'draft' END AS entry_status,
-			       SUM(d.amount_cents) AS amount_cents,
+			       CAST(COALESCE((SELECT SUM(l.debit_cents) FROM journal_lines l WHERE l.journal_entry = j.id), 0) AS INTEGER) AS amount_cents,
 			       COUNT(*) AS asset_count
 			FROM asset_depreciation_entries d
 			JOIN journal_entries j ON j.id = d.journal_entry AND j.company = d.company
