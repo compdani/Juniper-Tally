@@ -410,8 +410,8 @@ func TestForeignBillNegativeLine(t *testing.T) {
 
 // TestMixedSignLineTaxRoundingBoundary covers tests/Feature/Accounting/
 // TaxCalculatorTest.php "rounds tax half-up on odd cents" on both signs plus
-// TaxCalculator::line truncation toward zero: -999 × 5% is -49.95 and rounds
-// to -50.00, while -333 × 0.3333 truncates to -110.
+// line rounding: -999 × 5% is -49.95 and rounds to -50, and -333 × 0.3333
+// is -110.99 and rounds to -111.
 func TestMixedSignLineTaxRoundingBoundary(t *testing.T) {
 	f := newNegativeLineFixture(t)
 	ctx := context.Background()
@@ -421,16 +421,16 @@ func TestMixedSignLineTaxRoundingBoundary(t *testing.T) {
 		Lines: []ledger.DocumentLineInput{
 			{AccountID: accountPublicID(f.income), Description: "Positive", Quantity: "1", UnitPriceCents: 1200, TaxCodeID: f.gst.ID},
 			{AccountID: accountPublicID(f.discounts), Description: "Negative boundary", Quantity: "1", UnitPriceCents: -999, TaxCodeID: f.gst.ID},
-			{AccountID: accountPublicID(f.discounts), Description: "Truncating", Quantity: "0.3333", UnitPriceCents: -333},
+			{AccountID: accountPublicID(f.discounts), Description: "Fractional", Quantity: "0.3333", UnitPriceCents: -333},
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if invoice.SubtotalCents != 91 || invoice.TaxCents != 10 || invoice.TotalCents != 101 {
+	if invoice.SubtotalCents != 90 || invoice.TaxCents != 10 || invoice.TotalCents != 100 {
 		t.Fatalf("mixed-sign totals = %+v", invoice)
 	}
-	if invoice.Lines[0].LineTaxCents != 60 || invoice.Lines[1].LineTaxCents != -50 || invoice.Lines[2].LineSubtotalCents != -110 {
+	if invoice.Lines[0].LineTaxCents != 60 || invoice.Lines[1].LineTaxCents != -50 || invoice.Lines[2].LineSubtotalCents != -111 {
 		t.Fatalf("mixed-sign lines = %+v", invoice.Lines)
 	}
 
@@ -439,8 +439,8 @@ func TestMixedSignLineTaxRoundingBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := journalLines(t, f.env, journalByPublicID(t, f.env, posted.JournalEntryID).Id)
-	assertJournalSides(t, lines, f.ar.Id, 101, 0)
+	assertJournalSides(t, lines, f.ar.Id, 100, 0)
 	assertJournalSides(t, lines, f.income.Id, 0, 1200)
-	assertJournalSides(t, lines, f.discounts.Id, 1109, 0)
+	assertJournalSides(t, lines, f.discounts.Id, 1110, 0)
 	assertJournalSides(t, lines, f.gstPay.Id, 0, 10)
 }

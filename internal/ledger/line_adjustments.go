@@ -77,6 +77,28 @@ func applyLineAdjustments(gross, discountCents Cents, discountPct string, markup
 	return out, nil
 }
 
+// prorateLineDiscount returns the share of an order line's fixed discount that
+// belongs to the next requested quantity. It works from running totals, so the
+// shares of a fully fulfilled line add up to the whole discount. A percentage
+// discount already follows the quantity.
+func prorateLineDiscount(discount Cents, pct string, ordered, fulfilled, requested int64) (Cents, error) {
+	if discount == 0 || strings.TrimSpace(pct) != "" || ordered <= 0 {
+		return discount, nil
+	}
+	upTo := func(quantity int64) (Cents, error) {
+		return discount.scale(big.NewRat(min(quantity, ordered), ordered), RoundHalfAwayFromZero)
+	}
+	before, err := upTo(fulfilled)
+	if err != nil {
+		return 0, err
+	}
+	after, err := upTo(fulfilled + requested)
+	if err != nil {
+		return 0, err
+	}
+	return after.Sub(before)
+}
+
 // percentRate parses a percentage string into an exact fraction. The staff
 // forms submit up to five decimals; Laravel's numeric rule accepts any decimal.
 // A negative percentage is invalid for both discount and markup.

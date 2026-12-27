@@ -152,7 +152,7 @@ func (s *Service) PreviewBankStatementImportMatches(
 		if err != nil {
 			return err
 		}
-		plan, err := computeBankStatementMatchPlan(app, tenant.Company, opts, time.Now().UTC())
+		plan, err := computeBankStatementMatchPlan(app, tenant, opts, time.Now().UTC())
 		if err != nil {
 			return err
 		}
@@ -197,7 +197,7 @@ func (s *Service) MatchBankStatementImport(
 		}
 
 		nowUTC := time.Now().UTC()
-		plan, planErr := computeBankStatementMatchPlan(txApp, tenant.Company, opts, nowUTC)
+		plan, planErr := computeBankStatementMatchPlan(txApp, tenant, opts, nowUTC)
 		if planErr != nil {
 			return planErr
 		}
@@ -358,10 +358,11 @@ type bankStatementMatchPlan struct {
 
 func computeBankStatementMatchPlan(
 	app core.App,
-	company *core.Record,
+	tenant *access.AuthorizedTenant,
 	opts normalizedMatchOptions,
 	nowUTC time.Time,
 ) (*bankStatementMatchPlan, error) {
+	company := tenant.Company
 	impRec, err := findBankStatementImportByPublicID(app, company.Id, opts.importID)
 	if err != nil {
 		return nil, err
@@ -485,7 +486,7 @@ func computeBankStatementMatchPlan(
 
 	var available map[Cents][]*ledgerCandidate
 	if !currencyMismatch {
-		available, err = loadCandidateBookLines(app, company.Id, bankAcc.Id, accountCurrency, isForeign, impRec.Id)
+		available, err = loadCandidateBookLines(app, company.Id, bankAcc.Id, accountCurrency, isForeign, impRec.Id, HidesPayroll(tenant.Principal))
 		if err != nil {
 			return nil, err
 		}
@@ -717,6 +718,7 @@ func loadCandidateBookLines(
 	accountCurrency string,
 	isForeign bool,
 	excludeImportRecordID string,
+	hidePayroll bool,
 ) (map[Cents][]*ledgerCandidate, error) {
 	markedPubIDs, err := loadInProgressMarkedLinePublicIDs(app, companyID, bankAccountRecordID)
 	if err != nil {
@@ -734,6 +736,7 @@ func loadCandidateBookLines(
 		JournalEntryPubID  int64  `db:"journal_entry_public_id"`
 		EntryNo            string `db:"entry_no"`
 		EntryDate          string `db:"entry_date"`
+		SourceKind         string `db:"source_kind"`
 		EntryMemo          string `db:"entry_memo"`
 		LineMemo           string `db:"line_memo"`
 		DebitCents         int64  `db:"debit_cents"`
@@ -758,6 +761,7 @@ func loadCandidateBookLines(
 		       je.public_id AS journal_entry_public_id,
 		       je.entry_no,
 		       CASE WHEN jl.entry_date != '' THEN jl.entry_date ELSE je.entry_date END AS entry_date,
+		       je.source_kind,
 		       je.memo AS entry_memo,
 		       jl.memo AS line_memo,
 		       jl.debit_cents,
@@ -851,6 +855,9 @@ func loadCandidateBookLines(
 			continue
 		}
 
+		if hidePayroll && IsPayrollSource(r.SourceKind) {
+			r.EntryMemo, r.LineMemo = HiddenPayrollMemo, HiddenPayrollMemo
+		}
 		byAmount[signed] = append(byAmount[signed], &ledgerCandidate{
 			RecordID:       r.RecordID,
 			PublicID:       r.PublicID,

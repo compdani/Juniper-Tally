@@ -15,6 +15,14 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
+func rejectMatch(t *testing.T, svc *ledger.Service, actor *access.Principal, companyID string, lineID int64) {
+	t.Helper()
+	line, err := svc.RejectReviewStatementLineMatch(context.Background(), actor, companyID, lineID)
+	if err != nil || line.MatchStatus != ledger.StatementLineMatchStatusUnmatched || line.MatchedJournalLineID != nil {
+		t.Fatalf("reject match on line %d = %+v, %v", lineID, line, err)
+	}
+}
+
 func stageMatchAndCommitCSV(
 	t *testing.T,
 	svc *ledger.Service,
@@ -198,8 +206,15 @@ func TestBankStatementRecordDirectJournalInflowOutflowAndCreditCard(t *testing.T
 		t.Fatalf("blank description entry memo=%q, want %q", eqJE.GetString("memo"), "Bank statement import")
 	}
 
-	// 4. Recording a "suggested" line replaces its suggested matched_journal_line
-	// with the newly created bank leg and leaves the old suggested candidate untouched.
+	// 4. A "suggested" line may already be in the books, so it posts only after
+	// the match is rejected. The rejected candidate stays untouched.
+	if _, err := svc.RecordBankStatementLine(ctx, env.actor, companyID, ledger.BankStatementLineRecordInput{
+		StatementLineID: suggestedLine.ID,
+		AccountID:       8103,
+	}); !errors.Is(err, ledger.ErrBankStatementPossibleMatch) {
+		t.Fatalf("recording a possible match = %v, want ErrBankStatementPossibleMatch", err)
+	}
+	rejectMatch(t, svc, env.actor, companyID, suggestedLine.ID)
 	sugRes, err := svc.RecordBankStatementLine(ctx, env.actor, companyID, ledger.BankStatementLineRecordInput{
 		StatementLineID: suggestedLine.ID,
 		AccountID:       8103,

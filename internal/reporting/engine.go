@@ -24,6 +24,7 @@ type Period struct {
 
 type Parameters struct {
 	Period
+	hidePayroll            bool         // set from the caller's access, never from the request
 	NegativeStyle          string       `json:"neg,omitempty"`
 	NumberUnits            string       `json:"units,omitempty"`
 	Prior                  *Period      `json:"prior,omitempty"`

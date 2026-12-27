@@ -25,6 +25,8 @@ export interface PurchaseTaxCode {
 
 export interface PurchaseLineForm {
   key: number
+  /** The saved line this one was loaded from. */
+  id?: number
   item_id: number | null
   account_id: number | null
   description: string
@@ -102,6 +104,7 @@ export function purchaseLineFromResult(line: DocumentLineResult, key: number): P
   }
   return {
     key,
+    id: line.id,
     item_id: line.item_id || null,
     account_id: line.account_id,
     description: line.description,
@@ -198,6 +201,8 @@ function parseQuantity(text: string): number | null {
 }
 
 export interface PurchaseLineOptions {
+  /** Bills name the saved line they replace, which keeps its order link. */
+  lineIds?: boolean
   /** Bills and reimbursements persist the manual per-code amounts. */
   overrides: boolean
   /** Purchase-order and vendor-credit forms allow a line with no account. */
@@ -251,6 +256,7 @@ export function buildPurchaseLine(
     if (secondary !== null) overrides.secondary_tax_override_cents = secondary
   }
   const payload: DocumentLineInput = {
+    ...(opts.lineIds && line.id ? { id: line.id } : {}),
     account_id: line.account_id ?? 0,
     description: line.description.trim(),
     quantity: line.quantity.trim(),
@@ -329,7 +335,7 @@ export function buildBillPayload(form: BillFormInput): BillBuild {
   }
   const lines: DocumentLineInput[] = []
   for (const line of form.lines) {
-    const built = buildPurchaseLine(line, { overrides: true, accountRequired: true })
+    const built = buildPurchaseLine(line, { overrides: true, accountRequired: true, lineIds: true })
     if (!built.ok) {
       return { ok: false, error: built.error }
     }

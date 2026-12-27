@@ -769,14 +769,8 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 	}
 	legOrder := make([]string, 0, len(lineRecs))
 	legsByAcc := make(map[string]*expenseLeg, len(lineRecs))
-	type taxLeg struct {
-		account *core.Record
-		agency  string
-		amount  Cents
-	}
-	taxLegs := make([]taxLeg, 0)
+	taxLegs := make([]billTaxLeg, 0)
 	taxIndex := map[string]int{}
-	taxCodeIDs := make([]string, 0, len(lineRecs)*2)
 	var subtotal, taxTotal Cents
 	for _, lr := range lineRecs {
 		acc := book.byID[lr.GetString("account")]
@@ -808,44 +802,30 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 			legsByAcc[acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location")] = grp
 			legOrder = append(legOrder, acc.Id+":"+lr.GetString("class")+":"+lr.GetString("location"))
 		}
-		grp.cents, err = grp.cents.Add(lineSub)
+		// Tax that was part of the bill's cost comes back out of the same account.
+		grossUp, lineTaxes, err := billLineTaxLegs(txApp, book, company, lr)
+		if err != nil {
+			return vendorCreditPostingPlan{}, err
+		}
+		gross, err := lineSub.Add(grossUp)
+		if err != nil {
+			return vendorCreditPostingPlan{}, err
+		}
+		grp.cents, err = grp.cents.Add(gross)
 		if err != nil {
 			return vendorCreditPostingPlan{}, err
 		}
 		grp.descriptions = append(grp.descriptions, lr.GetString("description"))
 
-		for _, field := range []struct{ code, cents string }{
-			{"tax_code", "line_tax_cents"}, {"secondary_tax_code", "secondary_tax_cents"},
-		} {
-			amount := Cents(lr.GetInt64(field.cents))
-			if amount == 0 {
-				continue
-			}
-			codeID := lr.GetString(field.code)
-			if codeID == "" {
-				continue
-			}
-			code, err := txApp.FindRecordById(CollectionTaxCodes, codeID)
-			if err != nil || code.GetString("company") != company.Id {
-				return vendorCreditPostingPlan{}, fmt.Errorf("%w: vendor credit line tax code is unavailable", ErrInvalidDocument)
-			}
-			agency, err := txApp.FindRecordById(CollectionTaxAgencies, code.GetString("tax_agency"))
-			if err != nil || agency.GetString("company") != company.Id {
-				return vendorCreditPostingPlan{}, fmt.Errorf("%w: vendor credit line tax agency is unavailable", ErrInvalidDocument)
-			}
-			payable := book.byID[agency.GetString("liability_account")]
-			if payable == nil || !payable.GetBool("is_active") || effectiveAccountCurrency(company, payable) != homeCurrency {
-				return vendorCreditPostingPlan{}, fmt.Errorf("%w: vendor credit tax agency needs an active home-currency payable account", ErrInvalidDocument)
-			}
-			taxCodeIDs = append(taxCodeIDs, code.Id)
-			if idx, found := taxIndex[payable.Id]; found {
-				taxLegs[idx].amount, err = taxLegs[idx].amount.Add(amount)
+		for _, tax := range lineTaxes {
+			if idx, found := taxIndex[tax.agency]; found {
+				taxLegs[idx].amount, err = taxLegs[idx].amount.Add(tax.amount)
 				if err != nil {
 					return vendorCreditPostingPlan{}, err
 				}
 			} else {
-				taxIndex[payable.Id] = len(taxLegs)
-				taxLegs = append(taxLegs, taxLeg{account: payable, agency: agency.Id, amount: amount})
+				taxIndex[tax.agency] = len(taxLegs)
+				taxLegs = append(taxLegs, tax)
 			}
 		}
 	}
@@ -981,7 +961,7 @@ func buildVendorCreditPostingPlanInTx(txApp core.App, company *core.Record, rec 
 		subtotalForeign: subtotal, taxForeign: taxTotal, totalForeign: total,
 		controlHome: controlHome, isForeign: isForeign, currencyCode: rawCurrency,
 		fxRate: fxRate, apAccount: apAcc, jLines: jLines, fxAmounts: fxAmounts,
-		taxCodeIDs: uniqueStrings(taxCodeIDs),
+		taxCodeIDs: uniqueStrings(documentTaxCodeIDs(lineRecs)),
 	}, nil
 }
 

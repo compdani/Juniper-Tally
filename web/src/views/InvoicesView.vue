@@ -44,7 +44,7 @@ import {
   type SalesDocumentOptions,
 } from '@/documents/api'
 import { applyCatalogItem, type CatalogSalesItem } from '@/documents/salesLineDefaults'
-import { lineAdjustmentCents, taxCentsFromPercent } from '@/documents/salesTax'
+import { discountedSubtotals, lineAdjustmentCents, taxCentsFromPercent } from '@/documents/salesTax'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
 import { cachedMe } from '@/auth/session'
@@ -67,6 +67,7 @@ const lock = useServerEditLock({ locks: props.locks })
 
 interface Line {
   key: number
+  id?: number
   item_id: number | null
   account_id: number | null
   description: string
@@ -314,16 +315,17 @@ function codeRate(id: number | null): string {
   return options.value?.tax_codes.find((code) => code.id === id)?.rate ?? '0'
 }
 
-function lineAmounts(line: Line) {
+function lineAmounts(line: Line, taxable?: number) {
   const unit = line.unit_price.trim() === '' ? null : parseDecimalToCents(line.unit_price)
   const quantity = parseQuantityToScaledUnits(line.quantity)
   const gross = unit !== null && quantity !== null ? lineSubtotalCents(unit, line.quantity) : null
   const adjusted = gross === null ? null : lineAdjustmentCents(gross, line.discount_pct, line.markup_pct)
   const subtotal = adjusted?.subtotal ?? null
+  const base = subtotal === null ? null : taxable ?? subtotal
   let tax: number | null
   if (line.tax_code_id || line.secondary_tax_code_id) {
-    const primary = line.tax_code_id && subtotal !== null ? taxCentsFromPercent(subtotal, codeRate(line.tax_code_id)) : 0
-    const secondary = line.secondary_tax_code_id && subtotal !== null ? taxCentsFromPercent(subtotal, codeRate(line.secondary_tax_code_id)) : 0
+    const primary = line.tax_code_id && base !== null ? taxCentsFromPercent(base, codeRate(line.tax_code_id)) : 0
+    const secondary = line.secondary_tax_code_id && base !== null ? taxCentsFromPercent(base, codeRate(line.secondary_tax_code_id)) : 0
     tax = primary === null || secondary === null ? null : primary + secondary
   } else {
     tax = line.tax.trim() === '' ? 0 : parseDecimalToCents(line.tax)
@@ -339,22 +341,27 @@ function documentDiscountCents(subtotal: number): number | null {
   return Math.round((subtotal * Number(trimmed)) / 100)
 }
 
+// A posted invoice discounted before tax followed the discount keeps its tax.
+const taxAfterDiscount = computed(() => {
+  const current = invoice.value
+  return !current || current.status === 'draft' || !current.document_discount_cents || current.tax_after_discount === true
+})
+
 const totals = computed(() => {
-  let subtotal = 0
-  let tax = 0
-  let valid = true
-  for (const line of lines.value) {
-    const amounts = lineAmounts(line)
-    if (!amounts.valid) valid = false
-    subtotal += amounts.subtotal
-    tax += amounts.tax
-  }
+  const gross = lines.value.map((line) => lineAmounts(line))
+  const valid = gross.every((amounts) => amounts.valid)
+  const subtotal = gross.reduce((sum, amounts) => sum + amounts.subtotal, 0)
   const discount = documentDiscountCents(subtotal)
-  return { subtotal, tax, discount, total: subtotal + tax - (discount ?? 0), valid: valid && discount !== null }
+  const taxable = taxAfterDiscount.value
+    ? discountedSubtotals(gross.map((amounts) => amounts.subtotal), discount ?? 0)
+    : []
+  const lineTotals = lines.value.map((line, index) => lineAmounts(line, taxable[index]))
+  const tax = lineTotals.reduce((sum, amounts) => sum + amounts.tax, 0)
+  return { subtotal, tax, discount, lineTotals, total: subtotal + tax - (discount ?? 0), valid: valid && discount !== null }
 })
 
 function lineTotal(line: Line): number {
-  return lineAmounts(line).total
+  return totals.value.lineTotals[lines.value.indexOf(line)]?.total ?? 0
 }
 
 function applyDueDate(): void {
@@ -422,6 +429,7 @@ function loadForm(value: InvoiceResult | null, opts: SalesDocumentOptions): void
   memo.value = value?.memo ?? ''
   lines.value = value?.lines?.map((line) => ({
     key: ++nextKey,
+    id: line.id,
     item_id: line.item_id || null,
     account_id: line.account_id || null,
     description: line.description,
@@ -571,6 +579,7 @@ function payload() {
     }
     const amounts = lineAmounts(line)
     bodyLines.push({
+      ...(line.id ? { id: line.id } : {}),
       account_id: line.account_id,
       description: line.description.trim(),
       ...(line.service_date.trim() ? { service_date: line.service_date.trim() } : {}),

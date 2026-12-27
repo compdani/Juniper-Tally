@@ -326,6 +326,7 @@ func (a *archive) lines(ctx context.Context, name string, fn func([]byte) error)
 // without a known historical value remain errors.
 var legacyColumnDefaults = map[string]any{
 	"accounts.form1099_box":                              "",
+	"accounts.payroll_roles":                             "",
 	"assets.source_id":                                   json.Number("0"),
 	"assets.source_type":                                 "",
 	"bills.voided_at":                                    "",
@@ -350,6 +351,7 @@ var legacyColumnDefaults = map[string]any{
 	"employee_payroll_profiles.termination_date":         "",
 	"employee_payroll_profiles.wage_expense_account":     "",
 	"employee_time_off_policies.effective_date":          "",
+	"invoices.tax_after_discount":                        false,
 	"invoices.voided_at":                                 "",
 	"invoices.voided_by_user":                            "",
 	"journal_entry_template_lines.tax_code":              "",

@@ -341,7 +341,7 @@ func prepareSalesReceiptLines(app core.App, company string, inputs []SalesReceip
 		if err := validateLineAdjustments(input.DocumentLineInput); err != nil {
 			return nil, 0, 0, fmt.Errorf("%w: line %d: %v", ErrInvalidDocument, i+1, err)
 		}
-		gross, err := line.unitPrice.MultiplyDecimal(line.quantity, RoundTowardZero)
+		gross, err := line.unitPrice.MultiplyDecimal(line.quantity, RoundHalfAwayFromZero)
 		if err != nil {
 			return nil, 0, 0, err
 		}

@@ -74,7 +74,7 @@ func journalLineFrom(app core.App, company string, p Parameters) (string, dbx.Pa
 		}
 	}
 	return `
-		FROM journal_lines l
+		FROM ` + postedLineTable(p) + ` l
 		JOIN journal_entries j ON j.id = l.journal_entry AND j.company = l.company
 		JOIN accounts a ON a.id = l.account AND a.company = l.company
 		LEFT JOIN contacts c ON c.id = l.contact AND c.company = l.company
@@ -83,13 +83,41 @@ func journalLineFrom(app core.App, company string, p Parameters) (string, dbx.Pa
 		WHERE ` + filter, params, nil
 }
 
-const journalLineColumns = `
+// postedLineTable is journal_lines, or for someone without payroll access the
+// same lines with each payroll entry reduced to one nameless total per account.
+func postedLineTable(p Parameters) string {
+	if !p.hidePayroll {
+		return ledger.CollectionJournalLines
+	}
+	return `(
+			SELECT public_id, company, journal_entry, account, contact, class, location, fund, is_posted,
+				entry_date, line_order, memo, debit_cents, credit_cents
+			FROM journal_lines
+			WHERE company = {:company} AND journal_entry NOT IN (
+				SELECT id FROM journal_entries WHERE company = {:company} AND source_kind IN ` + ledger.PayrollSourceKindsSQL + `)
+			UNION ALL
+			SELECT MIN(pay.public_id), pay.company, pay.journal_entry, pay.account, '', pay.class, pay.location, pay.fund, pay.is_posted,
+				pay.entry_date, MIN(pay.line_order), '` + ledger.HiddenPayrollMemo + `', SUM(pay.debit_cents), SUM(pay.credit_cents)
+			FROM journal_lines pay
+			JOIN journal_entries run ON run.id = pay.journal_entry AND run.company = pay.company
+			WHERE pay.company = {:company} AND run.source_kind IN ` + ledger.PayrollSourceKindsSQL + `
+			GROUP BY pay.journal_entry, pay.account, pay.class, pay.location, pay.fund, pay.is_posted, pay.entry_date, pay.debit_cents > 0
+		)`
+}
+
+func journalLineColumns(p Parameters) string {
+	memo := "j.memo"
+	if p.hidePayroll {
+		memo = "CASE WHEN j.source_kind IN " + ledger.PayrollSourceKindsSQL + " THEN '" + ledger.HiddenPayrollMemo + "' ELSE j.memo END"
+	}
+	return `
 		SELECT l.public_id AS line_id, j.public_id AS entry_id, a.public_id AS account_id,
 			COALESCE(c.public_id, 0) AS contact_id, COALESCE(c.display_name, '') AS contact_name,
 			j.source_public_id AS source_id, j.source_kind, l.entry_date, j.entry_no, l.line_order,
-			j.memo AS entry_memo, l.memo AS line_memo, a.code AS account_code, a.name AS account_name,
+			` + memo + ` AS entry_memo, l.memo AS line_memo, a.code AS account_code, a.name AS account_name,
 			COALESCE(c.is_vendor, FALSE) AS is_vendor, j.voided_at != '' AS is_void, voided.id IS NOT NULL AS is_void_reversal,
 			CAST(l.debit_cents AS INTEGER) AS debit, CAST(l.credit_cents AS INTEGER) AS credit`
+}
 
 func journalLines(ctx context.Context, app core.App, company string, p Parameters) ([]postedLine, error) {
 	from, params, err := journalLineFrom(app, company, p)
@@ -97,7 +125,7 @@ func journalLines(ctx context.Context, app core.App, company string, p Parameter
 		return nil, err
 	}
 	var lines []postedLine
-	err = app.DB().NewQuery(journalLineColumns + from + `
+	err = app.DB().NewQuery(journalLineColumns(p) + from + `
 		ORDER BY l.entry_date, l.public_id`).Bind(params).WithContext(ctx).All(&lines)
 	return lines, err
 }
@@ -198,6 +226,7 @@ func pageBounds(length int, p Parameters) (int, int) {
 }
 
 func GeneralLedger(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
+	p.hidePayroll = ledger.HidesPayroll(tenant.Principal)
 	if p.Account == 0 && p.PerPage > 0 {
 		return pagedGeneralLedger(ctx, app, tenant, p)
 	}
@@ -227,7 +256,7 @@ func pagedGeneralLedger(ctx context.Context, app core.App, tenant *access.Author
 	limit, offset := pageOffset(p)
 	params["limit"], params["offset"] = limit, offset
 	var lines []postedLine
-	err = app.DB().NewQuery(journalLineColumns + from + `
+	err = app.DB().NewQuery(journalLineColumns(p) + from + `
 		AND j.id IN (
 			SELECT j.id` + from + `
 			GROUP BY j.id
@@ -421,6 +450,7 @@ func contraAccounts(ctx context.Context, app core.App, company, account string, 
 }
 
 func Transactions(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
+	p.hidePayroll = ledger.HidesPayroll(tenant.Principal)
 	grouped := p.Group != "" && p.Group != "none"
 	if !grouped && p.PerPage > 0 {
 		return pagedTransactions(ctx, app, tenant, p)
@@ -513,7 +543,7 @@ func pagedTransactions(ctx context.Context, app core.App, tenant *access.Authori
 	limit, offset := pageOffset(p)
 	params["limit"], params["offset"] = limit, offset
 	var lines []postedLine
-	err = app.DB().NewQuery(journalLineColumns + from + `
+	err = app.DB().NewQuery(journalLineColumns(p) + from + `
 		ORDER BY l.entry_date, l.public_id LIMIT {:limit} OFFSET {:offset}`).Bind(params).WithContext(ctx).All(&lines)
 	if err != nil {
 		return nil, err

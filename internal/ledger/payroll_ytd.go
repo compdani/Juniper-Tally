@@ -148,18 +148,3 @@ func assertPayrollYTD(app core.App, run, item *core.Record) error {
 	}
 	return nil
 }
-
-func payrollAccountInTx(app core.App, companyID string, id int64, code string) (*core.Record, error) {
-	var account *core.Record
-	var err error
-	if id > 0 {
-		account, err = findCompanyAccount(app, companyID, id)
-	} else {
-		account, err = app.FindFirstRecordByFilter(CollectionAccounts, "company = {:company} && code = {:code}",
-			dbx.Params{"company": companyID, "code": code})
-	}
-	if err != nil || accountDeleted(account) || !account.GetBool("is_active") {
-		return nil, fmt.Errorf("%w: active payroll account %s is required", ErrInvalidDocument, code)
-	}
-	return account, nil
-}

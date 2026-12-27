@@ -1588,6 +1588,7 @@ func applyParsedPlanToImportInTx(
 	txns := plan.statement.Transactions
 	fingerprints := make([]string, len(txns))
 	orderIdx := make([]int, len(txns))
+	occurrences := make(map[string]int, len(txns))
 	for i, txn := range txns {
 		fingerprints[i] = bankstatement.Fingerprint(
 			accountPublicID,
@@ -1596,6 +1597,12 @@ func applyParsedPlanToImportInTx(
 			txn.Description,
 			txn.ExternalID,
 		)
+		// Two equal charges on one day are two transactions. A repeated bank
+		// transaction id is the same transaction listed twice.
+		if txn.ExternalID == "" {
+			occurrences[fingerprints[i]]++
+			fingerprints[i] = bankstatement.OccurrenceFingerprint(fingerprints[i], occurrences[fingerprints[i]])
+		}
 		orderIdx[i] = i
 	}
 
@@ -1723,9 +1730,12 @@ func loadCommittedFingerprintsInTx(
 	bankAccountRecordID string,
 	excludeImportRecordID string,
 ) (map[string]struct{}, error) {
-	var fps []string
+	var rows []struct {
+		Fingerprint string `db:"fingerprint"`
+		Repeats     int    `db:"repeats"`
+	}
 	if err := txApp.DB().NewQuery(`
-		SELECT DISTINCT l.fingerprint
+		SELECT l.fingerprint, SUM(CASE WHEN l.external_id = '' THEN 1 ELSE 0 END) AS repeats
 		FROM ` + CollectionBankStatementLines + ` AS l
 		INNER JOIN ` + CollectionBankStatementImports + ` AS i
 		        ON i.id = l.bank_statement_import
@@ -1734,19 +1744,22 @@ func loadCommittedFingerprintsInTx(
 		  AND l.account = {:account}
 		  AND i.status = {:status}
 		  AND l.bank_statement_import != {:exclude}
+		  AND l.fingerprint != ''
+		GROUP BY l.bank_statement_import, l.fingerprint
 	`).Bind(dbx.Params{
 		"company": companyID,
 		"account": bankAccountRecordID,
 		"status":  BankStatementImportStatusCommitted,
 		"exclude": excludeImportRecordID,
-	}).Column(&fps); err != nil {
+	}).All(&rows); err != nil {
 		return nil, fmt.Errorf("query committed bank statement fingerprints: %w", err)
 	}
 
-	out := make(map[string]struct{}, len(fps))
-	for _, fp := range fps {
-		if fp != "" {
-			out[fp] = struct{}{}
+	out := make(map[string]struct{}, len(rows))
+	for _, row := range rows {
+		// Older imports gave every repeat the same fingerprint.
+		for occurrence := 1; occurrence <= max(1, row.Repeats); occurrence++ {
+			out[bankstatement.OccurrenceFingerprint(row.Fingerprint, occurrence)] = struct{}{}
 		}
 	}
 	return out, nil

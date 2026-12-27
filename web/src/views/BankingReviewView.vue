@@ -18,6 +18,7 @@ import {
 import {
   bankingReviewApi,
   type BankingReviewApi,
+  type BankStatementMatchCandidate,
   type BankStatementReviewLine,
   type BankStatementTransferPair,
 } from '@/banking/reviewApi'
@@ -71,6 +72,8 @@ const payBillsRows = ref<Array<{ bill_id: number; bill_no: string; balance_cents
 const payBillsTarget = ref(0)
 const billOptions = ref<Record<number, BankStatementOpenBill[]>>({})
 const recordAs = ref<Record<number, string>>({})
+// line id => the entry chosen among several possible matches
+const matchChoice = ref<Record<number, number>>({})
 let reviewLoad = 0
 
 const bankAccounts = computed(() =>
@@ -121,7 +124,7 @@ async function loadBillOptions(line: BankStatementReviewLine): Promise<void> {
   const loadAtStart = reviewLoad
   delete billOptions.value[line.id]
   recordAs.value[line.id] = ''
-  if (!contact || line.amount_cents >= 0 || line.match_status === 'ignored') return
+  if (!contact || line.amount_cents >= 0 || line.match_status === 'ignored' || possibleMatch(line)) return
   const options = await statement.listOpenBills(slugAtStart, line.id, contact)
   if (slug.value === slugAtStart && loadAtStart === reviewLoad && draft(line).contact === contact) {
     billOptions.value[line.id] = options.filter((bill) => bill.open_balance_cents === -line.amount_cents)
@@ -141,6 +144,7 @@ async function load(): Promise<void> {
   const currentLoad = ++reviewLoad
   billOptions.value = {}
   recordAs.value = {}
+  matchChoice.value = {}
   loading.value = true
   loadError.value = ''
   try {
@@ -257,6 +261,38 @@ async function setExcluded(line: BankStatementReviewLine, excluded: boolean): Pr
   })
 }
 
+/** The line may already be in the books, so it can't be added until settled. */
+function possibleMatch(line: BankStatementReviewLine): boolean {
+  return line.match_status === 'suggested' && line.matched_journal_line_id !== null
+}
+
+function chosenMatch(line: BankStatementReviewLine): number | undefined {
+  return matchChoice.value[line.id] ?? line.match_candidates?.[0]?.journal_line_id
+}
+
+function matchLabel(candidate: BankStatementMatchCandidate): string {
+  const memo = candidate.entry_memo || candidate.line_memo
+  return [candidate.entry_no, formatDate(candidate.entry_date), memo].filter(Boolean).join(' · ')
+}
+
+async function confirmMatch(line: BankStatementReviewLine): Promise<void> {
+  const entry = chosenMatch(line)
+  if (!entry) return
+  await perform(async () => {
+    await api.confirmMatch(slug.value, line.id, entry)
+    statusText.value = t('reviewMatchConfirmed')
+    await load()
+  })
+}
+
+async function rejectMatch(line: BankStatementReviewLine): Promise<void> {
+  await perform(async () => {
+    await api.rejectMatch(slug.value, line.id)
+    statusText.value = t('reviewMatchRejected')
+    await load()
+  })
+}
+
 async function recordTransfer(pair: BankStatementTransferPair): Promise<void> {
   await perform(async () => {
     await api.recordTransfer(slug.value, pair.out_id, pair.in_id)
@@ -301,7 +337,7 @@ function toggleSelected(id: number): void {
 }
 
 function selectAll(): void {
-  selected.value = lines.value.map((line) => line.id)
+  selected.value = lines.value.filter((line) => !possibleMatch(line)).map((line) => line.id)
 }
 
 function clearSelected(): void {
@@ -584,11 +620,29 @@ onMounted(load)
             <td colspan="9" class="px-3 py-6 text-center text-muted-foreground wrap-break-word">{{ t('reviewEmpty') }}</td>
           </tr>
           <tr v-for="line in lines" :key="line.id" class="border-t border-border" :data-testid="`review-line-${line.id}`">
-            <td class="px-3 py-2 wrap-break-word"><input type="checkbox" :checked="selected.includes(line.id)" :data-testid="`review-select-${line.id}`" @change="toggleSelected(line.id)" /></td>
+            <td class="px-3 py-2 wrap-break-word"><input type="checkbox" :disabled="possibleMatch(line)" :checked="selected.includes(line.id)" :data-testid="`review-select-${line.id}`" @change="toggleSelected(line.id)" /></td>
             <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(line.txn_date) }}</td>
             <td class="px-3 py-2 wrap-break-word">{{ line.account_code }} — {{ line.account_name }}</td>
             <td class="px-3 py-2 wrap-break-word">{{ line.description }}</td>
             <td class="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">{{ formatCents(line.amount_cents) }}</td>
+            <td v-if="possibleMatch(line)" colspan="2" class="px-3 py-2 wrap-break-word" :data-testid="`review-match-${line.id}`">
+              <template v-if="line.match_candidates?.length">
+                <p class="text-xs text-muted-foreground">{{ t('reviewMatchEntry') }}</p>
+                <select
+                  v-if="line.match_candidates.length > 1"
+                  class="mt-1 w-full max-w-96 rounded-md border border-border bg-card px-2 py-1"
+                  :aria-label="t('reviewMatchEntry')"
+                  :data-testid="`review-match-choice-${line.id}`"
+                  :value="chosenMatch(line)"
+                  @change="matchChoice[line.id] = Number(($event.target as HTMLSelectElement).value)"
+                >
+                  <option v-for="candidate in line.match_candidates" :key="candidate.journal_line_id" :value="candidate.journal_line_id">{{ matchLabel(candidate) }}</option>
+                </select>
+                <p v-else class="mt-1">{{ matchLabel(line.match_candidates[0]) }}</p>
+              </template>
+              <p v-else class="text-sm text-muted-foreground">{{ t('reviewMatchGone') }}</p>
+            </td>
+            <template v-else>
             <td class="px-3 py-2 wrap-break-word">
               <select v-model.number="draft(line).account" class="w-52 rounded-md border border-border bg-card px-2 py-1" :data-testid="`review-category-${line.id}`">
                 <option :value="null">{{ t('reviewCategory') }}</option>
@@ -638,6 +692,7 @@ onMounted(load)
                 <option v-for="contact in contacts" :key="contact.id" :value="contact.id">{{ contact.display_name }}</option>
               </select>
             </td>
+            </template>
             <td class="px-3 py-2 wrap-break-word">
               {{ statusLabel(line.match_status) }}
               <span v-if="line.covered_rule_name" class="ml-2 rounded bg-muted px-2 py-0.5 text-xs" :data-testid="`review-rule-badge-${line.id}`">{{ t('reviewRuleCovered', { name: line.covered_rule_name }) }}</span>
@@ -650,7 +705,11 @@ onMounted(load)
               </div>
             </td>
             <td class="px-3 py-2">
-              <div class="flex w-36 flex-wrap justify-end gap-x-3 gap-y-1">
+              <div v-if="possibleMatch(line)" class="flex w-36 flex-wrap justify-end gap-x-3 gap-y-1">
+                <button v-if="line.match_candidates?.length" type="button" class="text-primary hover:underline text-sm" :data-testid="`confirm-match-${line.id}`" @click="confirmMatch(line)">{{ t('reviewConfirmMatch') }}</button>
+                <button type="button" class="text-primary hover:underline text-sm" :data-testid="`reject-match-${line.id}`" @click="rejectMatch(line)">{{ t('reviewRejectMatch') }}</button>
+              </div>
+              <div v-else class="flex w-36 flex-wrap justify-end gap-x-3 gap-y-1">
               <button v-if="line.match_status !== 'ignored'" type="button" class="text-primary hover:underline text-sm" :data-testid="`add-line-${line.id}`" @click="add(line)">
                 {{ t('reviewAdd') }}
               </button>

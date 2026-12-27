@@ -268,6 +268,10 @@ func (s *Service) mergeAccountsInTx(txApp core.App, actor *access.Principal, com
 		return AccountMergeResult{}, err
 	}
 	survivor.Set("balance_cents", balance)
+	if roles := payrollRoles(loser); len(roles) > 0 {
+		addPayrollRoles(survivor, roles...)
+		loser.Set("payroll_roles", "")
+	}
 	advanceAccountUpdated(survivor)
 	if err := txApp.Save(survivor); err != nil {
 		return AccountMergeResult{}, fmt.Errorf("save surviving account: %w", err)

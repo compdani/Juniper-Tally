@@ -273,7 +273,7 @@ func (s *Service) ConfirmBankStatementMatches(
 			return nil
 		}
 
-		sc, loadErr := loadReadyImportCommitContextInTx(txApp, tenant.Company, input.ImportID, "confirm matches")
+		sc, loadErr := loadImportCommitContextInTx(txApp, tenant.Company, input.ImportID, BankStatementImportStatusReady, "confirm matches")
 		if loadErr != nil {
 			return loadErr
 		}
@@ -410,7 +410,7 @@ func (s *Service) CommitBankStatementImport(
 			return nil
 		}
 
-		sc, loadErr := loadReadyImportCommitContextInTx(txApp, tenant.Company, input.ImportID, "commit")
+		sc, loadErr := loadImportCommitContextInTx(txApp, tenant.Company, input.ImportID, BankStatementImportStatusReady, "commit")
 		if loadErr != nil {
 			return loadErr
 		}
@@ -760,6 +760,8 @@ type commitLineWork struct {
 }
 
 type readyImportCommitContext struct {
+	// allowCleared accepts entries already ticked or reconciled.
+	allowCleared             bool
 	company                  *core.Record
 	importRec                *core.Record
 	importPublicID           int64
@@ -812,10 +814,11 @@ func validateMatchSelectionsInput(selections []BankStatementMatchSelection, requ
 	return nil
 }
 
-func loadReadyImportCommitContextInTx(
+func loadImportCommitContextInTx(
 	txApp core.App,
 	company *core.Record,
 	importPublicID int64,
+	wantStatus string,
 	actionLabel string,
 ) (*readyImportCommitContext, error) {
 	impRec, err := findBankStatementImportByPublicID(txApp, company.Id, importPublicID)
@@ -825,12 +828,12 @@ func loadReadyImportCommitContextInTx(
 
 	status := strings.TrimSpace(impRec.GetString("status"))
 	switch status {
-	case BankStatementImportStatusReady:
+	case wantStatus:
 		// Eligible.
 	case BankStatementImportStatusCommitted:
 		return nil, fmt.Errorf("%w: statement import %d has already been committed", ErrBankStatementImportConflict, importPublicID)
 	default:
-		return nil, fmt.Errorf("%w: statement import %d in status %q must be ready before %s", ErrBankStatementImportConflict, importPublicID, status, actionLabel)
+		return nil, fmt.Errorf("%w: statement import %d in status %q must be %s before %s", ErrBankStatementImportConflict, importPublicID, status, wantStatus, actionLabel)
 	}
 
 	bankAcc, err := txApp.FindRecordById(CollectionAccounts, impRec.GetString("account"))
@@ -1023,7 +1026,7 @@ func applyConfirmMatchesInTx(
 		if _, inBatch := selectedSet[lw.publicID]; inBatch {
 			continue
 		}
-		if st == StatementLineMatchStatusMatched {
+		if st == StatementLineMatchStatusMatched || st == StatementLineMatchStatusCreated {
 			if jlID := strings.TrimSpace(lw.rec.GetString("matched_journal_line")); jlID != "" {
 				claimedJournalLines[jlID] = lw.publicID
 			}
@@ -1284,13 +1287,13 @@ func validateCandidateJournalLineQueryInTx(
 		return validatedJournalLineCandidate{}, fmt.Errorf("%w: journal line %d has invalid entry_date %q", ErrInvalidBankStatementImport, row.PublicID, row.EntryDate)
 	}
 
-	if strings.TrimSpace(row.BankReconciliation) != "" {
+	if !sc.allowCleared && strings.TrimSpace(row.BankReconciliation) != "" {
 		return validatedJournalLineCandidate{}, fmt.Errorf("%w: journal line %d is already reconciled", ErrBankStatementImportConflict, row.PublicID)
 	}
-	if strings.TrimSpace(row.ClearedAt) != "" {
+	if !sc.allowCleared && strings.TrimSpace(row.ClearedAt) != "" {
 		return validatedJournalLineCandidate{}, fmt.Errorf("%w: journal line %d is already cleared", ErrBankStatementImportConflict, row.PublicID)
 	}
-	if _, marked := sc.inProgressMarked[row.PublicID]; marked {
+	if _, marked := sc.inProgressMarked[row.PublicID]; marked && !sc.allowCleared {
 		return validatedJournalLineCandidate{}, fmt.Errorf("%w: journal line %d is already marked in an in-progress bank reconciliation", ErrBankStatementImportConflict, row.PublicID)
 	}
 	if _, committed := sc.committedMatchedLines[row.RecordID]; committed {

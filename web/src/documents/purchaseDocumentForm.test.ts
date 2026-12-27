@@ -99,13 +99,14 @@ describe('purchase document payload builders', () => {
     }
     const reopened = purchaseLineFromResult(stored, 5)
     expect(reopened.tax_overrides).toEqual({ '7': '4.00', '8': '6.75' })
-    const built = buildPurchaseLine(reopened, { overrides: true, accountRequired: true })
+    const built = buildPurchaseLine(reopened, { overrides: true, accountRequired: true, lineIds: true })
     expect(built.ok).toBe(true)
     if (!built.ok) return
     expect(built.line.tax_override_cents).toBe(400)
     expect(built.line.secondary_tax_override_cents).toBe(675)
     expect(built.line.item_id).toBe(21)
     expect(built.line.class_id).toBe(11)
+    expect(built.line.id).toBe(stored.id)
   })
 
   it('prunes an override when its code is removed and never sends another code amount', () => {

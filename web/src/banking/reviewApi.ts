@@ -1,6 +1,16 @@
 import { clientFor } from '@/auth/clients'
 import { BankStatementImportApiError, type BankStatementLine } from './statementImportApi'
 
+/** An entry already in the books that a review line may be. */
+export interface BankStatementMatchCandidate {
+  journal_line_id: number
+  journal_entry_id: number
+  entry_no: string
+  entry_date: string
+  entry_memo?: string
+  line_memo?: string
+}
+
 export interface BankStatementReviewLine extends BankStatementLine {
   import_status: string
   account_name: string
@@ -8,6 +18,8 @@ export interface BankStatementReviewLine extends BankStatementLine {
   currency_code?: string
   covered_rule_id?: number
   covered_rule_name?: string
+  /** The suggested entry comes first. */
+  match_candidates?: BankStatementMatchCandidate[]
 }
 
 export interface BankStatementSplitRow {
@@ -39,6 +51,8 @@ export interface BankStatementTransferPair {
 export interface BankingReviewApi {
   list(slug: string, filters?: { accountId?: number; showExcluded?: boolean }): Promise<BankStatementReviewLine[]>
   setExcluded(slug: string, lineId: number, excluded: boolean): Promise<void>
+  confirmMatch(slug: string, lineId: number, journalLineId: number): Promise<void>
+  rejectMatch(slug: string, lineId: number): Promise<void>
   transferPairs(slug: string): Promise<BankStatementTransferPair[]>
   recordTransfer(slug: string, outId: number, inId: number): Promise<void>
   split(slug: string, lineId: number, contactId: number | null, rows: BankStatementSplitRow[]): Promise<void>
@@ -92,6 +106,15 @@ export function createBankingReviewApi(options: { fetchImpl?: typeof fetch; toke
         method: 'POST',
         body: JSON.stringify({ excluded }),
       })
+    },
+    async confirmMatch(slug, lineId, journalLineId) {
+      await request(`${root(slug)}/bank-statement-lines/${encodeURIComponent(String(lineId))}/actions/confirm-match`, {
+        method: 'POST',
+        body: JSON.stringify({ journal_line_id: journalLineId }),
+      })
+    },
+    async rejectMatch(slug, lineId) {
+      await request(`${root(slug)}/bank-statement-lines/${encodeURIComponent(String(lineId))}/actions/reject-match`, { method: 'POST' })
     },
     async transferPairs(slug) {
       const result = await request<{ items: BankStatementTransferPair[] }>(

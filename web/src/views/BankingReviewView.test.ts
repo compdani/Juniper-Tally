@@ -179,6 +179,26 @@ describe('BankingReviewView', () => {
     expect(fake.recordLine).toHaveBeenCalledWith('acme', 51, { account_id: 0, contact_id: 4, bill_id: 7 })
   })
 
+  it('settles a possible match before offering anything else', async () => {
+    const candidate = (id: number, entry_no: string) => ({ journal_line_id: id, journal_entry_id: id, entry_no, entry_date: '2026-05-04', entry_memo: 'Hydro' })
+    const fake = makeFake()
+    const confirmMatch = vi.fn(async () => undefined)
+    const rejectMatch = vi.fn(async () => undefined)
+    Object.assign(fake.api, { confirmMatch, rejectMatch })
+    fake.list.mockResolvedValue([line({ match_status: 'suggested', matched_journal_line_id: 90, match_candidates: [candidate(90, 'JE-90'), candidate(91, 'JE-91')] })])
+    const wrapper = await mountView(fake)
+    expect(wrapper.get('[data-testid="review-table"]').text()).toContain('JE-90')
+    expect(wrapper.find('[data-testid="add-line-51"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="confirm-match-51"]').trigger('click')
+    await flushPromises()
+    expect(confirmMatch).toHaveBeenCalledWith('acme', 51, 90)
+    await wrapper.get('[data-testid="reject-match-51"]').trigger('click')
+    await flushPromises()
+    expect(rejectMatch).toHaveBeenCalledWith('acme', 51)
+    expect(fake.recordLine).not.toHaveBeenCalled()
+  })
+
   it('lists reviewable lines and records the chosen category', async () => {
     const fake = makeFake()
     const wrapper = await mountView(fake)

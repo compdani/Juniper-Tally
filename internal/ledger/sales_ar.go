@@ -91,6 +91,9 @@ var receiptAuthOptions = access.CompanyAuthOptions{
 
 // DocumentLineInput is one sales/purchase document line submitted by a caller.
 type DocumentLineInput struct {
+	// ID names the saved line this one replaces, so an edited invoice or bill
+	// keeps its link to the order line it came from.
+	ID                        int64  `json:"id,omitempty"`
 	AccountID                 int64  `json:"account_id"`
 	Description               string `json:"description"`
 	ServiceDate               string `json:"service_date,omitempty"`
@@ -198,6 +201,7 @@ type InvoiceResult struct {
 	CustomerMessage       string               `json:"customer_message,omitempty"`
 	DocumentDiscountPct   string               `json:"document_discount_pct,omitempty"`
 	DocumentDiscountCents Cents                `json:"document_discount_cents,omitempty"`
+	TaxAfterDiscount      bool                 `json:"tax_after_discount,omitempty"`
 	VoidedAt              string               `json:"voided_at,omitempty"`
 	JournalEntryID        int64                `json:"journal_entry_id,omitempty"`
 	Lines                 []DocumentLineResult `json:"lines"`
@@ -327,6 +331,7 @@ type validatedDocLine struct {
 	markupPct            string
 	taxOverride          *Cents
 	secondaryTaxOverride *Cents
+	orderLineRecordID    string
 }
 
 // SaveInvoice creates or updates a draft invoice and its lines in one transaction.
@@ -483,6 +488,21 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 		}
 		// Clamped, as in Laravel's SaveInvoice, so it can never invert the total.
 		docDiscount = max(0, min(docDiscount, int64(subtotal)))
+		// Tax is charged on the discounted price. A posted invoice that was
+		// discounted before this rule keeps its original tax.
+		if rec.Original().GetInt64("document_discount_cents") == 0 || rec.GetString("status") == "draft" {
+			rec.Set("tax_after_discount", true)
+		}
+		if docDiscount > 0 && rec.GetBool("tax_after_discount") {
+			taxTotal, err = discountLineTaxes(txApp, vlines, subtotal, Cents(docDiscount))
+			if err != nil {
+				return err
+			}
+			grandTotal, err = subtotal.Add(taxTotal)
+			if err != nil {
+				return err
+			}
+		}
 		rec.Set("document_discount_pct", docPct)
 		rec.Set("document_discount_cents", docDiscount)
 		rec.Set("subtotal_cents", int64(subtotal))
@@ -539,6 +559,20 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 			}
 			rec.Set("ship_date", shipDate)
 		}
+		var previousLines []*core.Record
+		if input.ID != 0 {
+			paid, err := liveInvoiceAppliedCents(txApp, tenant.Company.Id, rec.Id)
+			if err != nil {
+				return err
+			}
+			if err := invoiceReconciliation.prepareSettledEditInTx(txApp, tenant, rec, paid); err != nil {
+				return err
+			}
+			previousLines, err = loadDocLineRecords(txApp, tenant.Company.Id, CollectionInvoiceLines, "invoice", rec.Id)
+			if err != nil {
+				return err
+			}
+		}
 		if err := saveObservedDocument(txApp, tenant, rec, "invoice"); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: invoice_no %q already exists", ErrDocumentConflict, invNo)
@@ -553,6 +587,7 @@ func (s *Service) saveInvoiceWithOptions(ctx context.Context, actor *access.Prin
 				return fmt.Errorf("clear invoice lines: %w", err)
 			}
 		}
+		keepOrderLineLinks(previousLines, "sales_order_line", input.Lines, vlines)
 		if _, err := saveDocLinesInTx(txApp, tenant.Company.Id, CollectionInvoiceLines, "invoice", quickBooksInvoiceLineSeqScope, rec.Id, vlines); err != nil {
 			return err
 		}
@@ -1247,6 +1282,9 @@ func (s *Service) SaveCustomerReceipt(ctx context.Context, actor *access.Princip
 		rec.Set("deposit_to_account", depositAcc.Id)
 		rec.Set("reference", strings.TrimSpace(input.Reference))
 		rec.Set("amount_cents", int64(input.AmountCents))
+		if err := refuseDepositedReceiptMoneyChange(txApp, tenant.Company.Id, rec); err != nil {
+			return err
+		}
 		rec.Set("memo", strings.TrimSpace(input.Memo))
 		if err := assignPaymentMethod(txApp, tenant.Company.Id, rec, input.PaymentMethodID); err != nil {
 			return err
@@ -1284,6 +1322,33 @@ func (s *Service) SaveCustomerReceipt(ctx context.Context, actor *access.Princip
 		return CustomerReceiptResult{}, txErr
 	}
 	return out, nil
+}
+
+// refuseDepositedReceiptMoneyChange keeps a receipt on a live deposit from
+// changing the money that deposit already moved. Other edits stay allowed.
+func refuseDepositedReceiptMoneyChange(txApp core.App, companyID string, rec *core.Record) error {
+	if rec.IsNew() {
+		return nil
+	}
+	before := rec.Original()
+	changed := false
+	for _, field := range []string{"amount_cents", "deposit_to_account", "currency_code", "fx_rate", "funding_amount_cents"} {
+		if before.GetString(field) != rec.GetString(field) {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return nil
+	}
+	depositNo, err := depositHoldingReceipt(txApp, companyID, rec.Id, "")
+	if err != nil {
+		return err
+	}
+	if depositNo != "" {
+		return fmt.Errorf("%w: This payment is on deposit %s. Remove it from the deposit before you change its amount, currency or deposit account.", ErrInvalidDocument, depositNo)
+	}
+	return nil
 }
 
 // DeleteDraftCustomerReceipt soft-deletes a draft receipt and removes its
@@ -1464,18 +1529,18 @@ func (s *Service) VoidCustomerReceipt(ctx context.Context, actor *access.Princip
 		if hasRefund {
 			return fmt.Errorf("%w: This payment has been refunded. Remove its refunds first, then void the payment.", ErrInvalidDocument)
 		}
-		// ReceiptPoster::void: a refund sitting on a live deposit must come off
-		// the deposit first, or the deposit keeps moving money the voided refund
-		// no longer accounts for.
-		isRefund := strings.TrimSpace(rec.GetString("credit_memo")) != "" || strings.TrimSpace(rec.GetString("refunded_receipt")) != ""
-		if isRefund {
-			depositNo, err := depositHoldingReceipt(txApp, tenant.Company.Id, rec.Id, "")
-			if err != nil {
-				return err
+		// A payment or refund on a live deposit must come off the deposit first,
+		// or the deposit keeps moving money the voided receipt no longer has.
+		depositNo, err := depositHoldingReceipt(txApp, tenant.Company.Id, rec.Id, "")
+		if err != nil {
+			return err
+		}
+		if depositNo != "" {
+			kind := "payment"
+			if strings.TrimSpace(rec.GetString("credit_memo")) != "" || strings.TrimSpace(rec.GetString("refunded_receipt")) != "" {
+				kind = "refund"
 			}
-			if depositNo != "" {
-				return fmt.Errorf("%w: This refund is on deposit %s. Remove it from the deposit first, then void the refund.", ErrInvalidDocument, depositNo)
-			}
+			return fmt.Errorf("%w: This %s is on deposit %s. Remove it from the deposit first, then void the %s.", ErrInvalidDocument, kind, depositNo, kind)
 		}
 
 		nowUTC := time.Now().UTC()
@@ -1974,11 +2039,11 @@ func creditMemoLineSubtotal(micros, unitPrice int64) (int64, error) {
 		return 0, ErrAmountRange
 	}
 	product := new(big.Int).Mul(big.NewInt(micros), big.NewInt(unitPrice))
-	product.Quo(product, big.NewInt(creditMemoQtyScale))
-	if !product.IsInt64() {
+	rounded, ok := roundHalfAwayInt(new(big.Rat).SetFrac(product, big.NewInt(creditMemoQtyScale)))
+	if !ok {
 		return 0, ErrAmountRange
 	}
-	cents, err := NewCents(product.Int64())
+	cents, err := NewCents(rounded)
 	if err != nil {
 		return 0, err
 	}
@@ -2194,7 +2259,7 @@ func validateDocLineTotals(txApp core.App, companyID string, inputs []DocumentLi
 		if err != nil {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d %v", ErrInvalidDocument, i+1, err)
 		}
-		lineSub, err := ln.UnitPriceCents.MultiplyDecimal(qtyStr, RoundTowardZero)
+		lineSub, err := ln.UnitPriceCents.MultiplyDecimal(qtyStr, RoundHalfAwayFromZero)
 		if err != nil {
 			return nil, 0, 0, 0, fmt.Errorf("%w: line %d amount overflow", ErrInvalidDocument, i+1)
 		}
@@ -2327,6 +2392,8 @@ func saveDocLinesInTx(txApp core.App, companyID, collection, parentField, seqSco
 			field string
 			value string
 		}{
+			{"sales_order_line", ln.orderLineRecordID},
+			{"purchase_order_line", ln.orderLineRecordID},
 			{"class", ln.classRecordID},
 			{"location", ln.locationRecordID},
 			{"fund", ln.fundRecordID},
@@ -2556,6 +2623,7 @@ func loadInvoiceResultInTx(txApp core.App, companyID string, inv *core.Record) (
 		CustomerMessage:       inv.GetString("customer_message"),
 		DocumentDiscountPct:   inv.GetString("document_discount_pct"),
 		DocumentDiscountCents: Cents(inv.GetInt64("document_discount_cents")),
+		TaxAfterDiscount:      inv.GetBool("tax_after_discount"),
 		VoidedAt:              inv.GetString("voided_at"),
 		JournalEntryID:        jePubID,
 		Lines:                 lines,

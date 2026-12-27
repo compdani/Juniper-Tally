@@ -50,6 +50,8 @@ export interface InvoiceSummary {
 }
 
 export interface DocumentLineInput {
+  /** The saved line this one replaces, so it keeps its order link. */
+  id?: number
   account_id: number
   description: string
   service_date?: string
@@ -156,6 +158,7 @@ export interface InvoiceResult extends InvoiceSummary {
   tracking_no?: string
   document_discount_pct?: string
   document_discount_cents?: number
+  tax_after_discount?: boolean
   form_style_id?: number
   journal_entry_id?: number
   lines: DocumentLineResult[]
@@ -246,7 +249,7 @@ export interface SalesReceiptLineInput extends DocumentLineInput {
   line_discount_cents?: number
 }
 
-export interface SalesReceiptLine extends SalesReceiptLineInput, DocumentLineResult {
+export interface SalesReceiptLine extends Omit<SalesReceiptLineInput, 'id'>, DocumentLineResult {
   secondary_tax_cents?: number
   account_label?: string
   tax_label?: string
@@ -1099,9 +1102,8 @@ export function parseQuantityToScaledUnits(raw: string): number | null {
 }
 
 /**
- * Exact line subtotal in cents for `unitPriceCents × quantity`, truncated
- * toward zero like Laravel's TaxCalculator::line (intdiv) and the server's
- * document line multiplication.
+ * Line subtotal in cents for `unitPriceCents × quantity`, rounded to the
+ * nearest cent with halves away from zero, like the server.
  */
 export function lineSubtotalCents(unitPriceCents: number, quantity: string): number | null {
   if (!Number.isSafeInteger(unitPriceCents)) {
@@ -1115,7 +1117,7 @@ export function lineSubtotalCents(unitPriceCents: number, quantity: string): num
   const denominator = 10000n
   const negative = numerator < 0n
   const absolute = negative ? -numerator : numerator
-  const quotient = absolute / denominator
+  const quotient = (absolute + denominator / 2n) / denominator
   const result = negative ? -quotient : quotient
   if (result > BigInt(Number.MAX_SAFE_INTEGER) || result < BigInt(Number.MIN_SAFE_INTEGER)) {
     return null

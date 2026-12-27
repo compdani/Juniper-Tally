@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -140,6 +141,56 @@ func applySalesLineExtras(vlines []validatedDocLine, extras []salesLineExtra) {
 	}
 }
 
+// discountLineTaxes spreads a whole-invoice discount over the lines by amount
+// and recalculates each coded line's tax on what is left. Line subtotals stay
+// gross, because the discount posts on its own. Typed tax amounts stay as typed.
+func discountLineTaxes(txApp core.App, lines []validatedDocLine, subtotal, discount Cents) (Cents, error) {
+	var running, spread, total Cents
+	for i := range lines {
+		ln := &lines[i]
+		var err error
+		running, err = running.Add(ln.lineSubtotal)
+		if err != nil {
+			return 0, err
+		}
+		upTo, err := discount.scale(big.NewRat(int64(running), int64(subtotal)), RoundHalfAwayFromZero)
+		if err != nil {
+			return 0, err
+		}
+		taxable, err := ln.lineSubtotal.Sub(upTo - spread)
+		if err != nil {
+			return 0, err
+		}
+		spread = upTo
+		for _, tax := range []struct {
+			code  string
+			cents *Cents
+		}{{ln.taxCodeRecordID, &ln.lineTax}, {ln.secondaryTaxRecord, &ln.secondaryTax}} {
+			if tax.code == "" {
+				continue
+			}
+			code, err := txApp.FindRecordById(CollectionTaxCodes, tax.code)
+			if err != nil {
+				return 0, err
+			}
+			if *tax.cents, err = taxForCode(taxable, code); err != nil {
+				return 0, err
+			}
+		}
+		lineTax, err := ln.lineTax.Add(ln.secondaryTax)
+		if err != nil {
+			return 0, err
+		}
+		if ln.lineTotal, err = ln.lineSubtotal.Add(lineTax); err != nil {
+			return 0, err
+		}
+		if total, err = total.Add(lineTax); err != nil {
+			return 0, err
+		}
+	}
+	return total, nil
+}
+
 func salesLineSubtotal(ln DocumentLineInput, creditMemo bool) (Cents, error) {
 	if err := validateLineAdjustments(ln); err != nil {
 		return 0, err
@@ -165,7 +216,7 @@ func salesLineSubtotal(ln DocumentLineInput, creditMemo bool) (Cents, error) {
 			qty = "1.0000"
 		}
 		var err error
-		gross, err = ln.UnitPriceCents.MultiplyDecimal(qty, RoundTowardZero)
+		gross, err = ln.UnitPriceCents.MultiplyDecimal(qty, RoundHalfAwayFromZero)
 		if err != nil {
 			return 0, err
 		}

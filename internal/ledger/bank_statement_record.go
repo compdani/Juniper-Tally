@@ -395,8 +395,9 @@ func recordBankStatementLineInTx(
 			return BankStatementLineRecordResult{}, fmt.Errorf("%w: unmatched statement line %d has a stale matched journal line link", ErrBankStatementImportConflict, linePubID)
 		}
 	case StatementLineMatchStatusSuggested:
-		// Suggested lines carry an unconfirmed candidate match; recording replaces
-		// that suggestion with a new posted entry without touching the candidate.
+		if err := refusePossibleStatementMatch(lineRec); err != nil {
+			return BankStatementLineRecordResult{}, err
+		}
 	case StatementLineMatchStatusCreated:
 		return BankStatementLineRecordResult{}, fmt.Errorf("%w: statement line %d has already been marked as created", ErrBankStatementImportConflict, linePubID)
 	case StatementLineMatchStatusMatched:

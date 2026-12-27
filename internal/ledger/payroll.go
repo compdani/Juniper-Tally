@@ -1207,7 +1207,7 @@ func (s *Service) PostPayRun(ctx context.Context, actor *access.Principal, compa
 		}
 		jLines = append(jLines, accrualLegs...)
 		nowUTC := time.Now().UTC()
-		jeRec, jePubID, err := postSubledgerJournalInTx(txApp, tenant, payDate, "Pay Run "+runRec.GetString("pay_run_no"), "pay_run", runRec.Id, jLines, nowUTC)
+		jeRec, jePubID, err := postSubledgerJournalInTx(txApp, tenant, payDate, "Pay Run "+runRec.GetString("pay_run_no"), payRunSourceKind, runRec.Id, jLines, nowUTC)
 		if err != nil {
 			return err
 		}

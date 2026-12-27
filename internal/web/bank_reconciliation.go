@@ -227,10 +227,10 @@ func getBankReconciliationWorkspace(e *core.RequestEvent, policy *access.Access)
 		if authErr != nil {
 			return access.ToAPIError(e, authErr)
 		}
-		ws, buildErr := buildBankRecWorkspace(e.Request.Context(), txApp, txTenant.Company, requestedAccountID)
+		ws, buildErr := buildBankRecWorkspace(e.Request.Context(), txApp, txTenant, requestedAccountID)
 		if remembered && errors.Is(buildErr, ledger.ErrAccountNotFound) {
 			// The remembered account was retired; open the page without it.
-			ws, buildErr = buildBankRecWorkspace(e.Request.Context(), txApp, txTenant.Company, 0)
+			ws, buildErr = buildBankRecWorkspace(e.Request.Context(), txApp, txTenant, 0)
 		}
 		if buildErr != nil {
 			if errors.Is(buildErr, ledger.ErrAccountNotFound) {
@@ -268,7 +268,7 @@ func getBankReconciliationDetail(e *core.RequestEvent, policy *access.Access) er
 		if authErr != nil {
 			return access.ToAPIError(e, authErr)
 		}
-		loaded, loadErr := buildBankRecDetail(e.Request.Context(), txApp, txTenant.Company, id)
+		loaded, loadErr := buildBankRecDetail(e.Request.Context(), txApp, txTenant, id)
 		if loadErr != nil {
 			if errors.Is(loadErr, ledger.ErrBankReconciliationNotFound) {
 				return e.NotFoundError("The requested reconciliation wasn't found.", nil)
@@ -460,7 +460,7 @@ func runBankReconciliationActionRoute(e *core.RequestEvent, policy *access.Acces
 			if authErr != nil {
 				return access.ToAPIError(e, authErr)
 			}
-			loaded, loadErr := buildBankRecDetail(e.Request.Context(), txApp, txTenant.Company, res.ID)
+			loaded, loadErr := buildBankRecDetail(e.Request.Context(), txApp, txTenant, res.ID)
 			if loadErr != nil {
 				return e.InternalServerError("Couldn't load the completed reconciliation.", loadErr)
 			}
@@ -520,7 +520,7 @@ func loadBankRecSessionSnapshot(
 			}
 			return e.InternalServerError("Couldn't reload the reconciliation session.", findErr)
 		}
-		built, buildErr := buildBankRecSession(e.Request.Context(), txApp, txTenant.Company, rec)
+		built, buildErr := buildBankRecSession(e.Request.Context(), txApp, txTenant, rec)
 		if buildErr != nil {
 			return e.InternalServerError("Couldn't build the reconciliation session.", buildErr)
 		}
@@ -589,9 +589,10 @@ type bankRecAccountRow struct {
 func buildBankRecWorkspace(
 	ctx context.Context,
 	app core.App,
-	company *core.Record,
+	tenant *access.AuthorizedTenant,
 	requestedAccountID int64,
 ) (BankReconciliationWorkspace, error) {
+	company := tenant.Company
 	homeCurrency := bankRecNormalizeCurrency(company.GetString("currency_code"))
 
 	bankRows, err := bankRecLoadReconcilableAccounts(ctx, app, company.Id)
@@ -672,7 +673,7 @@ func buildBankRecWorkspace(
 		return BankReconciliationWorkspace{}, err
 	}
 	if inProgRec != nil {
-		session, sessionErr := buildBankRecSession(ctx, app, company, inProgRec)
+		session, sessionErr := buildBankRecSession(ctx, app, tenant, inProgRec)
 		if sessionErr != nil {
 			return BankReconciliationWorkspace{}, sessionErr
 		}
@@ -692,9 +693,10 @@ func buildBankRecWorkspace(
 func buildBankRecSession(
 	ctx context.Context,
 	app core.App,
-	company *core.Record,
+	tenant *access.AuthorizedTenant,
 	rec *core.Record,
 ) (BankReconciliationSession, error) {
+	company := tenant.Company
 	bankAcc, err := app.FindRecordById(ledger.CollectionAccounts, rec.GetString("account"))
 	if err != nil {
 		return BankReconciliationSession{}, fmt.Errorf("load reconciled account: %w", err)
@@ -714,7 +716,7 @@ func buildBankRecSession(
 		return BankReconciliationSession{}, err
 	}
 
-	payments, deposits, missingCount, err := bankRecLoadAvailableLines(ctx, app, company, bankAcc, rec.Id, markedIDs, markedSet)
+	payments, deposits, missingCount, err := bankRecLoadAvailableLines(ctx, app, tenant, bankAcc, rec.Id, markedIDs, markedSet)
 	if err != nil {
 		return BankReconciliationSession{}, err
 	}
@@ -759,9 +761,10 @@ func buildBankRecSession(
 func buildBankRecDetail(
 	ctx context.Context,
 	app core.App,
-	company *core.Record,
+	tenant *access.AuthorizedTenant,
 	publicID int64,
 ) (BankReconciliationDetail, error) {
+	company := tenant.Company
 	rec, err := bankRecFindByPublicID(app, company.Id, publicID)
 	if err != nil {
 		return BankReconciliationDetail{}, err
@@ -789,7 +792,7 @@ func buildBankRecDetail(
 		return BankReconciliationDetail{}, err
 	}
 
-	deposits, payments, missingCount, err := bankRecLoadClearedLines(ctx, app, company, bankAcc, rec, markedIDs)
+	deposits, payments, missingCount, err := bankRecLoadClearedLines(ctx, app, tenant, bankAcc, rec, markedIDs)
 	if err != nil {
 		return BankReconciliationDetail{}, err
 	}
@@ -1323,18 +1326,19 @@ type bankRecRawLine struct {
 func bankRecLoadAvailableLines(
 	ctx context.Context,
 	app core.App,
-	company *core.Record,
+	tenant *access.AuthorizedTenant,
 	bankAcc *core.Record,
 	recRecordID string,
 	markedIDs []int64,
 	markedSet map[int64]struct{},
 ) ([]BankReconciliationLine, []BankReconciliationLine, int, error) {
+	company := tenant.Company
 	homeCurrency := bankRecNormalizeCurrency(company.GetString("currency_code"))
 	accCurrency := bankRecNormalizeCurrency(bankAcc.GetString("currency_code"))
 	isForeign := accCurrency != "" && accCurrency != homeCurrency
 
 	rows := make([]bankRecRawLine, 0)
-	err := app.DB().NewQuery(bankRecLineSelectSQL(isForeign) + `
+	err := app.DB().NewQuery(bankRecLineSelectSQL(isForeign, ledger.HidesPayroll(tenant.Principal)) + `
 		WHERE jl.company = {:company}
 		  AND jl.account = {:account}
 		  AND je.is_posted = 1
@@ -1361,18 +1365,19 @@ func bankRecLoadAvailableLines(
 func bankRecLoadClearedLines(
 	ctx context.Context,
 	app core.App,
-	company *core.Record,
+	tenant *access.AuthorizedTenant,
 	bankAcc *core.Record,
 	rec *core.Record,
 	markedIDs []int64,
 ) ([]BankReconciliationLine, []BankReconciliationLine, int, error) {
+	company := tenant.Company
 	homeCurrency := bankRecNormalizeCurrency(company.GetString("currency_code"))
 	accCurrency := bankRecNormalizeCurrency(bankAcc.GetString("currency_code"))
 	isForeign := accCurrency != "" && accCurrency != homeCurrency
 
 	rows := make([]bankRecRawLine, 0)
 	if rec.GetString("status") == ledger.BankReconciliationStatusCompleted {
-		err := app.DB().NewQuery(bankRecLineSelectSQL(isForeign) + `
+		err := app.DB().NewQuery(bankRecLineSelectSQL(isForeign, ledger.HidesPayroll(tenant.Principal)) + `
 			WHERE jl.company = {:company}
 			  AND jl.account = {:account}
 			  AND jl.bank_reconciliation = {:rec}
@@ -1397,7 +1402,7 @@ func bankRecLoadClearedLines(
 				params[key] = id
 			}
 			var chunkRows []bankRecRawLine
-			err := app.DB().NewQuery(bankRecLineSelectSQL(isForeign) + `
+			err := app.DB().NewQuery(bankRecLineSelectSQL(isForeign, ledger.HidesPayroll(tenant.Principal)) + `
 				WHERE jl.company = {:company}
 				  AND jl.account = {:account}
 				  AND jl.public_id IN (` + strings.Join(placeholders, ", ") + `)
@@ -1433,7 +1438,14 @@ func bankRecLoadClearedLines(
 	return deposits, payments, missingCount, nil
 }
 
-func bankRecLineSelectSQL(isForeign bool) string {
+func bankRecLineSelectSQL(isForeign, hidePayroll bool) string {
+	lineMemo, entryMemo := "jl.memo", "je.memo"
+	if hidePayroll {
+		mask := func(memo string) string {
+			return "CASE WHEN je.source_kind IN " + ledger.PayrollSourceKindsSQL + " THEN '" + ledger.HiddenPayrollMemo + "' ELSE " + memo + " END"
+		}
+		lineMemo, entryMemo = mask(lineMemo), mask(entryMemo)
+	}
 	statementFigureExpr := "0"
 	revaluationExpr := "0"
 	if isForeign {
@@ -1474,8 +1486,8 @@ func bankRecLineSelectSQL(isForeign bool) string {
 		       je.public_id AS entry_public_id,
 		       je.entry_no,
 		       je.entry_date,
-		       jl.memo AS line_memo,
-		       je.memo AS entry_memo,
+		       ` + lineMemo + ` AS line_memo,
+		       ` + entryMemo + ` AS entry_memo,
 		       je.source_kind,
 		       je.source_public_id,
 		       je.has_source_public_id,

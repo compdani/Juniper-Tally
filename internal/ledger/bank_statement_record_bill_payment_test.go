@@ -487,7 +487,8 @@ func TestBankStatementRecordBillPaymentMultiBillPartialAndPrecedence(t *testing.
 	}
 
 	// 3. Suggested line pays exact remaining balance of partially-paid billC (125.00),
-	// replacing its suggested candidate match cleanly.
+	// once its possible match is rejected.
+	rejectMatch(t, svc, env.actor, companyID, remLine.ID)
 	remRes, err := svc.RecordBankStatementLine(ctx, env.actor, companyID, ledger.BankStatementLineRecordInput{
 		StatementLineID: remLine.ID,
 		ContactID:       int64Ptr(9211),
@@ -753,6 +754,8 @@ func TestBankStatementRecordBillPaymentCurrencyValidationAndStaleGuards(t *testi
 	line50 := cadCommit.Import.Lines[1]
 	lineLocked := cadCommit.Import.Lines[2]
 	lineWarn := cadCommit.Import.Lines[3]
+	// The drifted 50.00 payment looks like this line.
+	rejectMatch(t, svc, env.actor, companyID, line50.ID)
 
 	bpBefore := countCompanyCollectionRecords(t, env.app, ledger.CollectionBillPayments, companyID)
 

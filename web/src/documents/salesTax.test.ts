@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lineAdjustmentCents, taxCentsFromPercent } from './salesTax'
+import { discountedSubtotals, lineAdjustmentCents, taxCentsFromPercent } from './salesTax'
 
 describe('taxCentsFromPercent', () => {
   it('rounds each tax on the same subtotal, half away from zero', () => {
@@ -22,5 +22,14 @@ describe('lineAdjustmentCents', () => {
     expect(lineAdjustmentCents(5000, '200', '')).toEqual({ subtotal: 0, discount: 5000, markup: 0 })
     expect(lineAdjustmentCents(-1000, '10', '')).toEqual({ subtotal: -1000, discount: 0, markup: 0 })
     expect(lineAdjustmentCents(100, '10', '')).toEqual({ subtotal: 90, discount: 10, markup: 0 })
+  })
+})
+
+describe('discountedSubtotals', () => {
+  it('spreads a whole-invoice discount by amount and never loses a cent', () => {
+    expect(discountedSubtotals([10000, 10000], 2000)).toEqual([9000, 9000])
+    expect(discountedSubtotals([1000, 1000, 1000], 100)).toEqual([967, 966, 967])
+    expect(discountedSubtotals([5000, -1000], 400)).toEqual([4500, -900])
+    expect(discountedSubtotals([1000], 0)).toEqual([1000])
   })
 })

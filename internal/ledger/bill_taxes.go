@@ -13,7 +13,7 @@ func prepareBillTaxes(tx core.App, company string, inputs []DocumentLineInput, l
 			return 0, 0, 0, fmt.Errorf("%w: line %d uses the same tax code twice", ErrInvalidDocument, i+1)
 		}
 		if input.TaxCodeID != 0 || input.SecondaryTaxCodeID != 0 {
-			gross, err := input.UnitPriceCents.MultiplyDecimal(line.quantity, RoundTowardZero)
+			gross, err := input.UnitPriceCents.MultiplyDecimal(line.quantity, RoundHalfAwayFromZero)
 			if err != nil {
 				return 0, 0, 0, err
 			}

@@ -281,11 +281,11 @@ func TestPortalCustomerAndEmployeeIsolation(t *testing.T) {
 	}
 
 	customerA := saveJournalRouteRecord(t, app, "contacts", map[string]any{
-		"company": company.Id, "public_id": 501, "display_name": "Customer A",
+		"company": company.Id, "public_id": 501, "display_name": "Customer A", "email": "cust.a@example.test",
 		"is_customer": true, "is_active": true,
 	})
 	customerB := saveJournalRouteRecord(t, app, "contacts", map[string]any{
-		"company": company.Id, "public_id": 502, "display_name": "Customer B",
+		"company": company.Id, "public_id": 502, "display_name": "Customer B", "email": "cust.b@example.test",
 		"is_customer": true, "is_active": true,
 	})
 	employeeA := saveJournalRouteRecord(t, app, "contacts", map[string]any{

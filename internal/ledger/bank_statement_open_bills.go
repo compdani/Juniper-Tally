@@ -119,8 +119,8 @@ func (s *Service) ListBankStatementLineOpenBills(
 			return nil, fmt.Errorf("%w: unmatched statement line %d has a stale matched journal line link", ErrBankStatementImportConflict, linePubID)
 		}
 	case StatementLineMatchStatusSuggested:
-		// Suggested lines can be recorded (replacing the suggestion), so their
-		// open bills are still selectable.
+		// The bills stay visible, but recording waits until the possible match
+		// is confirmed or rejected.
 	case StatementLineMatchStatusCreated:
 		return nil, fmt.Errorf("%w: statement line %d has already been marked as created", ErrBankStatementImportConflict, linePubID)
 	case StatementLineMatchStatusMatched:

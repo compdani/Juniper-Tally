@@ -309,7 +309,7 @@ func (env reportTest) checkMCPNeighbour(t testing.TB) {
 		t.Fatal(err)
 	}
 	rec := core.NewRecord(col)
-	rec.Load(map[string]any{"company": env.company.Id, "created_by": env.member.GetString("user"), "label": "neighbour",
+	rec.Load(map[string]any{"company": env.company.Id, "label": "neighbour",
 		"token_hash": hex.EncodeToString(sum[:]), "last_four": key[len(key)-4:], "abilities": []string{"*"}})
 	if err := env.app.Save(rec); err != nil {
 		t.Fatal(err)

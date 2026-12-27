@@ -224,6 +224,34 @@ func (d reconciliationDomain) releaseInTx(ctx context.Context, tx core.App, tena
 	return err
 }
 
+// prepareSettledEditInTx runs before an edited document is saved. A document
+// with live payments keeps its contact and currency. Automatic reconciliation
+// only follows the contact's credit, so it is cut back to what still fits.
+func (d reconciliationDomain) prepareSettledEditInTx(tx core.App, tenant *access.AuthorizedTenant, doc *core.Record, paid int64) error {
+	before := doc.Original()
+	moved := before.GetString("contact") != doc.GetString("contact") || before.GetString("bill_type") != doc.GetString("bill_type")
+	if paid > 0 {
+		if moved {
+			return fmt.Errorf("%w: Payments are applied to this %s, so its contact can't change. Remove the payments first.", ErrInvalidDocument, d.resource)
+		}
+		if effectiveBillCurrency(tenant.Company, before) != effectiveBillCurrency(tenant.Company, doc) {
+			return fmt.Errorf("%w: Payments are applied to this %s, so its currency can't change. Remove the payments first.", ErrInvalidDocument, d.resource)
+		}
+	}
+	reconciled := doc.GetInt64("reconciled_cents")
+	keep := max(0, min(reconciled, doc.GetInt64("total_cents")-paid))
+	if moved {
+		keep = 0
+	}
+	if keep == reconciled {
+		return nil
+	}
+	doc.Set("reconciled_cents", keep)
+	return writeDocumentAuditRow(tx, tenant, time.Now().UTC(), d.resource+".reconciled", d.resource, doc.Id, map[string]any{
+		d.number: doc.GetString(d.number), "reconciled_cents": keep - reconciled, "reconciled_total_cents": keep, "released": true,
+	})
+}
+
 // releaseJournalReconciliation looks up the counterparty on control lines. The
 // payee on the cheque header can differ from the contact on a journal line.
 func releaseJournalReconciliation(ctx context.Context, tx core.App, tenant *access.AuthorizedTenant, journalID string, now time.Time) error {

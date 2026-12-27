@@ -19,6 +19,26 @@ export function taxCentsFromPercent(subtotalCents: number, ratePercent: string):
   return Number(divHalfAway(BigInt(subtotalCents) * rate, scale))
 }
 
+/**
+ * What is left of each line after a whole-invoice discount is spread over the
+ * lines by amount. Mirrors the server's discountLineTaxes.
+ */
+export function discountedSubtotals(subtotals: number[], discountCents: number): number[] {
+  const total = subtotals.reduce((sum, value) => sum + value, 0)
+  if (discountCents <= 0 || total <= 0) {
+    return subtotals
+  }
+  let running = 0
+  let spread = 0
+  return subtotals.map((value) => {
+    running += value
+    const upTo = Number(divHalfAway(BigInt(discountCents) * BigInt(running), BigInt(total)))
+    const taxable = value - (upTo - spread)
+    spread = upTo
+    return taxable
+  })
+}
+
 export interface LineAdjustmentAmounts {
   subtotal: number
   discount: number

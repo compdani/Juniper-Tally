@@ -23,6 +23,9 @@ type BankStatementReviewLine struct {
 	CurrencyCode    string `json:"currency_code,omitempty"`
 	CoveredRuleID   *int64 `json:"covered_rule_id,omitempty"`
 	CoveredRuleName string `json:"covered_rule_name,omitempty"`
+	// MatchCandidates are entries already in the books that this line may be,
+	// with the suggested one first.
+	MatchCandidates []BankStatementMatchedCandidate `json:"match_candidates,omitempty"`
 }
 
 // BankStatementTransferPair is two review lines that look like the two legs of
@@ -77,6 +80,7 @@ func (s *Service) ListReviewBankStatementLines(ctx context.Context, actor *acces
 		return nil, err
 	}
 	out := make([]BankStatementReviewLine, 0, len(records))
+	pools := map[string]map[Cents][]*ledgerCandidate{}
 	for _, record := range records {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -102,7 +106,15 @@ func (s *Service) ListReviewBankStatementLines(ctx context.Context, actor *acces
 		if err != nil {
 			return nil, err
 		}
+		var candidates []BankStatementMatchedCandidate
+		if record.GetString("match_status") == StatementLineMatchStatusSuggested {
+			candidates, err = reviewMatchCandidates(s.app, tenant.Company, accountRec, record, HidesPayroll(tenant.Principal), pools)
+			if err != nil {
+				return nil, err
+			}
+		}
 		out = append(out, BankStatementReviewLine{
+			MatchCandidates:         candidates,
 			BankStatementLineResult: projected,
 			ImportStatus:            importRec.GetString("status"),
 			AccountName:             accountRec.GetString("name"),
@@ -149,6 +161,9 @@ func (s *Service) SetBankStatementLineExcluded(ctx context.Context, actor *acces
 		if err != nil {
 			return err
 		}
+		if err := refusePossibleStatementMatch(record); err != nil {
+			return err
+		}
 		if record.GetString("created_journal_entry") != "" || record.GetString("matched_journal_line") != "" {
 			return fmt.Errorf("%w: the statement line is already on the books", ErrBankStatementImportConflict)
 		}
@@ -189,6 +204,10 @@ func (s *Service) SuggestBankStatementTransfers(ctx context.Context, actor *acce
 	}
 	filtered := make([]BankStatementReviewLine, 0, len(lines))
 	for _, line := range lines {
+		// A possible match must be settled before the line can become a transfer.
+		if line.MatchedJournalLineID != nil {
+			continue
+		}
 		rec, err := s.app.FindRecordById(CollectionAccounts, recordIDByPublicID(s.app, CollectionAccounts, line.AccountID))
 		if err != nil {
 			continue
@@ -302,6 +321,9 @@ func (s *Service) RecordBankStatementTransferPair(ctx context.Context, actor *ac
 		}
 		for _, line := range []*core.Record{outLine, inLine} {
 			if err := requireCommittedStatementLine(txApp, tenant.Company.Id, line); err != nil {
+				return err
+			}
+			if err := refusePossibleStatementMatch(line); err != nil {
 				return err
 			}
 			if line.GetString("created_journal_entry") != "" || line.GetString("matched_journal_line") != "" {
@@ -454,6 +476,9 @@ func (s *Service) SetBankStatementLineBillSuggestion(ctx context.Context, actor 
 		if err := requireCommittedStatementLine(txApp, tenant.Company.Id, line); err != nil {
 			return err
 		}
+		if err := refusePossibleStatementMatch(line); err != nil {
+			return err
+		}
 		if line.GetString("created_journal_entry") != "" || line.GetString("matched_journal_line") != "" {
 			return fmt.Errorf("%w: the statement line is already on the books", ErrBankStatementImportConflict)
 		}
@@ -593,6 +618,9 @@ func (s *Service) SplitBankStatementLine(ctx context.Context, actor *access.Prin
 			return err
 		}
 		if err := requireCommittedStatementLine(txApp, tenant.Company.Id, line); err != nil {
+			return err
+		}
+		if err := refusePossibleStatementMatch(line); err != nil {
 			return err
 		}
 		if line.GetString("created_journal_entry") != "" || line.GetString("matched_journal_line") != "" {

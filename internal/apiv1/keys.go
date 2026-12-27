@@ -171,6 +171,20 @@ func (k *Keys) AuthenticateAPIKey(ctx context.Context, app core.App, rawKey stri
 	if !ok || rec.GetString("revoked_at") != "" || (rec.GetString("expires_at") != "" && !expiry.After(now)) {
 		return nil, access.ErrUnauthenticated
 	}
+	// A key works only while its creator could still issue it. A key whose
+	// creator deleted their account stays with the company.
+	if creator := rec.GetString("created_by"); creator != "" {
+		membership, err := auth.FindActiveMembership(app, rec.GetString("company"), creator)
+		if errors.Is(err, auth.ErrMembershipNotFound) || errors.Is(err, auth.ErrIneligibleAccount) || errors.Is(err, auth.ErrCompanyInactive) {
+			return nil, access.ErrUnauthenticated
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !auth.CompanyRole(membership.GetString("role")).IsAtLeast(auth.RoleAdmin) {
+			return nil, access.ErrUnauthenticated
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

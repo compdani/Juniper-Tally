@@ -2419,7 +2419,7 @@ func TestBillingPagesIsolationRow(t *testing.T) {
 		"/transfers", "/transfers/{id}", "/transfers/{id}/actions/{action}",
 		"/accounts/{id}/register", "/banking/register/accounts",
 		"/bank-statement-review", "/bank-statement-review/transfer-pairs",
-		"/bank-statement-lines/{id}/actions/exclude", "/bank-statement-lines/{id}/bill-suggestion",
+		"/bank-statement-lines/{id}/actions/exclude", "/bank-statement-lines/{id}/actions/confirm-match", "/bank-statement-lines/{id}/actions/reject-match", "/bank-statement-lines/{id}/bill-suggestion",
 		"/bank-statement-lines/{id}/split", "/bank-statement-lines/actions/bulk-categorize",
 		"/bank-statement-lines/actions/bulk-excluded", "/bank-statement-lines/{id}/record",
 		"/bank-statement-lines/{id}/open-bills",

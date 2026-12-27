@@ -195,8 +195,7 @@ type estimateStoredLine struct {
 
 // SaveEstimate creates or replaces a non-posting estimate and recalculates its
 // totals from the lines. Tax is computed per line on the discounted subtotal
-// with the shared sales-tax helpers, and line amounts truncate toward zero the
-// way TaxCalculator::line does.
+// with the shared sales-tax helpers, and line amounts round to the nearest cent.
 func (s *Service) SaveEstimate(ctx context.Context, actor *access.Principal, companyID string, input EstimateInput) (EstimateResult, error) {
 	if s == nil || s.app == nil || s.authorizer == nil {
 		return EstimateResult{}, access.ErrInvalidActor
@@ -698,7 +697,7 @@ func validateEstimateLineInTx(txApp core.App, companyID string, index int, input
 	if err != nil {
 		return estimateStoredLine{}, fmt.Errorf("%w: invalid quantity %q", ErrInvalidDocument, input.Quantity)
 	}
-	gross, err := input.UnitPriceCents.MultiplyDecimal(qty, RoundTowardZero)
+	gross, err := input.UnitPriceCents.MultiplyDecimal(qty, RoundHalfAwayFromZero)
 	if err != nil {
 		return estimateStoredLine{}, fmt.Errorf("%w: estimate line amount overflow", ErrInvalidDocument)
 	}

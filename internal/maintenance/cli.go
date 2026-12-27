@@ -66,7 +66,7 @@ func RegisterCLI(app *pocketbase.PocketBase) {
 		},
 	}
 	command.Flags().StringVar(&date, "date", "", "company-local date (YYYY-MM-DD)")
-	app.RootCmd.AddCommand(command, newPayrollBackfillCommand(app), newReportEmailCommand(app),
+	app.RootCmd.AddCommand(command, newPayrollBackfillCommand(app), newPayrollCheckCommand(app), newReportEmailCommand(app),
 		newSecurityMonitorCommand(app), newFailedJobsMonitorCommand(app))
 }
 
@@ -196,18 +196,9 @@ func newPayrollBackfillCommand(app *pocketbase.PocketBase) *cobra.Command {
 		Use: "payroll:backfill-accounts [company]", Short: "Create missing payroll posting accounts",
 		Args: cobra.MaximumNArgs(1), SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			filter := "deleted_at = ''"
-			params := dbx.Params{}
-			if len(args) == 1 {
-				filter += " && (id = {:company} || slug = {:company})"
-				params["company"] = args[0]
-			}
-			companies, err := app.FindRecordsByFilter("companies", filter, "id", 0, 0, params)
+			companies, err := payrollCommandCompanies(app, args)
 			if err != nil {
 				return err
-			}
-			if len(companies) == 0 {
-				return errors.New("no matching company")
 			}
 			for _, company := range companies {
 				created, err := ledger.BackfillPayrollAccounts(cmd.Context(), app, company.Id)
@@ -219,4 +210,46 @@ func newPayrollBackfillCommand(app *pocketbase.PocketBase) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func newPayrollCheckCommand(app *pocketbase.PocketBase) *cobra.Command {
+	return &cobra.Command{
+		Use: "payroll:check-accounts [company]", Short: "List unrelated accounts that pay runs posted to",
+		Args: cobra.MaximumNArgs(1), SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			companies, err := payrollCommandCompanies(app, args)
+			if err != nil {
+				return err
+			}
+			for _, company := range companies {
+				found, err := ledger.FindPayrollMisposts(cmd.Context(), app, company.Id)
+				if err != nil {
+					return err
+				}
+				slug := company.GetString("slug")
+				if len(found) == 0 {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s: no unrelated accounts\n", slug)
+				}
+				for _, row := range found {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s: %s %s received %q from %d pay runs (debits %.2f, credits %.2f)\n", slug,
+						row.Code, row.Name, row.Expected, row.Runs, float64(row.DebitCents)/100, float64(row.CreditCents)/100)
+				}
+			}
+			return nil
+		},
+	}
+}
+
+func payrollCommandCompanies(app core.App, args []string) ([]*core.Record, error) {
+	filter := "deleted_at = ''"
+	params := dbx.Params{}
+	if len(args) == 1 {
+		filter += " && (id = {:company} || slug = {:company})"
+		params["company"] = args[0]
+	}
+	companies, err := app.FindRecordsByFilter("companies", filter, "id", 0, 0, params)
+	if err == nil && len(companies) == 0 {
+		err = errors.New("no matching company")
+	}
+	return companies, err
 }

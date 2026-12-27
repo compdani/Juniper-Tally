@@ -604,10 +604,15 @@ func listStaffCheques(e *core.RequestEvent, policy *access.Access) error {
 		return e.InternalServerError("Couldn't check the payroll module.", err)
 	}
 	if payrollEnabled {
+		hidePayroll := ledger.HidesPayroll(tenant.Principal)
 		payrollFilter := "company = {:company}"
 		payrollParams := dbx.Params{"company": tenant.Company.Id}
 		if search != "" {
-			payrollFilter += " && (cheque_no ~ {:search} || payee_name ~ {:search})"
+			if hidePayroll {
+				payrollFilter += " && cheque_no ~ {:search}"
+			} else {
+				payrollFilter += " && (cheque_no ~ {:search} || payee_name ~ {:search})"
+			}
 			payrollParams["search"] = search
 		}
 		payrollRows, err := e.App.FindRecordsByFilter(ledger.CollectionPayrollCheques, payrollFilter, "-cheque_date,-public_id", 0, 0, payrollParams)
@@ -626,13 +631,18 @@ func listStaffCheques(e *core.RequestEvent, policy *access.Access) error {
 				payRunID = int64(runRec.GetFloat("public_id"))
 				payRunNo = runRec.GetString("pay_run_no")
 			}
+			payeeID, payeeName := int64(0), ledger.HiddenPayrollMemo
+			if !hidePayroll {
+				payeeID = contactPublicIDForRecord(e.App, tenant.Company.Id, rec.GetString("payee_contact"))
+				payeeName = rec.GetString("payee_name")
+			}
 			merged = append(merged, mergedCheque{
 				row: staffChequeSummary{
 					ID: int64(rec.GetFloat("public_id")), RecordID: rec.Id,
 					ChequeNo: rec.GetString("cheque_no"), ChequeDate: rec.GetString("cheque_date"),
 					BankAccountID: bankID, BankAccountName: bankName,
-					PayeeContactID: contactPublicIDForRecord(e.App, tenant.Company.Id, rec.GetString("payee_contact")),
-					PayeeName:      rec.GetString("payee_name"), AmountCents: rec.GetInt64("amount_cents"),
+					PayeeContactID: payeeID,
+					PayeeName:      payeeName, AmountCents: rec.GetInt64("amount_cents"),
 					Status: rec.GetString("status"), Updated: rec.GetString("updated"),
 				},
 				kind: "payroll", payRunID: payRunID, payRunNo: payRunNo,

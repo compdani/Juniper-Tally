@@ -12,6 +12,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
 )
 
@@ -97,7 +98,7 @@ func serveGlobalSearch(e *core.RequestEvent, policy *access.Access) error {
 		}
 	}
 	if workspace.can(auth.SectionAccounting) {
-		if results := searchJournalEntries(e.Request.Context(), e.App, company, slug, pattern); len(results) > 0 {
+		if results := searchJournalEntries(e.Request.Context(), e.App, company, slug, pattern, !workspace.can(auth.SectionPayroll)); len(results) > 0 {
 			response.Groups = append(response.Groups, globalSearchGroup{Key: "journal_entries", Label: "Journal Entries", Results: results})
 		}
 	}
@@ -230,15 +231,19 @@ func searchDeposits(ctx context.Context, app core.App, company, slug, pattern st
 	return results
 }
 
-func searchJournalEntries(ctx context.Context, app core.App, company, slug, pattern string) []globalSearchResult {
+func searchJournalEntries(ctx context.Context, app core.App, company, slug, pattern string, hidePayroll bool) []globalSearchResult {
 	var rows []searchDocRow
+	memo := "COALESCE(d.memo, '')"
+	if hidePayroll {
+		memo = "CASE WHEN d.source_kind IN " + ledger.PayrollSourceKindsSQL + " THEN '" + ledger.HiddenPayrollMemo + "' ELSE COALESCE(d.memo, '') END"
+	}
 	_ = app.DB().NewQuery(fmt.Sprintf(`
-		SELECT d.public_id AS id, d.entry_no AS no, COALESCE(d.memo, '') AS name,
+		SELECT d.public_id AS id, d.entry_no AS no, %[2]s AS name,
 			CASE WHEN d.is_posted = 1 THEN 'posted' ELSE 'draft' END AS status, 0 AS cents
 		FROM journal_entries d
-		WHERE d.company = {:company} AND d.deleted_at = ''
-		  AND (d.entry_no LIKE {:q} ESCAPE '\' OR d.memo LIKE {:q} ESCAPE '\')
-		ORDER BY d.entry_date DESC, d.public_id DESC LIMIT %d`, searchLimitPerGroup)).
+		WHERE d.company = {:company}
+		  AND (d.entry_no LIKE {:q} ESCAPE '\' OR %[2]s LIKE {:q} ESCAPE '\')
+		ORDER BY d.entry_date DESC, d.public_id DESC LIMIT %[1]d`, searchLimitPerGroup, memo)).
 		Bind(dbx.Params{"company": company, "q": pattern}).WithContext(ctx).All(&rows)
 	results := make([]globalSearchResult, 0, len(rows))
 	for _, row := range rows {

@@ -272,7 +272,7 @@ func insertMatchTestTaxCode(
 // TestBankStatementMatchConfidencePassesAndReasons verifies exact parity with
 // Laravel StatementMatcher across Pass A (100), Pass B unique (85), Pass B
 // multiple nearby (60, unclaimed), Pass C different date (50, unclaimed),
-// Unmatched (nil), and Duplicate (nil, committed & within-file).
+// Unmatched (nil), and Duplicate (nil, committed).
 func TestBankStatementMatchConfidencePassesAndReasons(t *testing.T) {
 	env := newAccountEnv(t)
 	svc := ledger.NewService(env.app, env.access)
@@ -313,7 +313,7 @@ func TestBankStatementMatchConfidencePassesAndReasons(t *testing.T) {
 	}
 	markBankStatementImportCommitted(t, env.app, env.company.Id, priorImp.ID)
 
-	// Stage current statement containing one line for every bucket (plus within-file duplicate).
+	// Stage current statement containing one line for every bucket (plus a repeated charge).
 	stmtCSV := []byte(strings.Join([]string{
 		"Date,Description,Amount",
 		"2026-01-02,OLD FEE,-5.00",       // committed duplicate
@@ -322,7 +322,7 @@ func TestBankStatementMatchConfidencePassesAndReasons(t *testing.T) {
 		"2026-01-10,CONSULTING,500.00",   // Pass C off-date (50)
 		"2026-01-15,PARKING,-25.00",      // Pass B multiple nearby (60)
 		"2026-01-20,BRAND NEW FEE,-7.77", // Unmatched
-		"2026-01-20,BRAND NEW FEE,-7.77", // Within-file duplicate
+		"2026-01-20,BRAND NEW FEE,-7.77", // Second identical charge, also unmatched
 	}, "\n") + "\n")
 
 	staged, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
@@ -351,7 +351,7 @@ func TestBankStatementMatchConfidencePassesAndReasons(t *testing.T) {
 	if preview.AccountCurrency != "CAD" || preview.CurrencyMismatch || preview.DateToleranceDays != 4 {
 		t.Fatalf("unexpected preview header: %+v", preview)
 	}
-	wantSummary := ledger.BankStatementMatchSummary{Total: 7, Matched: 2, Suggested: 2, Unmatched: 1, Duplicate: 2}
+	wantSummary := ledger.BankStatementMatchSummary{Total: 7, Matched: 2, Suggested: 2, Unmatched: 2, Duplicate: 1}
 	if preview.Summary != wantSummary {
 		t.Fatalf("preview summary = %+v, want %+v", preview.Summary, wantSummary)
 	}
@@ -409,14 +409,14 @@ func TestBankStatementMatchConfidencePassesAndReasons(t *testing.T) {
 	assertLine(3, ledger.StatementLineMatchStatusSuggested, intPtr(50), "Amount matches an entry on a different date.", &offDateBankLineID)
 	assertLine(4, ledger.StatementLineMatchStatusSuggested, intPtr(60), "Amount matches several nearby entries.", &multiNearestBankLineID)
 	assertLine(5, ledger.StatementLineMatchStatusUnmatched, nil, "No matching entry — add it.", nil)
-	assertLine(6, ledger.StatementLineMatchStatusDuplicate, nil, "Already imported in a previous statement.", nil)
+	assertLine(6, ledger.StatementLineMatchStatusUnmatched, nil, "No matching entry — add it.", nil)
 
 	// Reload through GetBankStatementImport to verify persisted state & counts.
 	reloaded, err := svc.GetBankStatementImport(ctx, env.actor, env.company.Id, staged.ID)
 	if err != nil {
 		t.Fatalf("get matched import: %v", err)
 	}
-	if reloaded.Status != ledger.BankStatementImportStatusReady || reloaded.LineCount != 7 || reloaded.MatchedCount != 2 || reloaded.DuplicateCount != 2 {
+	if reloaded.Status != ledger.BankStatementImportStatusReady || reloaded.LineCount != 7 || reloaded.MatchedCount != 2 || reloaded.DuplicateCount != 1 {
 		t.Fatalf("reloaded header mismatch: status=%q lines=%d matched=%d dup=%d", reloaded.Status, reloaded.LineCount, reloaded.MatchedCount, reloaded.DuplicateCount)
 	}
 	if reloaded.Lines[1].MatchedJournalLineID == nil || *reloaded.Lines[1].MatchedJournalLineID != exactBankLineID {

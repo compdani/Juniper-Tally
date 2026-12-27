@@ -293,7 +293,8 @@ func TestParityRowsCheques(t *testing.T) {
 		if list.Meta.Total != 2 {
 			t.Fatalf("payroll cheque search = %+v", list.Items)
 		}
-		e.json(http.MethodGet, base+"?search=Payroll+Vendor", "", e.bankingTok, http.StatusOK, &list)
+		// Only people with payroll access can find a payroll check by its payee.
+		e.json(http.MethodGet, base+"?search=Payroll+Vendor", "", e.ownerTok, http.StatusOK, &list)
 		if list.Meta.Total != 2 {
 			t.Fatalf("payee search = %+v", list.Items)
 		}

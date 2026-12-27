@@ -286,9 +286,9 @@ describe('document line math', () => {
   it('multiplies unit cents by quantity and truncates like TaxCalculator::line', () => {
     expect(lineSubtotalCents(12000, '2.5')).toBe(30000)
     expect(lineSubtotalCents(1001, '2')).toBe(2002)
-    expect(lineSubtotalCents(333, '0.3333')).toBe(110)
-    expect(lineSubtotalCents(1, '0.5')).toBe(0)
-    expect(lineSubtotalCents(-333, '0.3333')).toBe(-110)
+    expect(lineSubtotalCents(333, '0.3333')).toBe(111)
+    expect(lineSubtotalCents(1, '0.5')).toBe(1)
+    expect(lineSubtotalCents(-333, '0.3333')).toBe(-111)
     expect(lineSubtotalCents(100, 'nope')).toBeNull()
   })
 })

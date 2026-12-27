@@ -246,6 +246,8 @@ func bankStatementResponse(e *core.RequestEvent, status int, data any, err error
 		return apiErrorWithData(e, http.StatusConflict, "Confirm the remaining suggestions or leave them for review before committing.", map[string]any{
 			"unconfirmed_suggestion_count": unconfirmed.Count,
 		})
+	case errors.Is(err, ledger.ErrBankStatementPossibleMatch):
+		return e.Error(http.StatusConflict, "This transaction may already be in the books. Confirm the match, or choose Not a match first.", nil)
 	case errors.Is(err, ledger.ErrBankReconciliationConflict):
 		return e.Error(http.StatusConflict, "The statement conflicts with the account's reconciliation history.", nil)
 	case errors.Is(err, ledger.ErrTaxPeriodFiled):

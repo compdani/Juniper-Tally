@@ -218,7 +218,7 @@ func (s *Service) SaveSalesOrder(ctx context.Context, actor *access.Principal, c
 			if err != nil {
 				return fmt.Errorf("%w: invalid quantity %q", ErrInvalidDocument, ln.Quantity)
 			}
-			sub, err := ln.UnitPriceCents.MultiplyDecimal(qty, RoundTowardZero)
+			sub, err := ln.UnitPriceCents.MultiplyDecimal(qty, RoundHalfAwayFromZero)
 			if err != nil {
 				return fmt.Errorf("%w: sales order line amount overflow", ErrInvalidDocument)
 			}
@@ -574,11 +574,15 @@ func (s *Service) FulfillSalesOrder(ctx context.Context, actor *access.Principal
 			if requested > back {
 				return fmt.Errorf("%w: cannot invoice more than the outstanding quantity for a line", ErrInvalidDocument)
 			}
+			discount, err := prorateLineDiscount(ln.discountCents, ln.discountPct, ordered, invoiced[ln.recordID], requested)
+			if err != nil {
+				return err
+			}
 			docLines = append(docLines, DocumentLineInput{
 				AccountID: ln.accountPublicID, Description: ln.description, ServiceDate: ln.serviceDate,
 				Quantity: qty, UnitPriceCents: ln.unitPrice, LineTaxCents: Cents(ln.lineTax + ln.secondaryTax),
 				ClassID: ln.classPublicID, LocationID: ln.locationPublicID, FundID: ln.fundPublicID,
-				LineDiscountCents: ln.discountCents, LineDiscountPct: ln.discountPct,
+				LineDiscountCents: discount, LineDiscountPct: ln.discountPct,
 			})
 			links = append(links, ln.recordID)
 		}

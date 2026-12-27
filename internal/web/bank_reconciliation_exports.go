@@ -44,7 +44,7 @@ func registerBankReconciliationExportRoutes(r *router.Router[*core.RequestEvent]
 			if authErr != nil {
 				return authAuthError(e, authErr)
 			}
-			loaded, loadErr := buildBankRecDetail(e.Request.Context(), tx, txTenant.Company, id)
+			loaded, loadErr := buildBankRecDetail(e.Request.Context(), tx, txTenant, id)
 			if loadErr != nil {
 				return loadErr
 			}

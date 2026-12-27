@@ -64,6 +64,7 @@ func RegisterWithOptions(app core.App, opts Options) {
 	registerSignupHooks(app, opts)
 	registerAccountLifecycleHooks(app)
 	registerDeactivationHook(app)
+	registerContactEmailHook(app)
 	registerCollectionLifetimeRotationHook(app)
 	registerNewDeviceSecurityEvent(app)
 	registerReservationCleanupCron(app)
@@ -808,6 +809,34 @@ func registerDeactivationHook(app core.App) {
 			}
 		}
 		return e.Next()
+	})
+}
+
+// registerContactEmailHook ends portal access for a contact's old address. The
+// portal sign-in is its own record, so changing the contact does not reach it.
+// The new address gets access when staff next invite it or email it a document.
+func registerContactEmailHook(app core.App) {
+	app.OnRecordUpdateExecute("contacts").BindFunc(func(e *core.RecordEvent) error {
+		previous, err := e.App.FindRecordById(e.Record.Collection(), e.Record.Id)
+		if err != nil {
+			return err
+		}
+		if err := e.Next(); err != nil {
+			return err
+		}
+		if NormalizeEmail(previous.GetString("email")) == NormalizeEmail(e.Record.GetString("email")) {
+			return nil
+		}
+		ref := strconv.FormatInt(int64(e.Record.GetFloat("public_id")), 10)
+		for _, audience := range []PortalAudience{AudienceCustomer, AudienceEmployee} {
+			// A link stores the contact's public ID, or its record ID.
+			for _, contactRef := range []string{ref, e.Record.Id} {
+				if err := RevokePortalContactLink(e.App, audience, e.Record.GetString("company"), contactRef, "", "contact_email_changed"); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 }
 

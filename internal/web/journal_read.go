@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -66,17 +67,41 @@ type journalDetailLine struct {
 	ForeignCreditCents ledger.Cents `db:"foreign_credit_cents" json:"foreign_credit_cents"`
 }
 
-func summarizeJournal(record *core.Record) journalSummary {
+// summarizeJournal masks a payroll entry's memo when hidePayroll is set.
+func summarizeJournal(record *core.Record, hidePayroll bool) journalSummary {
+	memo := record.GetString("memo")
+	if hidePayroll && ledger.IsPayrollSource(record.GetString("source_kind")) {
+		memo = ledger.HiddenPayrollMemo
+	}
 	return journalSummary{
 		ID:       int64(record.GetFloat("public_id")),
 		RecordID: record.Id,
 		EntryNo:  record.GetString("entry_no"),
 		Date:     record.GetString("entry_date"),
-		Memo:     record.GetString("memo"),
+		Memo:     memo,
 		Revision: int64(record.GetFloat("revision")),
 		Posted:   record.GetBool("is_posted"),
 		Voided:   record.GetString("voided_at") != "",
 	}
+}
+
+// maskPayrollLines reduces a payroll entry to one nameless total per account.
+func maskPayrollLines(lines []journalDetailLine) []journalDetailLine {
+	merged := make([]journalDetailLine, 0, len(lines))
+	for _, line := range lines {
+		line.ContactID, line.Memo = 0, ledger.HiddenPayrollMemo
+		at := slices.IndexFunc(merged, func(m journalDetailLine) bool {
+			return m.AccountID == line.AccountID && m.ClassID == line.ClassID && m.LocationID == line.LocationID &&
+				m.FundID == line.FundID && (m.DebitCents > 0) == (line.DebitCents > 0)
+		})
+		if at < 0 {
+			merged = append(merged, line)
+			continue
+		}
+		merged[at].DebitCents += line.DebitCents
+		merged[at].CreditCents += line.CreditCents
+	}
+	return merged
 }
 
 // listJournals mirrors the Livewire journal index: entry_date then id
@@ -88,6 +113,7 @@ func listJournals(e *core.RequestEvent, policy *access.Access) error {
 		return err
 	}
 	query := e.Request.URL.Query()
+	hidePayroll := ledger.HidesPayroll(tenant.Principal)
 	filter := "company = {:company}"
 	params := dbx.Params{"company": tenant.Company.Id}
 	switch strings.TrimSpace(query.Get("status")) {
@@ -102,7 +128,11 @@ func listJournals(e *core.RequestEvent, policy *access.Access) error {
 		return e.BadRequestError("Choose draft, posted or voided journal entries.", nil)
 	}
 	if search := strings.TrimSpace(query.Get("q")); search != "" {
-		filter += " && (entry_no ~ {:search} || memo ~ {:search})"
+		memo := "memo ~ {:search}"
+		if hidePayroll {
+			memo += " && source_kind != 'pay_run' && source_kind != 'payroll_cheque'"
+		}
+		filter += " && (entry_no ~ {:search} || (" + memo + "))"
 		params["search"] = search
 	}
 	page := parseListPage(query)
@@ -123,7 +153,7 @@ func listJournals(e *core.RequestEvent, policy *access.Access) error {
 		ids := make([]any, len(records))
 		for i, record := range records {
 			ids[i] = record.Id
-			items[i].journalSummary = summarizeJournal(record)
+			items[i].journalSummary = summarizeJournal(record, hidePayroll)
 		}
 		var totals []struct {
 			RecordID string       `db:"journal_entry"`
@@ -185,7 +215,9 @@ func viewJournal(e *core.RequestEvent, policy *access.Access) error {
 		if err != nil {
 			return e.InternalServerError("Couldn't load the journal entry.", err)
 		}
-		response.journalSummary = summarizeJournal(header)
+		hidePayroll := ledger.HidesPayroll(tenant.Principal)
+		response.journalSummary = summarizeJournal(header, hidePayroll)
+		hidePayroll = hidePayroll && ledger.IsPayrollSource(header.GetString("source_kind"))
 		// Always scope the parent, line, and account to the authorized company.
 		err = txApp.DB().NewQuery(`
 			SELECT line.public_id AS id, account.public_id AS account_id,
@@ -213,6 +245,9 @@ func viewJournal(e *core.RequestEvent, policy *access.Access) error {
 		}
 		if response.Lines == nil {
 			response.Lines = []journalDetailLine{}
+		}
+		if hidePayroll {
+			response.Lines = maskPayrollLines(response.Lines)
 		}
 		response.Audit = []journalAuditEvent{}
 		err = txApp.DB().NewQuery(`WITH posting_sources AS (
@@ -251,6 +286,9 @@ func viewJournal(e *core.RequestEvent, policy *access.Access) error {
 		}
 		for i := range response.Audit {
 			response.Audit[i].Payload = json.RawMessage(response.Audit[i].Data)
+			if hidePayroll {
+				response.Audit[i].Payload = json.RawMessage("null")
+			}
 		}
 		return nil
 	})

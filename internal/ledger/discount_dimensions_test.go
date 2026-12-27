@@ -32,7 +32,7 @@ func insertDimensionReference(t *testing.T, app core.App, companyID, collection,
 
 // TestInvoiceAndBillLineDiscountsAndDimensions mirrors
 // tests/Feature/Accounting/TaxCalculatorTest.php, DimensionTaggingTest.php and
-// the invoice/bill line-discount posting tests: gross truncates toward zero,
+// the invoice/bill line-discount posting tests: gross rounds to the cent,
 // the discount is taken off the marked-up base before tax, and the income or
 // expense journal leg keeps the class and location.
 func TestInvoiceAndBillLineDiscountsAndDimensions(t *testing.T) {

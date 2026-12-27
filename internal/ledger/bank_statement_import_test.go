@@ -514,7 +514,8 @@ func TestBankStatementImportMissingMappingAndRemapSaveProfile(t *testing.T) {
 //   - Legitimate repetitions stay unmatched: distinct FITIDs with same date/amount/desc,
 //     same amount/desc on different dates, same date/amount with different descriptions,
 //     and same transactions on a different bank account or company
-//   - Identical fingerprint repeated within one file keeps first unmatched and flags second duplicate
+//   - Identical transactions within one file both stay active, and importing that file again
+//     recognizes both; a repeated FITID within one file is still a duplicate
 func TestBankStatementImportDedupeOverlapAndLegitimateRepetition(t *testing.T) {
 	env := newAccountEnv(t)
 	svc := ledger.NewService(env.app, env.access)
@@ -635,7 +636,7 @@ func TestBankStatementImportDedupeOverlapAndLegitimateRepetition(t *testing.T) {
 		t.Fatalf("qbo2 statuses = %q / %q, want duplicate / unmatched", qboImp2.Lines[0].MatchStatus, qboImp2.Lines[1].MatchStatus)
 	}
 
-	// 5. Within-file exact fingerprint duplicate (matching Laravel StatementMatcher::match $seenFingerprints).
+	// 5. Two identical charges in one file are two transactions.
 	withinFileCSV := []byte("Date,Description,Amount\n2026-03-01,PARKING,-10.00\n2026-03-01,PARKING,-10.00\n")
 	withinRes, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
 		AccountID:        9401,
@@ -645,11 +646,48 @@ func TestBankStatementImportDedupeOverlapAndLegitimateRepetition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("within-file duplicate CSV: %v", err)
 	}
-	if withinRes.LineCount != 2 || withinRes.DuplicateCount != 1 {
-		t.Fatalf("within-file dup counts: lines=%d dup=%d, want 2/1", withinRes.LineCount, withinRes.DuplicateCount)
+	if withinRes.LineCount != 2 || withinRes.DuplicateCount != 0 {
+		t.Fatalf("within-file dup counts: lines=%d dup=%d, want 2/0", withinRes.LineCount, withinRes.DuplicateCount)
 	}
-	if withinRes.Lines[0].MatchStatus != ledger.StatementLineMatchStatusUnmatched || withinRes.Lines[1].MatchStatus != ledger.StatementLineMatchStatusDuplicate {
-		t.Fatalf("within-file statuses = %q / %q, want unmatched / duplicate", withinRes.Lines[0].MatchStatus, withinRes.Lines[1].MatchStatus)
+	// Importing it again recognizes both; a third identical charge is new.
+	markBankStatementImportCommitted(t, env.app, env.company.Id, withinRes.ID)
+	again, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
+		AccountID: 9401, OriginalFilename: "within-again.csv",
+		Data: append(withinFileCSV, []byte("2026-03-01,PARKING,-10.00\n")...),
+	})
+	if err != nil || again.LineCount != 3 || again.DuplicateCount != 2 || again.Lines[2].MatchStatus != ledger.StatementLineMatchStatusUnmatched {
+		t.Fatalf("repeated import = %+v err=%v, want the third line new", again, err)
+	}
+
+	// 6. An import from before repeats were counted stored one fingerprint for
+	// both lines. Importing that file again still recognizes both.
+	oldCSV := []byte("Date,Description,Amount\n2026-03-02,TOLL,-3.00\n2026-03-02,TOLL,-3.00\n")
+	old, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
+		AccountID: 9401, OriginalFilename: "old.csv", Data: oldCSV,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.app.DB().NewQuery("UPDATE bank_statement_lines SET fingerprint = {:fp} WHERE public_id = {:id}").
+		Bind(dbx.Params{"fp": old.Lines[0].Fingerprint, "id": old.Lines[1].ID}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	markBankStatementImportCommitted(t, env.app, env.company.Id, old.ID)
+	reold, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
+		AccountID: 9401, OriginalFilename: "old-again.csv", Data: oldCSV,
+	})
+	if err != nil || reold.DuplicateCount != 2 {
+		t.Fatalf("re-import of an older file = %+v err=%v, want 2 duplicates", reold, err)
+	}
+
+	// 7. The same bank transaction id twice in one file is one transaction.
+	repeatedID := strings.Replace(qbo2, "FIT-COFFEE-1", "FIT-COFFEE-9", 1)
+	repeatedID = strings.Replace(repeatedID, "FIT-COFFEE-3", "FIT-COFFEE-9", 1)
+	repeated, err := svc.PreviewBankStatementImport(ctx, env.actor, env.company.Id, ledger.BankStatementImportPreviewInput{
+		AccountID: 9401, OriginalFilename: "feb-3.qbo", Data: []byte(repeatedID),
+	})
+	if err != nil || repeated.DuplicateCount != 1 {
+		t.Fatalf("repeated FITID = %+v err=%v, want 1 duplicate", repeated, err)
 	}
 }
 

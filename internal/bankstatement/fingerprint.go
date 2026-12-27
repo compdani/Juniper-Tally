@@ -56,6 +56,17 @@ func Fingerprint(accountID int64, isoDate string, amountCents int64, description
 	return hex.EncodeToString(sum[:])
 }
 
+// OccurrenceFingerprint tells apart identical transactions in one statement
+// file. The first keeps its plain fingerprint, so lines imported before repeats
+// were counted are still recognized.
+func OccurrenceFingerprint(fingerprint string, occurrence int) string {
+	if occurrence < 2 {
+		return fingerprint
+	}
+	sum := sha1.Sum([]byte(fmt.Sprintf("%s|occurrence|%d", fingerprint, occurrence)))
+	return hex.EncodeToString(sum[:])
+}
+
 // FingerprintTransaction computes the stable SHA-1 fingerprint for a
 // ParsedTransaction scoped to accountID.
 func FingerprintTransaction(accountID int64, txn ParsedTransaction) string {

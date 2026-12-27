@@ -335,6 +335,11 @@ describe('InvoicesView', () => {
     await flushPromises()
 
     expect(fake.updateInvoice).toHaveBeenCalledWith('acme', 2, expect.any(Object), { token: 'lease', version: '1' })
+    // The saved line's id goes back, so the line keeps its sales order link.
+    const saved = await fake.getInvoice.mock.results[0].value
+    const sent = fake.updateInvoice.mock.calls[0] as unknown as [string, number, { lines: { id?: number }[] }]
+    expect(saved.lines[0].id).toBeGreaterThan(0)
+    expect(sent[2].lines[0].id).toBe(saved.lines[0].id)
   })
 
   it('defaults to the company form style, applies a template and sends invoice fields', async () => {

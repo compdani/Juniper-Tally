@@ -14,6 +14,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
+	"github.com/compdani/lineledger/internal/auth"
 	"github.com/compdani/lineledger/internal/pbtest"
 	_ "github.com/compdani/lineledger/migrations"
 )
@@ -79,6 +80,12 @@ func (f *testMCP) credential(seed byte, abilities []string, expiry, revoked time
 	raw[0] = seed
 	key := "ll_live_" + base64.RawURLEncoding.EncodeToString(raw)
 	sum := sha256.Sum256([]byte(key))
+	// A key works only while its creator is still an admin of the company.
+	if _, err := auth.FindActiveMembership(f.app, f.company.Id, f.owner.Id); err != nil {
+		f.save("company_members", map[string]any{
+			"company": f.company.Id, "user": f.owner.Id, "role": "owner", "active": true,
+		})
+	}
 	f.save("company_api_keys", map[string]any{
 		"company": f.company.Id, "created_by": f.owner.Id, "label": "Connector",
 		"token_hash": hex.EncodeToString(sum[:]), "last_four": key[len(key)-4:],

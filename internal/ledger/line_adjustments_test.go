@@ -4,8 +4,8 @@ import "testing"
 
 // TestLineAdjustmentsMirrorTaxCalculator mirrors
 // tests/Feature/Accounting/TaxCalculatorTest.php and the rounding boundaries in
-// App\Services\Posting\TaxCalculator::line: gross truncates toward zero, markup
-// and discount round half away from zero, percent wins over the fixed amount,
+// App\Services\Posting\TaxCalculator::line: gross, markup and
+// discount round half away from zero, percent wins over the fixed amount,
 // and the discount is clamped to the base.
 func TestLineAdjustmentsMirrorTaxCalculator(t *testing.T) {
 	cases := []struct {
@@ -34,7 +34,7 @@ func TestLineAdjustmentsMirrorTaxCalculator(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			gross, err := tc.unit.MultiplyDecimal(tc.quantity, RoundTowardZero)
+			gross, err := tc.unit.MultiplyDecimal(tc.quantity, RoundHalfAwayFromZero)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -50,10 +50,10 @@ func TestLineAdjustmentsMirrorTaxCalculator(t *testing.T) {
 }
 
 // TestLineAdjustmentRoundingBoundaries checks the half-away-from-zero rule on
-// exact halves and the truncation of the gross amount.
+// exact halves.
 func TestLineAdjustmentRoundingBoundaries(t *testing.T) {
 	// 5% of 9.99 = 0.4995 -> 0; 5% of 10.00 = 0.5 -> 1 (half away from zero).
-	gross, err := Cents(999).MultiplyDecimal("1", RoundTowardZero)
+	gross, err := Cents(999).MultiplyDecimal("1", RoundHalfAwayFromZero)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +66,8 @@ func TestLineAdjustmentRoundingBoundaries(t *testing.T) {
 	if got, err := applyLineAdjustments(Cents(9), 0, "", 0, "5"); err != nil || got.markup != 0 {
 		t.Fatalf("5%% of 9 = %+v err=%v, want 0", got, err)
 	}
-	// A 1.005 quantity truncates 100.5 cents to 100 before the discount.
-	gross, err = Cents(100).MultiplyDecimal("1.005", RoundTowardZero)
+	// A 1.005 quantity rounds 100.5 cents to 101 before the discount.
+	gross, err = Cents(100).MultiplyDecimal("1.005", RoundHalfAwayFromZero)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,8 +75,8 @@ func TestLineAdjustmentRoundingBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.subtotal != 90 || got.discount != 10 {
-		t.Fatalf("truncated gross adjustments = %+v, want subtotal 90 discount 10", got)
+	if got.subtotal != 91 || got.discount != 10 {
+		t.Fatalf("rounded gross adjustments = %+v, want subtotal 91 discount 10", got)
 	}
 	if err := validateLineAdjustments(DocumentLineInput{LineDiscountPct: "100.0001"}); err == nil {
 		t.Fatal("a discount over 100% must be refused")

@@ -76,16 +76,16 @@ func TestListPageLinksKeepFilters(t *testing.T) {
 	}
 }
 
-// TaxCalculator::line truncates quantity × unit price toward zero (intdiv):
-// 0.3333 × 333 cents is 110.9889, stored as 110.
-func TestInvoiceLineSubtotalTruncatesLikeLaravel(t *testing.T) {
+// Quantity × unit price rounds to the nearest cent: 0.3333 × 333 cents is
+// 110.9889, stored as 111.
+func TestInvoiceLineSubtotalRounds(t *testing.T) {
 	a := newAPITest(t)
 	writer := a.issue(a.path, a.token, `["invoices:write"]`)
 	customer := setupInvoiceBooks(t, a)
 	created := readData[invoiceResource](t, a.request(http.MethodPost, "/api/v1/invoices", writer.Plaintext, "",
-		`{"post":false,"contact_id":`+itoa(int64(customer.GetInt("public_id")))+`,"invoice_no":"INV-TRUNC","invoice_date":"2026-05-01","due_date":"2026-05-31","lines":[{"account_id":4000,"description":"Partial","quantity":"0.3333","unit_price_cents":333}]}`,
+		`{"post":false,"contact_id":`+itoa(int64(customer.GetInt("public_id")))+`,"invoice_no":"INV-ROUND","invoice_date":"2026-05-01","due_date":"2026-05-31","lines":[{"account_id":4000,"description":"Partial","quantity":"0.3333","unit_price_cents":333}]}`,
 		http.StatusCreated))
-	if created.TotalCents != 110 || created.Lines[0].LineSubtotalCents != 110 {
-		t.Fatalf("truncated line = %+v", created)
+	if created.TotalCents != 111 || created.Lines[0].LineSubtotalCents != 111 {
+		t.Fatalf("rounded line = %+v", created)
 	}
 }

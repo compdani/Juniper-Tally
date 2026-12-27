@@ -10,6 +10,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/mailer"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 )
 
 // MemberChange reports the outcome of UpdateMemberAccess.
@@ -127,6 +128,12 @@ func UpdateMemberAccess(app core.App, companyID, actorID, targetUserID string, r
 			return err
 		}
 
+		if !role.IsAtLeast(RoleAdmin) {
+			if err := revokeMemberAPIKeysTx(txApp, company.Id, user.Id); err != nil {
+				return err
+			}
+		}
+
 		if downgraded {
 			if err := invalidateStaffSessionsTx(txApp, user, "membership_downgrade"); err != nil {
 				return err
@@ -200,6 +207,10 @@ func RemoveMember(app core.App, companyID, actorID, targetUserID string) (*core.
 			return err
 		}
 
+		if err := revokeMemberAPIKeysTx(txApp, company.Id, user.Id); err != nil {
+			return err
+		}
+
 		// A removed member must not keep the company as their workspace.
 		if user.GetString("current_company") == company.Id {
 			user.Set("current_company", "")
@@ -231,6 +242,16 @@ func RemoveMember(app core.App, companyID, actorID, targetUserID string) (*core.
 		return nil, txErr
 	}
 	return removed, nil
+}
+
+// revokeMemberAPIKeysTx ends the company API keys a member created. Only admins
+// may hold keys, so a key must not outlive its creator's membership or role.
+func revokeMemberAPIKeysTx(txApp core.App, companyID, userID string) error {
+	_, err := txApp.DB().NewQuery(`
+		UPDATE company_api_keys SET revoked_at = {:now}
+		WHERE company = {:company} AND created_by = {:user} AND revoked_at = ''
+	`).Bind(dbx.Params{"now": types.NowDateTime().String(), "company": companyID, "user": userID}).Execute()
+	return err
 }
 
 func countActiveOwners(app core.App, companyID string) (int, error) {

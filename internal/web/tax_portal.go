@@ -399,7 +399,22 @@ func authorizePortal(e *core.RequestEvent, policy *access.Access, kind access.Ac
 	return tenant, nil
 }
 
+// portalLinkedContact returns the contact a portal sign-in belongs to. The
+// sign-in's mailbox must still be the contact's, so a changed address loses
+// access even when its link was never revoked.
 func portalLinkedContact(app core.App, tenant *access.AuthorizedTenant) (*core.Record, error) {
+	contact, err := portalLinkContact(app, tenant)
+	if err != nil {
+		return nil, err
+	}
+	if email := auth.NormalizeEmail(contact.GetString("email")); email == "" ||
+		email != auth.NormalizeEmail(tenant.PortalLink.GetString("normalized_email")) {
+		return nil, access.ErrAccessDenied
+	}
+	return contact, nil
+}
+
+func portalLinkContact(app core.App, tenant *access.AuthorizedTenant) (*core.Record, error) {
 	if app == nil || tenant == nil || tenant.Company == nil || tenant.PortalLink == nil {
 		return nil, access.ErrAccessDenied
 	}

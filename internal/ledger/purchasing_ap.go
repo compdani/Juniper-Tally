@@ -398,6 +398,23 @@ func (s *Service) saveBill(ctx context.Context, actor *access.Principal, company
 		rec.Set("has_home_total_cents", false)
 		rec.Set("home_total_cents", int64(0))
 		rec.Set("memo", strings.TrimSpace(input.Memo))
+		var previousLines []*core.Record
+		if input.ID != 0 {
+			paid, err := liveBillPaidCentsInTx(txApp, tenant.Company.Id, rec.Id)
+			if err != nil {
+				return err
+			}
+			if int64(grandTotal) < paid {
+				return fmt.Errorf("%w: Payments have already applied %s to this bill, so its total can't go below that. Reduce the amount applied on the payment first, or enter a vendor credit for the difference.", ErrInvalidDocument, formatCentsDecimal(paid))
+			}
+			if err := billReconciliation.prepareSettledEditInTx(txApp, tenant, rec, paid); err != nil {
+				return err
+			}
+			previousLines, err = loadDocLineRecords(txApp, tenant.Company.Id, CollectionBillLines, "bill", rec.Id)
+			if err != nil {
+				return err
+			}
+		}
 		if err := saveObservedDocument(txApp, tenant, rec, "bill"); err != nil {
 			if isUniqueConstraintError(err) {
 				return fmt.Errorf("%w: bill_no %q already exists", ErrDocumentConflict, billNo)
@@ -411,6 +428,7 @@ func (s *Service) saveBill(ctx context.Context, actor *access.Principal, company
 				return fmt.Errorf("clear bill lines: %w", err)
 			}
 		}
+		keepOrderLineLinks(previousLines, "purchase_order_line", input.Lines, vlines)
 		if _, err := saveDocLinesInTx(txApp, tenant.Company.Id, CollectionBillLines, "bill", quickBooksBillLineSeqScope, rec.Id, vlines); err != nil {
 			return err
 		}

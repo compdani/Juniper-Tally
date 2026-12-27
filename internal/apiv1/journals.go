@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +50,7 @@ const journalEntrySelect = `
 	       je.public_id AS id,
 	       je.entry_no,
 	       je.entry_date,
+	       je.source_kind,
 	       NULLIF(je.memo, '') AS memo,
 	       je.is_posted,
 	       je.posted_at,
@@ -83,6 +85,7 @@ type journalEntryResource struct {
 	RecordID          string                `db:"record_id" json:"-"`
 	ID                int64                 `db:"id" json:"id"`
 	EntryNo           string                `db:"entry_no" json:"entry_no"`
+	SourceKind        string                `db:"source_kind" json:"-"`
 	EntryDate         string                `db:"entry_date" json:"entry_date"`
 	Memo              *string               `db:"memo" json:"memo"`
 	IsPosted          bool                  `db:"is_posted" json:"is_posted"`
@@ -96,6 +99,30 @@ type journalEntryResource struct {
 	ReversedByEntryID *int64                `db:"reversed_by_entry_id" json:"reversed_by_entry_id"`
 	ReversesEntryID   *int64                `db:"reverses_entry_id" json:"reverses_entry_id"`
 	Lines             []journalLineResource `db:"-" json:"lines"`
+}
+
+// maskPayroll reduces a payroll entry to one nameless total per account for a
+// caller without payroll access.
+func (j *journalEntryResource) maskPayroll(actor *access.Principal, lines []journalLineResource) []journalLineResource {
+	if !ledger.IsPayrollSource(j.SourceKind) || !ledger.HidesPayroll(actor) {
+		return lines
+	}
+	memo := ledger.HiddenPayrollMemo
+	j.Memo = &memo
+	merged := make([]journalLineResource, 0, len(lines))
+	for _, line := range lines {
+		line.ContactID, line.Memo = nil, &memo
+		at := slices.IndexFunc(merged, func(m journalLineResource) bool {
+			return m.AccountID == line.AccountID && (m.DebitCents > 0) == (line.DebitCents > 0)
+		})
+		if at < 0 {
+			merged = append(merged, line)
+			continue
+		}
+		merged[at].DebitCents += line.DebitCents
+		merged[at].CreditCents += line.CreditCents
+	}
+	return merged
 }
 
 func (j *journalEntryResource) finalize(lines []journalLineResource) error {
@@ -154,7 +181,8 @@ func formatJournalTimestamp(raw string) (*string, error) {
 	return &formatted, nil
 }
 
-func journalEntryByID(ctx context.Context, app core.App, companyID string, publicID int64) (journalEntryResource, error) {
+func journalEntryByID(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, publicID int64) (journalEntryResource, error) {
+	companyID := tenant.Company.Id
 	var entry journalEntryResource
 	err := app.DB().NewQuery(journalEntrySelect + " AND je.public_id = {:id}").
 		Bind(dbx.Params{"company": companyID, "id": publicID}).
@@ -170,7 +198,8 @@ func journalEntryByID(ctx context.Context, app core.App, companyID string, publi
 	if err != nil {
 		return entry, err
 	}
-	if err := entry.finalize(linesByEntry[entry.RecordID]); err != nil {
+	lines := entry.maskPayroll(tenant.Principal, linesByEntry[entry.RecordID])
+	if err := entry.finalize(lines); err != nil {
 		return entry, err
 	}
 	return entry, nil
@@ -227,7 +256,7 @@ func showJournalEntry(e *core.RequestEvent, app core.App, tenant *access.Authori
 	var result journalEntryResource
 	err = app.RunInTransaction(func(txApp core.App) error {
 		var loadErr error
-		result, loadErr = journalEntryByID(e.Request.Context(), txApp, tenant.Company.Id, id)
+		result, loadErr = journalEntryByID(e.Request.Context(), txApp, tenant, id)
 		return loadErr
 	})
 	if err != nil {
@@ -269,7 +298,11 @@ func listJournalEntries(e *core.RequestEvent, app core.App, tenant *access.Autho
 	}
 
 	if search := strings.TrimSpace(query.Get("search")); search != "" {
-		filter.WriteString(" AND (je.entry_no LIKE {:search} OR je.memo LIKE {:search})")
+		memo := "je.memo LIKE {:search}"
+		if ledger.HidesPayroll(tenant.Principal) {
+			memo += " AND je.source_kind NOT IN " + ledger.PayrollSourceKindsSQL
+		}
+		filter.WriteString(" AND (je.entry_no LIKE {:search} OR (" + memo + "))")
 		params["search"] = "%" + search + "%"
 	}
 
@@ -304,7 +337,8 @@ func listJournalEntries(e *core.RequestEvent, app core.App, tenant *access.Autho
 			return err
 		}
 		for i := range items {
-			if err := items[i].finalize(linesByEntry[items[i].RecordID]); err != nil {
+			lines := items[i].maskPayroll(tenant.Principal, linesByEntry[items[i].RecordID])
+			if err := items[i].finalize(lines); err != nil {
 				return err
 			}
 		}
@@ -388,7 +422,7 @@ func storeJournalEntry(e *core.RequestEvent, app core.App, tenant *access.Author
 		return 0, nil, mapV1JournalError(err, "store")
 	}
 
-	resource, err := journalEntryByID(e.Request.Context(), app, tenant.Company.Id, res.EntryID)
+	resource, err := journalEntryByID(e.Request.Context(), app, tenant, res.EntryID)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -422,7 +456,7 @@ func updateJournalEntry(e *core.RequestEvent, app core.App, tenant *access.Autho
 		if updateErr != nil {
 			return mapV1JournalError(updateErr, "update")
 		}
-		resource, loadErr := journalEntryByID(e.Request.Context(), app, tenant.Company.Id, res.EntryID)
+		resource, loadErr := journalEntryByID(e.Request.Context(), app, tenant, res.EntryID)
 		if loadErr != nil {
 			return loadErr
 		}
@@ -455,7 +489,7 @@ func postJournalEntry(e *core.RequestEvent, app core.App, tenant *access.Authori
 		if postErr != nil {
 			return mapV1JournalError(postErr, "post")
 		}
-		resource, loadErr := journalEntryByID(e.Request.Context(), app, tenant.Company.Id, res.EntryID)
+		resource, loadErr := journalEntryByID(e.Request.Context(), app, tenant, res.EntryID)
 		if loadErr != nil {
 			return loadErr
 		}
@@ -505,7 +539,7 @@ func deleteJournalEntry(e *core.RequestEvent, app core.App, tenant *access.Autho
 			return mapV1JournalError(delErr, "delete")
 		}
 		if res.Voided {
-			resource, loadErr := journalEntryByID(e.Request.Context(), app, tenant.Company.Id, res.EntryID)
+			resource, loadErr := journalEntryByID(e.Request.Context(), app, tenant, res.EntryID)
 			if loadErr != nil {
 				return loadErr
 			}

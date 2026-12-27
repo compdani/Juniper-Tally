@@ -998,6 +998,10 @@ func RevokePortalContactLink(app core.App, audience PortalAudience, companyID, c
 	if !audience.IsValid() {
 		return ErrInvalidAudience
 	}
+	actorCollection := CollectionUsers
+	if actorID == "" {
+		actorCollection = ""
+	}
 	contactRef = strings.TrimSpace(contactRef)
 	if contactRef == "" {
 		return errors.New("contact_ref is required")
@@ -1039,7 +1043,7 @@ func RevokePortalContactLink(app core.App, audience PortalAudience, companyID, c
 
 			if err := saveSecurityEvent(txApp, nil, securityEventInput{
 				Event:           EventPortalLinkRevoked,
-				ActorCollection: CollectionUsers,
+				ActorCollection: actorCollection,
 				ActorID:         actorID,
 				UserID:          actorID,
 				CompanyID:       companyID,

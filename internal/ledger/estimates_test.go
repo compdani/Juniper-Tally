@@ -141,10 +141,10 @@ func TestEstimateSaveNumberTotalsAndStatus(t *testing.T) {
 	}
 }
 
-// TestEstimateLineDiscountAndTruncation mirrors TaxCalculator::line: the line
-// gross truncates toward zero and the percentage discount is taken off that
+// TestEstimateLineDiscountAndRounding checks that the line gross rounds to the
+// nearest cent and the percentage discount is taken off that
 // base before tax.
-func TestEstimateLineDiscountAndTruncation(t *testing.T) {
+func TestEstimateLineDiscountAndRounding(t *testing.T) {
 	e := newEstimateTestEnv(t)
 	ctx := context.Background()
 	estimate, err := e.svc.SaveEstimate(ctx, e.actor, e.company.Id, e.input([]ledger.EstimateLineInput{{
@@ -154,12 +154,12 @@ func TestEstimateLineDiscountAndTruncation(t *testing.T) {
 		t.Fatal(err)
 	}
 	line := estimate.Lines[0]
-	// 1.005 * 100 = 100.5 cents; TaxCalculator's intdiv truncates to 100, and
-	// the stored subtotal is net of the 10% discount.
-	if line.LineSubtotalCents != 90 || line.LineDiscountCents != 10 || line.LineTaxCents != 0 || line.LineTotalCents != 90 {
+	// 1.005 * 100 = 100.5 cents, which rounds to 101, and the
+	// stored subtotal is net of the 10% discount.
+	if line.LineSubtotalCents != 91 || line.LineDiscountCents != 10 || line.LineTaxCents != 0 || line.LineTotalCents != 91 {
 		t.Fatalf("discounted line = %+v", line)
 	}
-	if estimate.SubtotalCents != 90 || estimate.TaxCents != 0 || estimate.TotalCents != 90 {
+	if estimate.SubtotalCents != 91 || estimate.TaxCents != 0 || estimate.TotalCents != 91 {
 		t.Fatalf("discounted totals = %+v", estimate)
 	}
 

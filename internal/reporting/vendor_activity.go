@@ -65,6 +65,7 @@ func vendorActivityDrill(slug string, line postedLine) Drill {
 
 func VendorActivity(ctx context.Context, app core.App, tenant *access.AuthorizedTenant, p Parameters) ([]Table, error) {
 	filter := p
+	filter.hidePayroll = ledger.HidesPayroll(tenant.Principal)
 	filter.Contact = 0
 	lines, err := journalLines(ctx, app, tenant.Company.Id, filter)
 	if err != nil {

@@ -126,6 +126,56 @@ func RegisterBankingReviewRoutes(r *router.Router[*core.RequestEvent], policy *a
 		return e.JSON(http.StatusOK, result)
 	})
 
+	settleMatch := func(settle func(*ledger.Service, *core.RequestEvent, *access.AuthorizedTenant, int64) (ledger.BankStatementLineResult, error)) func(*core.RequestEvent) error {
+		return func(e *core.RequestEvent) error {
+			tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
+			if err != nil {
+				return err
+			}
+			id, err := positivePublicID(e.Request.PathValue("id"))
+			if err != nil {
+				return e.NotFoundError("The requested statement line wasn't found.", nil)
+			}
+			var result ledger.BankStatementLineResult
+			err = e.App.RunInTransaction(func(tx core.App) error {
+				line, err := findReviewLine(tx, tenant.Company.Id, id)
+				if err != nil {
+					return err
+				}
+				finish, err := beginReviewLineLease(e, tx, tenant, line)
+				if err != nil {
+					return err
+				}
+				if result, err = settle(ledger.NewService(tx, policy), e, tenant, id); err != nil {
+					return err
+				}
+				if finish != nil {
+					return finish(tx)
+				}
+				return nil
+			})
+			if err != nil {
+				return reviewAPIError(e, err)
+			}
+			return e.JSON(http.StatusOK, result)
+		}
+	}
+	r.POST(base+"/bank-statement-lines/{id}/actions/reject-match", settleMatch(
+		func(service *ledger.Service, e *core.RequestEvent, tenant *access.AuthorizedTenant, id int64) (ledger.BankStatementLineResult, error) {
+			return service.RejectReviewStatementLineMatch(e.Request.Context(), tenant.Principal, tenant.Company.Id, id)
+		}))
+	r.POST(base+"/bank-statement-lines/{id}/actions/confirm-match", func(e *core.RequestEvent) error {
+		var body struct {
+			JournalLineID int64 `json:"journal_line_id"`
+		}
+		if err := decodeStrictJSON(e, &body); err != nil {
+			return err
+		}
+		return settleMatch(func(service *ledger.Service, e *core.RequestEvent, tenant *access.AuthorizedTenant, id int64) (ledger.BankStatementLineResult, error) {
+			return service.ConfirmReviewStatementLineMatch(e.Request.Context(), tenant.Principal, tenant.Company.Id, id, body.JournalLineID)
+		})(e)
+	})
+
 	r.PUT(base+"/bank-statement-lines/{id}/bill-suggestion", func(e *core.RequestEvent) error {
 		tenant, err := authorizeSectionRoute(e, policy, auth.SectionBanking)
 		if err != nil {
