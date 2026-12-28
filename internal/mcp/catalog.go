@@ -28,6 +28,7 @@ func businessResources(tools []tool) []resource {
 		{"items", "lineledger://items/catalog", "Items / products catalog", "items-catalog"},
 		{"contacts", "lineledger://contacts/directory", "Contacts directory", "contacts-directory"},
 		{"payment-methods", "lineledger://lists/payment-methods", "Payment methods", "payment-methods"},
+		{"classes", "lineledger://lists/classes", "Classes", "classes"},
 	}
 	out := make([]resource, 0, len(specs))
 	for _, spec := range specs {

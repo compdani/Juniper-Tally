@@ -41,6 +41,7 @@ func TestReferenceResourcesMatchTools(t *testing.T) {
 		"lineledger://items/catalog":         "items-catalog-tool",
 		"lineledger://contacts/directory":    "contacts-directory-tool",
 		"lineledger://lists/payment-methods": "payment-methods-tool",
+		"lineledger://lists/classes":         "classes-tool",
 	}
 	var list struct{ Resources []resource }
 	if err := json.Unmarshal(catalog.Result, &list); err != nil || len(list.Resources) != len(want) {

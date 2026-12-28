@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { describe, expect, it, vi } from 'vitest'
 import type { SalesReceipt, SalesReceiptsApi } from '@/documents/api'
 import type { EditLocksApi } from '@/editlock/api'
+import { i18n } from '@/i18n'
 import SalesReceiptsView from './SalesReceiptsView.vue'
 
 describe('SalesReceiptsView', () => {
@@ -63,7 +64,7 @@ describe('SalesReceiptsView', () => {
     await router.push('/acme/sales-receipts')
     const wrapper = mount(SalesReceiptsView, {
       props: { api, locks },
-      global: { plugins: [router], stubs: { AppShell: { template: '<main><slot /></main>' } } },
+      global: { plugins: [router, i18n], stubs: { AppShell: { template: '<main><slot /></main>' } } },
     })
     try {
       await flushPromises()
@@ -153,7 +154,7 @@ describe('SalesReceiptsView', () => {
     await router.push('/acme/sales-receipts/21')
     const wrapper = mount(SalesReceiptsView, {
       props: { api, locks },
-      global: { plugins: [router], stubs: {
+      global: { plugins: [router, i18n], stubs: {
         AppShell: { template: '<main><slot /></main>' }, UiModal: { template: '<div><slot /></div>' },
         UiRowActions: { template: '<div><slot /></div>' }, AttachmentsPanel: true, DocumentPrintButton: true,
       } },

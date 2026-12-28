@@ -48,6 +48,7 @@ import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import { attachmentsApi } from '@/attachments/api'
 import Notice from '@/components/Notice.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import { vAmount } from '@/components/ui/amountInput'
 import { formatDate } from '@/format'
 
@@ -946,10 +947,10 @@ async function handleClose(): Promise<void> {
                 </label>
                 <label v-if="companyFeatures.enabled('features_classes')" class="block text-xs">
                   <span>{{ t('documentLineClass') }}</span>
-                  <select v-model="line.class_id" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-class' : undefined">
+                  <ClassSelect :slug="props.slug" v-model="line.class_id" class="ui-field mt-1 px-2 py-1.5" :data-testid="index === 0 ? 'cheque-line-class' : undefined" @created="classes.push($event)">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
-                  </select>
+                  </ClassSelect>
                 </label>
                 <label v-if="companyFeatures.enabled('features_locations')" class="block text-xs">
                   <span>{{ t('documentLineLocation') }}</span>

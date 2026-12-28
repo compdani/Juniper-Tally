@@ -19,6 +19,9 @@ func (s server) prepareProposal(app core.App, tenant *access.AuthorizedTenant, k
 	if kind == "edit_memo" {
 		return s.prepareMemoEdits(app, tenant, args)
 	}
+	if kind == "set_class" {
+		return s.prepareClassEdits(app, tenant, args)
+	}
 	p := proposalPayload{Kind: kind, Memo: args.text("memo"), Post: true}
 	if raw := args["post"]; len(raw) != 0 && json.Unmarshal(raw, &p.Post) != nil {
 		return p, errInvalidArguments
@@ -225,6 +228,9 @@ func (s server) previewProposal(app core.App, tenant *access.AuthorizedTenant, s
 	if p.Kind == "edit_memo" {
 		return s.previewMemoEdits(app, tenant, p)
 	}
+	if p.Kind == "set_class" {
+		return s.previewClassEdits(app, tenant, p)
+	}
 	if isCheckChange(p.Kind) {
 		return previewCheckChange(app, tenant, p)
 	}
@@ -316,8 +322,8 @@ func (s server) previewProposal(app core.App, tenant *access.AuthorizedTenant, s
 }
 
 func commitProposal(ctx context.Context, app core.App, policy *access.Access, tenant *access.AuthorizedTenant, p proposalPayload) (string, error) {
-	if p.Kind == "edit_memo" {
-		return commitMemoEdits(app, tenant, p)
+	if inPlaceEdit(p.Kind) {
+		return commitEdits(app, tenant, p)
 	}
 	svc := ledger.NewService(app, policy)
 	if isCheckChange(p.Kind) {

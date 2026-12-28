@@ -33,6 +33,7 @@ import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
@@ -1199,10 +1200,10 @@ onMounted(loadInitial)
                 v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations') || companyFeatures.enabled('features_funds') || line.fund_id"
                 class="flex flex-col gap-3 sm:flex-row sm:flex-wrap"
               >
-                <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.class_id" class="ui-field text-sm sm:max-w-56" :aria-label="t('documentLineClass')" data-testid="journal-line-class">
+                <ClassSelect :slug="slug" v-if="companyFeatures.enabled('features_classes')" v-model.number="line.class_id" class="ui-field text-sm sm:max-w-56" :aria-label="t('documentLineClass')" data-testid="journal-line-class" @created="classOptions.push($event)">
                   <option :value="null">{{ t('documentLineClass') }}: {{ t('documentLineNone') }}</option>
                   <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                </select>
+                </ClassSelect>
                 <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.location_id" class="ui-field text-sm sm:max-w-56" :aria-label="t('documentLineLocation')" data-testid="journal-line-location">
                   <option :value="null">{{ t('documentLineLocation') }}: {{ t('documentLineNone') }}</option>
                   <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>

@@ -10,6 +10,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 	"github.com/compdani/lineledger/internal/auth"
+	"github.com/compdani/lineledger/internal/ledger"
 	"github.com/compdani/lineledger/internal/reporting"
 )
 
@@ -241,6 +242,26 @@ func paymentMethods(_ context.Context, app core.App, tenant *access.AuthorizedTe
 		}
 		flags = append(flags, "API id "+recordID(method))
 		out = append(out, "• "+method.GetString("name")+" ("+strings.Join(flags, ", ")+")")
+	}
+	return lines(out)
+}
+
+func classes(_ context.Context, app core.App, tenant *access.AuthorizedTenant, _ arguments) (string, error) {
+	rows, err := records(app, tenant, ledger.CollectionClassifications, "", "name,public_id", 0, nil)
+	if err != nil {
+		return "", err
+	}
+	name := tenant.Company.GetString("name")
+	if len(rows) == 0 {
+		return name + " has no classes configured.", nil
+	}
+	out := []string{fmt.Sprintf("Classes for %s (%d):", name, len(rows)), idNote("class_id"), ""}
+	for _, class := range rows {
+		status := ""
+		if !class.GetBool("is_active") {
+			status = "inactive, "
+		}
+		out = append(out, "• "+class.GetString("name")+" ("+status+"API id "+recordID(class)+")")
 	}
 	return lines(out)
 }

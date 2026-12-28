@@ -66,6 +66,7 @@ type depositLineResource struct {
 	CustomerReceiptID *int64  `json:"customer_receipt_id"`
 	AccountID         *int64  `json:"account_id"`
 	ContactID         *int64  `json:"contact_id"`
+	ClassID           *int64  `json:"class_id"`
 	Description       *string `json:"description"`
 	AmountCents       int64   `json:"amount_cents"`
 	DepositRecordID   string  `json:"-"`
@@ -336,6 +337,7 @@ type depositLineRow struct {
 	CustomerReceiptID *int64  `db:"customer_receipt_id"`
 	AccountID         *int64  `db:"account_id"`
 	ContactID         *int64  `db:"contact_id"`
+	ClassID           *int64  `db:"class_id"`
 	Description       *string `db:"description"`
 	AmountCents       int64   `db:"amount_cents"`
 }
@@ -359,11 +361,13 @@ func loadDepositLines(ctx context.Context, app core.App, companyID string, depos
 		       cr.public_id AS customer_receipt_id,
 		       CASE WHEN l.customer_receipt != '' THEN NULL ELSE a.public_id END AS account_id,
 		       c.public_id AS contact_id,
+		       cl.public_id AS class_id,
 		       NULLIF(l.description, '') AS description,
 		       l.amount_cents
 		FROM deposit_lines AS l
 		LEFT JOIN accounts AS a ON a.id = l.account AND a.company = l.company
 		LEFT JOIN contacts AS c ON c.id = l.contact AND c.company = l.company
+		LEFT JOIN classifications AS cl ON cl.id = l.class AND cl.company = l.company
 		LEFT JOIN customer_receipts AS cr ON cr.id = l.customer_receipt AND cr.company = l.company
 		WHERE l.company = {:company}
 		  AND l.deposit IN (` + strings.Join(holders, ", ") + `)
@@ -375,7 +379,7 @@ func loadDepositLines(ctx context.Context, app core.App, companyID string, depos
 	for _, row := range rows {
 		grouped[row.DepositRecordID] = append(grouped[row.DepositRecordID], depositLineResource{
 			ID: row.ID, CustomerReceiptID: row.CustomerReceiptID, AccountID: row.AccountID,
-			ContactID: row.ContactID, Description: row.Description, AmountCents: row.AmountCents,
+			ContactID: row.ContactID, ClassID: row.ClassID, Description: row.Description, AmountCents: row.AmountCents,
 		})
 	}
 	return grouped, nil
@@ -385,6 +389,7 @@ type depositLinePayload struct {
 	CustomerReceiptID json.RawMessage `json:"customer_receipt_id"`
 	AccountID         json.RawMessage `json:"account_id"`
 	ContactID         json.RawMessage `json:"contact_id"`
+	ClassID           json.RawMessage `json:"class_id"`
 	Description       json.RawMessage `json:"description"`
 	AmountCents       json.RawMessage `json:"amount_cents"`
 }
@@ -458,13 +463,14 @@ func decodeDepositSave(e *core.RequestEvent, create bool) (ledger.V1DepositSaveI
 }
 
 func validateDepositReferences(app core.App, company string, input *ledger.V1DepositSaveInput) error {
-	refs := make([]documentReference, 0, len(input.Lines)*3)
+	refs := make([]documentReference, 0, len(input.Lines)*4)
 	for i, line := range input.Lines {
 		prefix := fmt.Sprintf("lines.%d.", i)
 		refs = append(refs,
 			documentReference{prefix + "customer_receipt_id", ledger.CollectionCustomerReceipts, "deleted_at = ''", line.CustomerReceiptID},
 			documentReference{prefix + "account_id", ledger.CollectionAccounts, "deleted_at = ''", line.AccountID},
 			documentReference{prefix + "contact_id", ledger.CollectionContacts, "deleted_at = ''", line.ContactID},
+			documentReference{prefix + "class_id", ledger.CollectionClassifications, "", line.ClassID},
 		)
 	}
 	if err := validateDocumentReferences(app, company, nil, refs...); err != nil {
@@ -526,6 +532,17 @@ func decodeDepositLines(raw json.RawMessage, add func(string, string)) []ledger.
 				add(prefix+".contact_id", "The contact id field must be an integer.")
 			} else {
 				out[i].ContactID = id
+			}
+		}
+		if len(lp.ClassID) > 0 && string(lp.ClassID) != "null" {
+			if id, ok := parseOptionalJournalID(lp.ClassID); !ok {
+				add(prefix+".class_id", "The class id field must be an integer.")
+			} else if id != 0 && out[i].CustomerReceiptID != 0 {
+				// The ledger stores receipt lines without a class, so refuse it
+				// here and don't drop it silently.
+				add(prefix+".class_id", "A customer receipt line can't have a class.")
+			} else {
+				out[i].ClassID = id
 			}
 		}
 		if desc, ok := optionalJournalString(lp.Description); !ok {

@@ -30,6 +30,7 @@ import NewContactField from '@/components/NewContactField.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
@@ -776,10 +777,10 @@ onMounted(() => {
                 </td>
                 <td v-if="companyFeatures.enabled('features_classes')" class="block lg:table-cell">
                   <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineClass') }}</span>
-                  <select v-model.number="line.class_id" class="ui-field px-2 py-2 text-sm" :aria-label="t('documentLineClass')" data-testid="purchase-order-line-class">
+                  <ClassSelect :slug="slug" v-model.number="line.class_id" class="ui-field px-2 py-2 text-sm" :aria-label="t('documentLineClass')" data-testid="purchase-order-line-class" @created="classes.push($event)">
                       <option :value="null">{{ t('documentLineClass') }}: {{ t('documentLineNone') }}</option>
                       <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
-                    </select>
+                    </ClassSelect>
                 </td>
                 <td v-if="companyFeatures.enabled('features_locations')" class="block lg:table-cell">
                   <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineLocation') }}</span>

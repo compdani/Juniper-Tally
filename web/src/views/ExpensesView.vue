@@ -22,6 +22,7 @@ import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import { attachmentsApi } from '@/attachments/api'
 import Notice from '@/components/Notice.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import { vAmount } from '@/components/ui/amountInput'
 import {
   expenseConfirmationRequired,
@@ -1367,10 +1368,10 @@ onBeforeUnmount(() => {
                 <span class="mt-1 block text-xs text-muted-foreground">{{ t('expensesTaxOverrideHint') }}</span>
               </td>
               <td v-if="companyFeatures.enabled('features_classes')" class="block px-2 py-2 align-top lg:table-cell">
-                  <select v-model.number="line.classId" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineClass')" data-testid="line-class">
+                  <ClassSelect :slug="slug" v-model.number="line.classId" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineClass')" data-testid="line-class" @created="classOptions.push($event)">
                     <option :value="null">{{ t('documentLineNone') }}</option>
                     <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                  </select>
+                  </ClassSelect>
               </td>
               <td v-if="companyFeatures.enabled('features_locations')" class="block px-2 py-2 align-top lg:table-cell">
                   <select v-model.number="line.locationId" class="w-full min-w-0 rounded-md border border-border bg-card px-2 py-1 text-sm" :aria-label="t('documentLineLocation')" data-testid="line-location">

@@ -1492,11 +1492,16 @@ func buildHomeDepositJournalLines(book *accountBook, bank *core.Record, bankMemo
 				return nil, fmt.Errorf("%w: deposit line account missing", ErrInvalidDocument)
 			}
 		}
-		if amt > 0 {
-			lines = append(lines, subledgerJournalLine{account: acc, credit: amt, memo: lr.GetString("description"), contact: lr.GetString("contact")})
-		} else {
-			lines = append(lines, subledgerJournalLine{account: acc, debit: -amt, memo: lr.GetString("description"), contact: lr.GetString("contact")})
+		line := subledgerJournalLine{
+			account: acc, memo: lr.GetString("description"), contact: lr.GetString("contact"),
+			class: lr.GetString("class"), location: lr.GetString("location"), fund: lr.GetString("fund"),
 		}
+		if amt > 0 {
+			line.credit = amt
+		} else {
+			line.debit = -amt
+		}
+		lines = append(lines, line)
 	}
 	return lines, nil
 }

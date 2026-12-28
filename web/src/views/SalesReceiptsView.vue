@@ -25,6 +25,7 @@ import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import { vAmount } from '@/components/ui/amountInput'
 import {
   documentsApi, DocumentsApiError, lineSubtotalCents, parseQuantityToScaledUnits,
@@ -601,10 +602,10 @@ const { scheduleSearch } = useSalesListSearch(applySalesReceiptSearch)
                 <td role="cell" colspan="9">
                   <div class="grid gap-2 sm:grid-cols-3">
                     <label v-if="companyFeatures.enabled('features_classes')" class="block min-w-0 text-xs text-muted-foreground">Class
-                      <select v-model.number="line.class_id" :class="field">
+                      <ClassSelect :slug="slug" v-model.number="line.class_id" :class="field" @created="classes.push($event)">
                         <option :value="null">None</option>
                         <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
-                      </select>
+                      </ClassSelect>
                     </label>
                     <label v-if="companyFeatures.enabled('features_locations')" class="block min-w-0 text-xs text-muted-foreground">Location
                       <select v-model.number="line.location_id" :class="field">

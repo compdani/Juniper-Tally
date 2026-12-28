@@ -3,6 +3,7 @@ package mcp
 import (
 	"errors"
 	"maps"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -271,6 +272,115 @@ func TestSplitBanking(t *testing.T) {
 	}
 	confirm(propose("convert-journal-entry", map[string]any{"entry_id": publicID(entry), "target_type": "deposit"}))
 	assertCount("deposit_lines", "amount_cents = -350 && description = 'Processing'", 1)
+}
+
+func TestBankingClass(t *testing.T) {
+	f, key := bankFixture(t)
+	other := f.save("companies", map[string]any{
+		"name": "Other Books", "slug": "other", "active": true,
+		"setup_completed_at": time.Now().UTC(), "currency_code": "USD", "fiscal_year_start_month": 1,
+	})
+	west := f.save("classifications", map[string]any{"company": f.company.Id, "public_id": 51, "name": "West", "is_active": true})
+	east := f.save("classifications", map[string]any{"company": f.company.Id, "public_id": 52, "name": "East", "is_active": true})
+	f.save("classifications", map[string]any{"company": f.company.Id, "public_id": 53, "name": "Retired", "is_active": false})
+	f.save("classifications", map[string]any{"company": other.Id, "public_id": 90, "name": "Foreign", "is_active": true})
+	propose := func(kind string, args map[string]any) toolResult {
+		full := map[string]any{"date": "2026-01-06", "bank_account_id": 3001}
+		if kind == "check" {
+			full["payee"], full["check_number"] = "Office", "77"
+		}
+		maps.Copy(full, args)
+		return f.call(UnifiedPath, key, "propose-"+kind+"-tool", full)
+	}
+	confirm := func(token string) toolResult {
+		return f.call(UnifiedPath, key, "confirm-proposal-tool", map[string]any{"token": token})
+	}
+	// Only the offset lines hold a class, on the document and in its journal.
+	for name, tc := range map[string]struct {
+		kind    string
+		args    map[string]any
+		preview string
+		want    map[string]string
+	}{
+		"deposit":       {"deposit", map[string]any{"source_account_id": 3002, "amount_cents": 700, "class": "West"}, "Class: West (ID 51)", map[string]string{"700": west.Id}},
+		"check":         {"check", map[string]any{"expense_account_id": 3003, "amount_cents": 700, "class_id": 52}, "Class: East (ID 52)", map[string]string{"700": east.Id}},
+		"blank class":   {"deposit", map[string]any{"source_account_id": 3002, "amount_cents": 700, "class": "", "class_id": nil}, "Credit: 4000", map[string]string{"700": ""}},
+		"split deposit": {"deposit", map[string]any{"lines": []map[string]any{{"account_id": 3002, "amount_cents": 900, "class": "West"}, {"account_id": 3003, "amount_cents": -200}}}, "Class: West (ID 51)", map[string]string{"900": west.Id, "-200": ""}},
+		"shared class":  {"check", map[string]any{"class": "West", "lines": []map[string]any{{"account_id": 3003, "amount_cents": 900}, {"account_id": 3003, "amount_cents": 200, "class_id": 52}}}, "Class: East (ID 52)", map[string]string{"900": west.Id, "200": east.Id}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f.t = t
+			tc.args["check_number"] = name
+			tc.args["memo"] = name
+			r := propose(tc.kind, tc.args)
+			token := proposedToken(t, r)
+			if !strings.Contains(r.Content[0].Text, tc.preview) {
+				t.Fatal(r.Content[0].Text)
+			}
+			if r := confirm(token); r.IsError {
+				t.Fatal(r.Content[0].Text)
+			}
+			table := map[string]string{"deposit": "deposit", "check": "cheque"}[tc.kind]
+			doc, err := f.app.FindFirstRecordByData(table+"s", "memo", name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines, err := f.app.FindRecordsByFilter(table+"_lines", table+" = '"+doc.Id+"'", "", 0, 0)
+			if err != nil || len(lines) != len(tc.want) {
+				t.Fatalf("%d lines (%v)", len(lines), err)
+			}
+			for _, line := range lines {
+				if got, want := line.GetString("class"), tc.want[line.GetString("amount_cents")]; got != want {
+					t.Errorf("line %s class = %q, want %q", line.GetString("amount_cents"), got, want)
+				}
+			}
+			posted, err := f.app.FindRecordsByFilter("journal_lines", "journal_entry = '"+doc.GetString("journal_entry")+"'", "", 0, 0)
+			if err != nil || len(posted) != len(tc.want)+1 {
+				t.Fatalf("%d journal lines (%v)", len(posted), err)
+			}
+			for _, line := range posted {
+				amount := line.GetInt("debit_cents") - line.GetInt("credit_cents")
+				if tc.kind == "deposit" {
+					amount = -amount
+				}
+				if got, want := line.GetString("class"), tc.want[strconv.Itoa(amount)]; got != want {
+					t.Errorf("journal line %d class = %q, want %q", amount, got, want)
+				}
+			}
+		})
+	}
+	f.t = t
+
+	before := actionCount(t, f, proposalsCollection)
+	for want, class := range map[string]map[string]any{
+		"must be active":    {"class": "Retired"},
+		"No matching class": {"class": "Wes"},
+		"exact name":        {"class_id": 90},
+		"not both":          {"class": "West", "class_id": 51},
+		"numeric API ID":    {"class_id": "West"},
+	} {
+		args := map[string]any{"source_account_id": 3002, "amount": 5}
+		maps.Copy(args, class)
+		assertActionError(t, propose("deposit", args), want)
+	}
+	assertActionError(t, propose("deposit", map[string]any{"lines": []map[string]any{{"account_id": 3002, "amount": 5, "class": "Nope"}}}), "Line 1: No matching class")
+	assertActionError(t, propose("card-payment", map[string]any{"card_account_id": 3011, "amount": 5, "class": "West"}), "Only deposits and checks")
+	assertActionError(t, propose("card-payment", map[string]any{"lines": []map[string]any{{"account_id": 3011, "amount": 5, "class": "West"}}}), "Only deposits and checks")
+	if actionCount(t, f, proposalsCollection) != before {
+		t.Fatal("a refused class created a proposal")
+	}
+
+	// A class retired between the proposal and its confirmation blocks it.
+	token := proposedToken(t, propose("deposit", map[string]any{"source_account_id": 3002, "amount": 5, "class": "West"}))
+	deposits := actionCount(t, f, "deposits")
+	west.Set("is_active", false)
+	if err := f.app.Save(west); err != nil {
+		t.Fatal(err)
+	}
+	assertActionError(t, confirm(token), "must be active")
+	if actionCount(t, f, "deposits") != deposits {
+		t.Fatal("deposit committed with an inactive class")
+	}
 }
 
 func TestCardSplitRollback(t *testing.T) {

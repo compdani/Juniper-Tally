@@ -87,10 +87,12 @@ func readServer(policy *access.Access) server {
 		readTool("tax-codes", "Tax codes & agencies", "List sales tax codes, agencies and API IDs.", "tax:read", taxCodes),
 		readTool("contacts-directory", "Contacts directory", "List customers, vendors and their API IDs.", "sales:read|purchases:read", contactsDirectory),
 		readTool("payment-methods", "Payment methods", "List payment methods and API IDs.", "settings:read", paymentMethods),
+		readTool("classes", "Classes", "List the classes used to group transactions in reports, with API IDs.", "classes:read", classes),
 	}
 	sections := map[string][]auth.Section{
 		"account-balance-tool":    {auth.SectionAccounting},
 		"chart-of-accounts-tool":  {auth.SectionAccounting},
+		"classes-tool":            {auth.SectionLists},
 		"company-profile-tool":    {auth.SectionSettings},
 		"contacts-directory-tool": {auth.SectionCustomers, auth.SectionVendors},
 		"find-contact-tool":       {auth.SectionCustomers, auth.SectionVendors},

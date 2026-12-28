@@ -81,6 +81,7 @@ type chequeLineResource struct {
 	ID                 int64   `json:"id"`
 	AccountID          int64   `json:"account_id"`
 	ContactID          *int64  `json:"contact_id"`
+	ClassID            *int64  `json:"class_id"`
 	Description        *string `json:"description"`
 	AmountCents        int64   `json:"amount_cents"`
 	TaxCodeID          *int64  `json:"tax_code_id"`
@@ -239,6 +240,9 @@ func storeCheque(e *core.RequestEvent, app core.App, tenant *access.AuthorizedTe
 	if err != nil {
 		return 0, nil, err
 	}
+	if err := validateChequeClasses(app, tenant.Company.Id, input.Lines); err != nil {
+		return 0, nil, err
+	}
 	id, err := ledger.NewService(app, policy).V1CreateCheque(e.Request.Context(), tenant.Principal, tenant.Company.Id, input)
 	if err != nil {
 		return 0, nil, mapV1BankingError(err)
@@ -265,6 +269,9 @@ func updateCheque(e *core.RequestEvent, app core.App, tenant *access.AuthorizedT
 	err = editlock.GuardMachineWrite(app, tenant.Company.Id, editlock.ResourceCheques, existing.Id, func() error {
 		input, err := decodeChequeSave(e, false)
 		if err != nil {
+			return err
+		}
+		if err := validateChequeClasses(app, tenant.Company.Id, input.Lines); err != nil {
 			return err
 		}
 		input.ChequeID = id
@@ -369,6 +376,7 @@ type chequeLineRow struct {
 	ChequeRecordID     string  `db:"cheque_record_id"`
 	AccountID          int64   `db:"account_id"`
 	ContactID          *int64  `db:"contact_id"`
+	ClassID            *int64  `db:"class_id"`
 	Description        *string `db:"description"`
 	AmountCents        int64   `db:"amount_cents"`
 	TaxCodeID          *int64  `db:"tax_code_id"`
@@ -395,6 +403,7 @@ func loadChequeLines(ctx context.Context, app core.App, companyID string, cheque
 		       l.cheque AS cheque_record_id,
 		       a.public_id AS account_id,
 		       c.public_id AS contact_id,
+		       cl.public_id AS class_id,
 		       NULLIF(l.description, '') AS description,
 		       l.amount_cents,
 		       tc.public_id AS tax_code_id,
@@ -404,6 +413,7 @@ func loadChequeLines(ctx context.Context, app core.App, companyID string, cheque
 		FROM cheque_lines AS l
 		INNER JOIN accounts AS a ON a.id = l.account AND a.company = l.company
 		LEFT JOIN contacts AS c ON c.id = l.contact AND c.company = l.company
+		LEFT JOIN classifications AS cl ON cl.id = l.class AND cl.company = l.company
 		LEFT JOIN tax_codes AS tc ON tc.id = l.tax_code AND tc.company = l.company
 		LEFT JOIN tax_codes AS stc ON stc.id = l.secondary_tax_code AND stc.company = l.company
 		WHERE l.company = {:company}
@@ -415,7 +425,7 @@ func loadChequeLines(ctx context.Context, app core.App, companyID string, cheque
 	}
 	for _, row := range rows {
 		grouped[row.ChequeRecordID] = append(grouped[row.ChequeRecordID], chequeLineResource{
-			ID: row.ID, AccountID: row.AccountID, ContactID: row.ContactID, Description: row.Description,
+			ID: row.ID, AccountID: row.AccountID, ContactID: row.ContactID, ClassID: row.ClassID, Description: row.Description,
 			AmountCents: row.AmountCents, TaxCodeID: row.TaxCodeID, SecondaryTaxCodeID: row.SecondaryTaxCodeID,
 			TaxCents: row.TaxCents, SecondaryTaxCents: row.SecondaryTaxCents,
 		})
@@ -426,6 +436,7 @@ func loadChequeLines(ctx context.Context, app core.App, companyID string, cheque
 type chequeLinePayload struct {
 	AccountID          json.RawMessage `json:"account_id"`
 	ContactID          json.RawMessage `json:"contact_id"`
+	ClassID            json.RawMessage `json:"class_id"`
 	Description        json.RawMessage `json:"description"`
 	AmountCents        json.RawMessage `json:"amount_cents"`
 	TaxCodeID          json.RawMessage `json:"tax_code_id"`
@@ -549,6 +560,15 @@ func decodeChequeSave(e *core.RequestEvent, create bool) (ledger.V1ChequeSaveInp
 	return out, nil
 }
 
+// The ledger reports a bad class without its field, so check it here.
+func validateChequeClasses(app core.App, company string, lines []ledger.V1ChequeLineInput) error {
+	refs := make([]documentReference, 0, len(lines))
+	for i, line := range lines {
+		refs = append(refs, documentReference{fmt.Sprintf("lines.%d.class_id", i), ledger.CollectionClassifications, "", line.ClassID})
+	}
+	return validateDocumentReferences(app, company, nil, refs...)
+}
+
 func boundedAddress(raw json.RawMessage, field string, max int, add func(string, string)) string {
 	value, ok := optionalJournalString(raw)
 	if !ok {
@@ -598,6 +618,13 @@ func decodeChequeLines(raw json.RawMessage, add func(string, string)) []ledger.V
 				add(prefix+".contact_id", "The contact id field must be an integer.")
 			} else {
 				out[i].ContactID = id
+			}
+		}
+		if len(lp.ClassID) > 0 && string(lp.ClassID) != "null" {
+			if id, ok := parseOptionalJournalID(lp.ClassID); !ok {
+				add(prefix+".class_id", "The class id field must be an integer.")
+			} else {
+				out[i].ClassID = id
 			}
 		}
 		if desc, ok := optionalJournalString(lp.Description); !ok {

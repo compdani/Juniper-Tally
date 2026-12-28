@@ -389,6 +389,17 @@ func TestExpenseChequeDepositTransferRoundTrip(t *testing.T) {
 		map[string]any{"id": recordIDByPublicID(t, f.env, ledger.CollectionDeposits, deposit.ID)})
 	assertDocumentUnchanged(t, "deposit", before, after)
 	assertDocumentUnchanged(t, "deposit lines", beforeLines, afterLines)
+	f.env.doJSON(http.MethodPost, f.path(f.idPath("/deposits", deposit.ID)+"/actions/post"), "", f.env.ownerTok, http.StatusOK)
+	depositRecord, err := f.env.app.FindFirstRecordByData(ledger.CollectionDeposits, "public_id", deposit.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tagged, err := f.env.app.FindRecordsByFilter(ledger.CollectionJournalLines,
+		"journal_entry = {:entry} && class != '' && location != '' && fund != ''", "", 0, 0,
+		dbx.Params{"entry": depositRecord.GetString("journal_entry")})
+	if err != nil || len(tagged) != 1 || tagged[0].GetInt64("credit_cents") != 5000 {
+		t.Fatalf("deposit dimensions did not reach the journal: %d lines, %v", len(tagged), err)
+	}
 
 	// Transfer.
 	transferBody := map[string]any{

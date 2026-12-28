@@ -58,6 +58,7 @@ import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import AttachmentsPanel from '@/components/AttachmentsPanel.vue'
 import Notice from '@/components/Notice.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import { vAmount } from '@/components/ui/amountInput'
 
 const props = defineProps<{
@@ -1014,10 +1015,10 @@ const { scheduleSearch, searchNow } = useSalesListSearch(applySalesOrderFilters)
                   <td role="cell" v-if="companyFeatures.enabled('features_classes')">
                     <label class="block min-w-0 text-sm">
                       <span class="sales-line-label">Class</span>
-                      <select aria-label="Class" v-model="line.class_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-class' : undefined">
+                      <ClassSelect :slug="slug" aria-label="Class" v-model="line.class_id" class="ui-field px-2 py-1.5" :data-testid="index === 0 ? 'sales-order-line-class' : undefined" @created="classes.push($event)">
                           <option :value="null">{{ t('documentLineNone') }}</option>
                           <option v-for="option in classes" :key="option.id" :value="option.id">{{ option.name }}</option>
-                        </select>
+                        </ClassSelect>
                     </label>
                   </td>
                   <td role="cell" v-if="companyFeatures.enabled('features_locations')">

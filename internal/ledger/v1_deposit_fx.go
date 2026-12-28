@@ -33,11 +33,14 @@ type depositFXSide struct {
 }
 
 type depositFXLeg struct {
-	account *core.Record
-	foreign int64
-	home    int64
-	memo    string
-	contact string
+	account  *core.Record
+	foreign  int64
+	home     int64
+	memo     string
+	contact  string
+	class    string
+	location string
+	fund     string
 }
 
 // buildDepositJournalLines converts a foreign-bank deposit at the stored rate
@@ -108,11 +111,14 @@ func buildForeignDepositJournalLines(txApp core.App, company *core.Record, book 
 			return nil, depositFXStamp{}, err
 		}
 		legs = append(legs, depositFXLeg{
-			account: acc,
-			foreign: foreign,
-			home:    home,
-			memo:    lr.GetString("description"),
-			contact: lr.GetString("contact"),
+			account:  acc,
+			foreign:  foreign,
+			home:     home,
+			memo:     lr.GetString("description"),
+			contact:  lr.GetString("contact"),
+			class:    lr.GetString("class"),
+			location: lr.GetString("location"),
+			fund:     lr.GetString("fund"),
 		})
 	}
 	if len(legs) == 0 {
@@ -152,11 +158,14 @@ func buildForeignDepositJournalLines(txApp core.App, company *core.Record, book 
 			foreignDebit, foreignCredit = -leg.foreign, 0
 		}
 		lines = append(lines, subledgerJournalLine{
-			account: leg.account,
-			debit:   debit,
-			credit:  credit,
-			memo:    leg.memo,
-			contact: leg.contact,
+			account:  leg.account,
+			debit:    debit,
+			credit:   credit,
+			memo:     leg.memo,
+			contact:  leg.contact,
+			class:    leg.class,
+			location: leg.location,
+			fund:     leg.fund,
 		})
 		amounts = append(amounts, depositFXSide{debit: foreignDebit, credit: foreignCredit})
 	}

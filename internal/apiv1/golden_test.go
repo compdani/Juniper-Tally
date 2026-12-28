@@ -43,7 +43,7 @@ var goldenBillLine = map[string]string{
 }
 
 var goldenChequeLine = map[string]string{
-	"id": "int", "account_id": "int", "contact_id": "nint", "description": "nstr", "amount_cents": "int",
+	"id": "int", "account_id": "int", "contact_id": "nint", "class_id": "nint", "description": "nstr", "amount_cents": "int",
 	"tax_code_id": "nint", "secondary_tax_code_id": "nint", "tax_cents": "int", "secondary_tax_cents": "int",
 }
 
@@ -171,7 +171,7 @@ var goldenResources = map[string]goldenSchema{
 		nested: map[string]map[string]string{
 			"depositLine": {
 				"id": "int", "customer_receipt_id": "nint", "account_id": "nint",
-				"contact_id": "nint", "description": "nstr", "amount_cents": "int",
+				"contact_id": "nint", "class_id": "nint", "description": "nstr", "amount_cents": "int",
 			},
 		},
 	},

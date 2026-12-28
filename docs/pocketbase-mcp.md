@@ -13,7 +13,7 @@ MCP uses its own company-scoped OAuth flow.
 | Business Q&A (read-only) | `/mcp/business` | `/mcp/business/{company}` |
 | Business Actions (writes only) | `/mcp/business-actions` | `/mcp/business-actions/{company}` |
 
-Replace `{company}` with the company slug. The unified endpoint exposes all 21 read tools, six reference resources, and four prompts, and automatically includes up to thirteen proposal tools and one confirmation tool when writes are enabled on both the server (`MCP_WRITE_ENABLED=true`) and company settings and granted to the credential. The legacy `/mcp/business` and `/mcp/business-actions` endpoints remain available if you want strictly read-only or write-only connectors. For an API-key connection, issue a company key through the [staff API](api-v1.md#api-keys-on-pocketbase) and configure the client's `Authorization: Bearer` header. Grant only the abilities the client needs.
+Replace `{company}` with the company slug. The unified endpoint exposes all 22 read tools, seven reference resources, and four prompts, and automatically includes up to fourteen proposal tools and one confirmation tool when writes are enabled on both the server (`MCP_WRITE_ENABLED=true`) and company settings and granted to the credential. The legacy `/mcp/business` and `/mcp/business-actions` endpoints remain available if you want strictly read-only or write-only connectors. For an API-key connection, issue a company key through the [staff API](api-v1.md#api-keys-on-pocketbase) and configure the client's `Authorization: Bearer` header. Grant only the abilities the client needs.
 
 For Claude, add a custom connector using the company-scoped OAuth URL. Sign in to Juniper Tally when prompted and review the client, company, callback domain and requested access before approving. Approving asks for your password unless you confirmed it in this session within the last three hours. Other clients can use the same URL if they support Streamable HTTP, resource indicators, public client registration and authorization code with S256 PKCE. The resource indicator is the full company-scoped MCP URL, including its origin. Each OAuth connection is bound to one company and one server.
 
@@ -41,6 +41,8 @@ Each split takes 1–200 lines. Each line needs an `account` or `account_id`, an
 - A deposit credits positive lines and debits negative lines for fees. The net must be positive. Split gross revenue across as many source accounts as needed within the line limit.
 - A check debits positive lines and credits negative lines. The bank pays the positive net total in one check. For example, 195.00 and 18.10 less 100.00 and 79.94 result in a 33.16 check.
 - A card payment creates one transfer per positive credit card line from the selected bank. All transfers commit together.
+
+Deposits and checks can carry a class for reporting. Set `class` to its exact name, or `class_id` to its API ID, at the top level or on a split line. A top-level class applies to every split line that has none of its own. The class must be active. Use `classes-tool` to list classes. Add new ones in the web app. For existing transactions, see [Change classes](#change-classes-on-posted-deposits-and-checks).
 
 For example, this `propose-deposit-tool` request debits 101 by $96.50 and 611 by $3.50 and credits 421 by $100.
 
@@ -88,6 +90,30 @@ Select each line by exact `account` code or name, numeric `account_id`, or `line
 For mixed batches, omit the top-level selector and include `entry_no` on every row in `lines`. Omit the line selector on a row to edit a shared transfer memo or manual journal header. A proposal accepts up to 200 edits, subject to preview size. Review the old and new text before confirming. A stale edit, locked period, completed reconciliation or failed write blocks the entire batch. Cleared checks, transfers and manual journals are also blocked.
 
 Posting a banking transaction automatically links its journal to the source document. This link prevents direct journal deletion or conversion. Clearing and reconciliation are separate events. Memo edits preserve the link, posting date, amounts and record IDs.
+
+## Change classes on posted deposits and checks
+
+Use `propose-set-class-tool` to set, change or remove the class of a posted deposit or check in place. The source line and its journal line change together. Amounts, dates, links and balances stay the same. It needs `deposits:write` or `cheques:write`, matching each transaction.
+
+Identify one transaction by `deposit_id`, `check_id` or its journal `entry_no`. Give `class` (exact name), `class_id`, or `clear_class: true` to remove it. This tags a whole deposit.
+
+```json
+{"deposit_id": 42, "class": "West"}
+```
+
+To change some of the lines, add `lines` and select each one by `account`, `account_id` or `line_number`, as for memo edits. A line can have its own class. For batches, omit the top-level selector and give `entry_no` on each row.
+
+```json
+{
+  "class": "West",
+  "lines": [
+    {"entry_no": "JE-007506"},
+    {"entry_no": "JE-007507", "account": "421"}
+  ]
+}
+```
+
+Receipt lines can't have a class and are left as they are. Drafts are not supported. Like memo edits, a stale edit, locked period, completed reconciliation or failed write blocks the entire batch, and cleared checks are blocked.
 
 ## Check corrections
 

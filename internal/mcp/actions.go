@@ -71,6 +71,15 @@ var actions = []action{
 		{"memo", "string", "Shared transfer memo or manual journal header. Use instead of lines."},
 		{"lines", "array", "Each edit requires memo and an exact account name/code, account_id, or 1-based line_number. Deposit and check numbering excludes the bank line. Omit the line selector to edit a shared transfer memo or manual journal header. Up to 200 edits."},
 	}},
+	{"set_class", "propose-set-class", "Propose Class Change", "deposits:write|cheques:write", auth.SectionBanking, []field{
+		{"entry_no", "string", "Exact journal number of a posted deposit or check. For batches supply entry_no on each line instead."},
+		{"deposit_id", "integer", "Deposit API ID instead of entry_no."},
+		{"check_id", "integer", "Check API ID instead of entry_no."},
+		{"class", "string", "New class by exact existing name. Applies to every selected line that has no class of its own."},
+		{"class_id", "integer", "Class API ID instead of class."},
+		{"clear_class", "boolean", "Set to true to remove the class instead."},
+		{"lines", "array", "Optional. Omit to change every direct account line of one transaction. Select a line by exact account name/code, account_id, or 1-based line_number, which excludes the bank line. For batches give entry_no on each row, with no line selector to change the whole transaction. Up to 200 rows."},
+	}},
 	{"renumber_check", "propose-renumber-check", "Propose Check Renumbering", "cheques:write", auth.SectionBanking, append(slices.Clone(checkSelectors), field{"new_check_number", "string", "Replacement check number, including any prefix such as DR-. Only the check number changes."})},
 	{"void_check", "propose-void-check", "Propose Check Void", "cheques:write", auth.SectionBanking, checkSelectors},
 	{"delete_journal", "propose-delete-journal-entry", "Propose Journal Entry Deletion", "journal-entries:write", auth.SectionAccounting, journalFields},
@@ -107,13 +116,15 @@ func actionServer(policy *access.Access) server {
 	}
 	for _, spec := range actions {
 		fields := spec.fields
-		if spec.kind != "edit_memo" && !isCheckChange(spec.kind) && spec.kind != "delete_journal" && spec.kind != "convert_journal" {
+		if !inPlaceEdit(spec.kind) && !isCheckChange(spec.kind) && spec.kind != "delete_journal" && spec.kind != "convert_journal" {
 			fields = append(slices.Clone(fields), field{"memo", "string", "An optional memo."}, field{"post", "boolean", "Post on confirmation. Defaults to true."})
 		}
 		description := "Validate a proposed write and return a preview and confirmation token."
 		switch spec.kind {
 		case "edit_memo":
 			description += " Edit posted deposit, check, transfer or manual journal memos in place. Source descriptions and linked journal lines stay in sync without reposting."
+		case "set_class":
+			description += " Set, change or remove the class on existing posted deposits and checks in place, without reposting. New transactions take a class in their own propose tool."
 		case "renumber_check":
 			description += " Change an existing check number without voiding its linked journal."
 		case "void_check":
@@ -155,7 +166,7 @@ func actionServer(policy *access.Access) server {
 }
 
 func addWriteLineSchema(entry tool, spec action) {
-	if spec.kind != "edit_memo" && splitDescriptions[spec.kind] == "" && spec.kind != "invoice" && spec.kind != "bill" && spec.kind != "journal_entry" {
+	if !inPlaceEdit(spec.kind) && splitDescriptions[spec.kind] == "" && spec.kind != "invoice" && spec.kind != "bill" && spec.kind != "journal_entry" {
 		return
 	}
 	p := entry.InputSchema.(map[string]any)["properties"].(map[string]any)
@@ -167,10 +178,20 @@ func addWriteLineSchema(entry tool, spec action) {
 		properties["entry_no"] = map[string]string{"type": "string"}
 		properties["line_number"] = map[string]string{"type": "integer"}
 		properties["memo"] = map[string]string{"type": "string"}
+	} else if spec.kind == "set_class" {
+		properties["entry_no"] = map[string]string{"type": "string"}
+		properties["line_number"] = map[string]string{"type": "integer"}
+		properties["class"] = map[string]string{"type": "string"}
+		properties["class_id"] = map[string]string{"type": "integer"}
+		properties["clear_class"] = map[string]string{"type": "boolean"}
 	} else if splitDescriptions[spec.kind] != "" {
 		properties["description"] = map[string]string{"type": "string"}
 		properties["amount"] = map[string]string{"type": "number"}
 		properties["amount_cents"] = map[string]string{"type": "integer"}
+		if takesClass(spec.kind) {
+			properties["class"] = map[string]string{"type": "string"}
+			properties["class_id"] = map[string]string{"type": "integer"}
+		}
 	} else if spec.kind == "journal_entry" {
 		properties["memo"] = map[string]string{"type": "string"}
 		for _, key := range []string{"debit", "credit"} {
@@ -199,7 +220,7 @@ func (s server) propose(spec action) toolHandler {
 			if err != nil {
 				return err
 			}
-			if spec.kind != "edit_memo" && !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
+			if !inPlaceEdit(spec.kind) && !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
 				return &actionError{"This credential does not have permission to propose this write."}
 			}
 			if spec.kind == "convert_journal" && !s.canBank(tx, tenant, args.text("target_type")) {
@@ -349,7 +370,7 @@ func (s server) confirm(ctx context.Context, app core.App, _ *access.AuthorizedT
 		if !companies.CompanyMCPWritesEnabled(tenant.Company) {
 			return &actionError{"This organization has not enabled agentic writes. Turn them on in the LineLedger settings first."}
 		}
-		if !s.hasOAuthScope(tenant, scopes, oauth.WriteScope) || spec.kind != "edit_memo" && !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
+		if !s.hasOAuthScope(tenant, scopes, oauth.WriteScope) || !inPlaceEdit(spec.kind) && !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
 			return &actionError{"This credential does not have permission to confirm this write."}
 		}
 		if payload.Kind == "convert_journal" && (payload.Bank == nil || !s.canBank(tx, tenant, payload.Bank.Type)) {

@@ -18,6 +18,7 @@ import Notice from '@/components/Notice.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiModal from '@/components/ui/UiModal.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import {
   InventoryApiError,
   inventoryApi,
@@ -1428,10 +1429,10 @@ async function loadItemOptions(editingID?: number): Promise<boolean> {
               </div>
               <label v-if="trackClasses" class="text-xs font-medium">
                 Class
-                <select v-model.number="line.class_id" :data-testid="`line-class-${index}`" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2">
+                <ClassSelect :slug="slug" v-model.number="line.class_id" :data-testid="`line-class-${index}`" class="mt-1 w-full rounded-md border border-border bg-card px-3 py-2" @created="classes.push($event)">
                   <option :value="null">No class</option>
                   <option v-for="row in classes" :key="row.id" :value="row.id">{{ row.name }}</option>
-                </select>
+                </ClassSelect>
               </label>
               <label v-if="trackLocations" class="text-xs font-medium">
                 Location

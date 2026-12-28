@@ -7,6 +7,7 @@ import { useRoute } from 'vue-router'
 import { formatCents, parseDecimalToCents } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import { contactsApi, listAllContacts, type ContactsApi } from '@/contacts/api'
 import {
@@ -892,10 +893,10 @@ async function sendPortalInvite(): Promise<void> {
               </div>
               <div v-if="companyFeatures.enabled('features_classes')">
                 <label class="text-sm font-medium" for="profile-class">Class</label>
-                <select id="profile-class" v-model="profileClassID" data-testid="profile-class" class="mt-1 ui-field px-3 py-2">
+                <ClassSelect :slug="slug" id="profile-class" v-model="profileClassID" data-testid="profile-class" class="mt-1 ui-field px-3 py-2" @created="profileOptions.classes.push($event)">
                   <option :value="null">None</option>
                   <option v-for="row in profileOptions.classes.filter((option) => option.is_active !== false || option.id === profileClassID)" :key="row.id" :value="row.id">{{ row.name }}</option>
-                </select>
+                </ClassSelect>
               </div>
               <div v-if="companyFeatures.enabled('features_locations')">
                 <label class="text-sm font-medium" for="profile-location">Location</label>

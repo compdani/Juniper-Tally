@@ -246,7 +246,7 @@ var abilityTargets = []string{
 	"accounting", "accounts", "journal-entries", "assets", "asset-categories",
 	"inventory", "items", "stock-adjustments",
 	"tax", "tax-codes", "tax-agencies", "tax-returns", "tax-return-payments",
-	"settings", "payment-terms", "payment-methods",
+	"settings", "payment-terms", "payment-methods", "classes",
 }
 
 func recordAbilities(rec *core.Record) ([]string, bool) {

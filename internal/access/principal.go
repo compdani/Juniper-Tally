@@ -377,7 +377,7 @@ func resourceDomain(resource string) string {
 		return "inventory"
 	case "tax-codes", "tax-agencies", "tax-returns", "tax-return-payments":
 		return "tax"
-	case "payment-terms", "payment-methods":
+	case "payment-terms", "payment-methods", "classes":
 		return "settings"
 	default:
 		return ""

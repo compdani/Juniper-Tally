@@ -29,7 +29,7 @@ func v1AbilityScopes() []string {
 		"accounts", "journal-entries", "assets", "asset-categories",
 		"items", "stock-adjustments",
 		"tax-codes", "tax-agencies", "tax-returns", "tax-return-payments",
-		"payment-terms", "payment-methods",
+		"payment-terms", "payment-methods", "classes",
 	}
 	scopes := make([]string, 0, 2*(len(domains)+len(resources)))
 	for _, name := range append(domains, resources...) {
@@ -48,7 +48,7 @@ func v1ResourceDomains() map[string]string {
 		"accounts": "accounting", "journal-entries": "accounting", "assets": "accounting", "asset-categories": "accounting",
 		"items": "inventory", "stock-adjustments": "inventory",
 		"tax-codes": "tax", "tax-agencies": "tax", "tax-returns": "tax", "tax-return-payments": "tax",
-		"payment-terms": "settings", "payment-methods": "settings",
+		"payment-terms": "settings", "payment-methods": "settings", "classes": "settings",
 	}
 }
 

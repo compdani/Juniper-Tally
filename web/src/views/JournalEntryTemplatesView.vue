@@ -11,6 +11,7 @@ import AppShell from '@/components/AppShell.vue'
 import UiRecordDrawer from '@/components/ui/UiRecordDrawer.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import { vAmount } from '@/components/ui/amountInput'
 import {
   type ClassificationRow,
@@ -569,10 +570,10 @@ watch(
                 <tr v-if="companyFeatures.enabled('features_classes') || companyFeatures.enabled('features_locations') || companyFeatures.enabled('features_funds') || line.fundId">
                   <td colspan="5" class="px-3 pb-3">
                     <div class="grid gap-2 sm:grid-cols-3">
-                      <select v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" :aria-label="t('documentLineClass')" class="ui-field px-2 py-1 text-sm" :data-testid="`journal-template-class-${index}`">
+                      <ClassSelect :slug="slug" v-if="companyFeatures.enabled('features_classes')" v-model.number="line.classId" :aria-label="t('documentLineClass')" class="ui-field px-2 py-1 text-sm" :data-testid="`journal-template-class-${index}`" @created="classOptions.push($event)">
                         <option :value="null">{{ t('documentLineClass') + ': ' + t('documentLineNone') }}</option>
                         <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-                      </select>
+                      </ClassSelect>
                       <select v-if="companyFeatures.enabled('features_locations')" v-model.number="line.locationId" :aria-label="t('documentLineLocation')" class="ui-field px-2 py-1 text-sm" :data-testid="`journal-template-location-${index}`">
                         <option :value="null">{{ t('documentLineLocation') + ': ' + t('documentLineNone') }}</option>
                         <option v-for="option in locationOptions" :key="option.id" :value="option.id">{{ option.name }}</option>

@@ -80,7 +80,7 @@ tags:
   - name: Tax
     description: Tax codes, agencies, returns and return payments.
   - name: Settings
-    description: Payment terms and payment methods.
+    description: Payment terms, payment methods and classes.
 
 paths:
   # ---- Sales -------------------------------------------------------------
@@ -767,6 +767,26 @@ paths:
     patch: { tags: [Settings], summary: Update a payment method, requestBody: {$ref: '#/components/requestBodies/PaymentMethod'}, responses: { '200': {$ref: '#/components/responses/PaymentMethod'}, '404': {$ref: '#/components/responses/NotFound'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
     delete: { $ref: '#/components/x-ops/resourceDelete', tags: [Settings], summary: Delete a payment method }
 
+  /classes:
+    get:
+      tags: [Settings]
+      summary: List classes
+      description: "Read-only; classes are managed in the web app. Sortable: name, id (default name asc). search matches name. Inactive classes are included."
+      parameters:
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/search' }
+        - { $ref: '#/components/parameters/sort' }
+        - { $ref: '#/components/parameters/direction' }
+      responses:
+        '200': { $ref: '#/components/responses/ClassCollection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /classes/{class}:
+    parameters: [{ $ref: '#/components/parameters/class' }]
+    get: { tags: [Settings], summary: Get a class, responses: { '200': {$ref: '#/components/responses/Class'}, '404': {$ref: '#/components/responses/NotFound'}, '500': {$ref: '#/components/responses/InternalError'} } }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -812,6 +832,7 @@ components:
     assetCategory: { name: assetCategory, in: path, required: true, schema: { type: integer } }
     paymentTerm: { name: paymentTerm, in: path, required: true, schema: { type: integer } }
     paymentMethod: { name: paymentMethod, in: path, required: true, schema: { type: integer } }
+    class: { name: class, in: path, required: true, schema: { type: integer } }
 
   schemas:
     # ---- Envelopes & errors ---------------------------------------------
@@ -1284,6 +1305,7 @@ components:
         id: { type: integer }
         account_id: { type: integer }
         contact_id: { type: [integer, "null"], description: "The customer or vendor whose receivable / payable this line settles." }
+        class_id: { type: [integer, "null"] }
         description: { type: [string, "null"] }
         amount_cents: { type: integer }
         tax_code_id: { type: [integer, "null"] }
@@ -1307,6 +1329,7 @@ components:
       properties:
         account_id: { type: integer }
         contact_id: { type: [integer, "null"], description: "Customer (AR line) or vendor (AP line) whose sub-ledger this line moves; distinct from the header payee." }
+        class_id: { type: [integer, "null"], description: "A class from /classes. An update replaces every line, so leaving it out clears it." }
         description: { type: [string, "null"], maxLength: 1000 }
         amount_cents: { type: integer, minimum: -999999999999, maximum: 999999999999 }
         tax_code_id: { type: [integer, "null"], description: "Ignored on an AR / AP control-account line." }
@@ -1368,6 +1391,7 @@ components:
               customer_receipt_id: { type: [integer, "null"] }
               account_id: { type: [integer, "null"] }
               contact_id: { type: [integer, "null"] }
+              class_id: { type: [integer, "null"] }
               description: { type: [string, "null"] }
               amount_cents: { type: integer }
     DepositInput:
@@ -1390,6 +1414,7 @@ components:
               customer_receipt_id: { type: [integer, "null"] }
               account_id: { type: [integer, "null"], description: "Required when customer_receipt_id is absent." }
               contact_id: { type: [integer, "null"] }
+              class_id: { type: [integer, "null"], description: "A class from /classes. Only on an account line; 422 on a receipt line. An update replaces every line, so leaving it out clears it." }
               description: { type: [string, "null"], maxLength: 1000 }
               amount_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "Required on an account line; never 0. On a receipt line it defaults to the receipt's amount when omitted (negative for a card refund); a supplied value is used as sent. A negative account line nets a fee out of the deposit. The deposit total may be negative — a batch where refunds outweigh receipts — and then posts as money out of the bank." }
 
@@ -1991,6 +2016,12 @@ components:
         is_card: { type: boolean }
         is_active: { type: boolean }
         created_at: { type: [string, "null"], format: date-time }
+    Class:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        is_active: { type: boolean }
     PaymentMethodInput:
       type: object
       required: [name]
@@ -2110,6 +2141,8 @@ components:
     PaymentTermCollection: { description: "A paginated list of payment terms.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaymentTerm' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } } } } }
     PaymentMethod: { description: "A payment method.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaymentMethod' } } } } } }
     PaymentMethodCollection: { description: "A paginated list of payment methods.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaymentMethod' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } } } } }
+    Class: { description: "A class.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Class' } } } } } }
+    ClassCollection: { description: "A paginated list of classes.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Class' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } } } } }
 
   # Reusable operation fragments referenced via $ref from the paths above and
   # inlined by OpenApiController; sibling keys (tags, summary) override the

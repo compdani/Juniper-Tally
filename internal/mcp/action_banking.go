@@ -33,7 +33,14 @@ func bankFields(kind string) []field {
 		fields = append(fields, field{key, "string", side + " account by exact existing name or code. Use the separate ID field for API IDs."}, field{key + "_id", "integer", side + " account API ID."})
 	}
 	if desc := splitDescriptions[kind]; desc != "" {
-		fields = append(fields, field{"lines", "array", desc + " Each line takes an exact account name/code or account_id, amount or amount_cents and optional description. Use with bank_account instead of the single offset account."})
+		class := ""
+		if takesClass(kind) {
+			class = " A line can also take an exact class name or class_id."
+			fields = append(fields,
+				field{"class", "string", "Optional class by exact existing name, for reporting. With lines, applies to every line that has no class of its own."},
+				field{"class_id", "integer", "Class API ID instead of class."})
+		}
+		fields = append(fields, field{"lines", "array", desc + " Each line takes an exact account name/code or account_id, amount or amount_cents and optional description." + class + " Use with bank_account instead of the single offset account."})
 	}
 	return fields
 }
@@ -48,6 +55,7 @@ type bankLine struct {
 	AccountID   int64
 	Amount      ledger.Cents
 	Description string
+	ClassID     int64 `json:",omitempty"`
 }
 
 type bankProposal struct {
@@ -56,6 +64,8 @@ type bankProposal struct {
 	Debit, Credit      int64
 	Amount             ledger.Cents
 	Payee, CheckNumber string
+	// ClassID tags the offset line of a single-account proposal.
+	ClassID int64 `json:",omitempty"`
 }
 
 type journalSource struct {
@@ -64,6 +74,10 @@ type journalSource struct {
 }
 
 func isBanking(kind string) bool { _, ok := bankSides[kind]; return ok }
+
+// Transfers and card payments move money between balance sheet accounts and
+// have no lines to classify.
+func takesClass(kind string) bool { return kind == "deposit" || kind == "check" || kind == "cheque" }
 
 func (s server) canBank(app core.App, t *access.AuthorizedTenant, kind string) bool {
 	for _, spec := range actions {
@@ -74,21 +88,46 @@ func (s server) canBank(app core.App, t *access.AuthorizedTenant, kind string) b
 	return false
 }
 
-// Keep numeric account codes separate from API IDs. A partial name or an
-// ambiguous reference must never select an account for a banking write.
 func resolveBankAccount(app core.App, t *access.AuthorizedTenant, args arguments, key string) (*core.Record, error) {
+	return resolveExact(app, t, args, key, "accounts", "code = {:value} || name = {:value}")
+}
+
+// resolveBankClass returns 0 when the class is left out.
+func resolveBankClass(app core.App, t *access.AuthorizedTenant, kind string, args arguments) (int64, error) {
+	input := arguments{}
+	for _, key := range []string{"class", "class_id"} {
+		if raw := args[key]; len(raw) > 0 && string(raw) != "null" && string(raw) != `""` {
+			input[key] = raw
+		}
+	}
+	if len(input) == 0 {
+		return 0, nil
+	}
+	if !takesClass(kind) {
+		return 0, &actionError{"Only deposits and checks take a class."}
+	}
+	class, err := resolveExact(app, t, input, "class", ledger.CollectionClassifications, "name = {:value}")
+	if err != nil {
+		return 0, &actionError{"No matching class was found. Use an exact name in class or a numeric API ID in class_id, not both. classes-tool lists them."}
+	}
+	return publicID(class), nil
+}
+
+// Keep numeric account codes separate from API IDs. A partial name or an
+// ambiguous reference must never select a record for a banking write.
+func resolveExact(app core.App, t *access.AuthorizedTenant, args arguments, key, collection, filter string) (*core.Record, error) {
 	if _, supplied := args[key+"_id"]; supplied {
 		id := args.number(key+"_id", 0)
 		if id <= 0 || len(args[key]) != 0 {
 			return nil, errInvalidArguments
 		}
-		return resolveByID(app, t, "accounts", int64(id))
+		return resolveByID(app, t, collection, int64(id))
 	}
 	value := args.text(key)
 	if value == "" {
 		return nil, errInvalidArguments
 	}
-	rows, err := records(app, t, "accounts", "code = {:value} || name = {:value}", "", 2, dbx.Params{"value": value})
+	rows, err := records(app, t, collection, filter, "", 2, dbx.Params{"value": value})
 	if err != nil || len(rows) != 1 {
 		return nil, errInvalidArguments
 	}
@@ -124,7 +163,7 @@ func (b *bankProposal) offsets(memo string) []bankLine {
 	if b.Type == "deposit" {
 		id = b.Credit
 	}
-	return []bankLine{{id, b.Amount, memo}}
+	return []bankLine{{AccountID: id, Amount: b.Amount, Description: memo, ClassID: b.ClassID}}
 }
 
 func prepareSplit(app core.App, t *access.AuthorizedTenant, p proposalPayload, args arguments) (proposalPayload, error) {
@@ -141,6 +180,10 @@ func prepareSplit(app core.App, t *access.AuthorizedTenant, p proposalPayload, a
 	if err != nil {
 		return p, &actionError{"Provide one existing bank account."}
 	}
+	shared, err := resolveBankClass(app, t, p.Kind, args)
+	if err != nil {
+		return p, err
+	}
 	b := &bankProposal{Type: p.Kind, Payee: args.text("payee"), CheckNumber: args.text("check_number")}
 	if p.Kind == "deposit" {
 		b.Debit = publicID(bank)
@@ -156,7 +199,14 @@ func prepareSplit(app core.App, t *access.AuthorizedTenant, p proposalPayload, a
 		if err != nil || len(row["amount"]) > 0 && len(row["amount_cents"]) > 0 {
 			return p, errInvalidArguments
 		}
-		if err := b.addLine(bankLine{publicID(a), amount, row.text("description")}); err != nil {
+		class, err := resolveBankClass(app, t, p.Kind, row)
+		if err != nil {
+			return p, &actionError{fmt.Sprintf("Line %d: %s", i+1, err)}
+		}
+		if class == 0 {
+			class = shared
+		}
+		if err := b.addLine(bankLine{AccountID: publicID(a), Amount: amount, Description: row.text("description"), ClassID: class}); err != nil {
 			return p, err
 		}
 	}
@@ -187,7 +237,11 @@ func prepareBank(app core.App, t *access.AuthorizedTenant, p proposalPayload, ar
 	if err != nil {
 		return p, errInvalidArguments
 	}
-	p.Bank = &bankProposal{Type: p.Kind, Debit: ids[0], Credit: ids[1], Amount: amount, Payee: args.text("payee"), CheckNumber: args.text("check_number")}
+	class, err := resolveBankClass(app, t, p.Kind, args)
+	if err != nil {
+		return p, err
+	}
+	p.Bank = &bankProposal{Type: p.Kind, Debit: ids[0], Credit: ids[1], Amount: amount, Payee: args.text("payee"), CheckNumber: args.text("check_number"), ClassID: class}
 	return p, nil
 }
 
@@ -273,7 +327,7 @@ func prepareJournalChange(app core.App, t *access.AuthorizedTenant, p proposalPa
 			if b.Type == "deposit" {
 				amount = -amount
 			}
-			if err := b.addLine(bankLine{publicID(a), amount, row.GetString("memo")}); err != nil {
+			if err := b.addLine(bankLine{AccountID: publicID(a), Amount: amount, Description: row.GetString("memo")}); err != nil {
 				return p, err
 			}
 		}
@@ -323,19 +377,21 @@ func previewChange(app core.App, t *access.AuthorizedTenant, p proposalPayload, 
 		side        int
 		amount      ledger.Cents
 		description string
+		class       int64
 	}
-	postings := []posting{{b.Debit, 0, b.Amount, ""}, {b.Credit, 1, b.Amount, ""}}
+	postings := []posting{{b.Debit, 0, b.Amount, "", 0}, {b.Credit, 1, b.Amount, "", 0}}
+	bankSide := 1
+	if b.Type == "deposit" {
+		bankSide = 0
+	}
+	postings[1-bankSide].class = b.ClassID
 	if len(b.Lines) > 0 {
-		bankSide := 1
-		if b.Type == "deposit" {
-			bankSide = 0
-		}
 		postings = []posting{postings[bankSide]}
 		for _, line := range b.Lines {
 			if line.AccountID == b.bankID() {
 				return "", &actionError{"Split lines cannot use the bank account itself."}
 			}
-			postings = append(postings, posting{line.AccountID, 1 - bankSide, line.Amount, line.Description})
+			postings = append(postings, posting{line.AccountID, 1 - bankSide, line.Amount, line.Description, line.ClassID})
 		}
 		if b.Type == "card_payment" {
 			out = append(out, fmt.Sprintf("%d separate card transfers, total %s.", len(b.Lines), money(c, b.Amount)))
@@ -366,6 +422,13 @@ func previewChange(app core.App, t *access.AuthorizedTenant, p proposalPayload, 
 		label := fmt.Sprintf("%s: %s (ID %d) %s", []string{"Debit", "Credit"}[i], accountLabel(a), id, money(c, post.amount))
 		if post.description != "" {
 			label += " — " + post.description
+		}
+		if post.class != 0 {
+			class, err := resolveByID(app, t, ledger.CollectionClassifications, post.class)
+			if err != nil || !class.GetBool("is_active") {
+				return "", &actionError{"The class must be active."}
+			}
+			label += fmt.Sprintf(" — Class: %s (ID %d)", class.GetString("name"), post.class)
 		}
 		out = append(out, label)
 	}
@@ -404,13 +467,13 @@ func commitChange(ctx context.Context, app core.App, svc *ledger.Service, t *acc
 	case "deposit":
 		input := ledger.V1DepositSaveInput{Post: p.Post, BankAccountID: b.Debit, DepositDate: p.Date, Memo: p.Memo}
 		for _, line := range b.offsets(p.Memo) {
-			input.Lines = append(input.Lines, ledger.V1DepositLineInput{AccountID: line.AccountID, AmountCents: line.Amount, AmountSet: true, Description: line.Description})
+			input.Lines = append(input.Lines, ledger.V1DepositLineInput{AccountID: line.AccountID, AmountCents: line.Amount, AmountSet: true, Description: line.Description, ClassID: line.ClassID})
 		}
 		id, err = svc.V1CreateDeposit(ctx, actor, c, input)
 	case "check":
 		input := ledger.V1ChequeSaveInput{Post: p.Post, BankAccountID: b.Credit, ChequeDate: p.Date, ChequeNo: b.CheckNumber, PayeeName: b.Payee, Memo: p.Memo}
 		for _, line := range b.offsets(p.Memo) {
-			input.Lines = append(input.Lines, ledger.V1ChequeLineInput{AccountID: line.AccountID, AmountCents: line.Amount, Description: line.Description})
+			input.Lines = append(input.Lines, ledger.V1ChequeLineInput{AccountID: line.AccountID, AmountCents: line.Amount, Description: line.Description, ClassID: line.ClassID})
 		}
 		id, err = svc.V1CreateCheque(ctx, actor, c, input)
 	case "transfer", "card_payment":

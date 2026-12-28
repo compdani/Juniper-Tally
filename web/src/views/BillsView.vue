@@ -36,6 +36,7 @@ import { attachmentsApi } from '@/attachments/api'
 import type { EditLocksApi } from '@/editlock/api'
 import { useRecordActionLease } from '@/editlock/useRecordActionLease'
 import Notice from '@/components/Notice.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import { vAmount } from '@/components/ui/amountInput'
 import { contactsApi, type ContactRecord, type ContactsApi } from '@/contacts/api'
 import {
@@ -1228,18 +1229,20 @@ onMounted(loadInitial)
                 </td>
                 <td v-if="companyFeatures.enabled('features_classes')" class="block lg:table-cell">
                   <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineClass') }}</span>
-                  <select
+                  <ClassSelect
                       v-if="companyFeatures.enabled('features_classes')"
+                      :slug="slug"
                       v-model.number="line.class_id"
                       data-testid="bill-line-class"
                       class="ui-field px-2 py-2 text-sm"
                       :aria-label="t('documentLineClass')"
+                      @created="classOptions.push($event)"
                     >
                       <option :value="null">{{ t('documentLineClass') }}: {{ t('documentLineNone') }}</option>
                       <option v-for="option in classOptions" :key="option.id" :value="option.id">
                         {{ option.name }}
                       </option>
-                    </select>
+                    </ClassSelect>
                 </td>
                 <td v-if="companyFeatures.enabled('features_locations')" class="block lg:table-cell">
                   <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ t('documentLineLocation') }}</span>

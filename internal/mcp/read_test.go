@@ -86,6 +86,12 @@ func TestReadToolCatalogScopeAndTenantIsolation(t *testing.T) {
 	f.save("payment_methods", map[string]any{
 		"company": foreign.Id, "public_id": 3003, "name": "Foreign Secret Payment", "is_active": true,
 	})
+	f.save("classifications", map[string]any{
+		"company": f.company.Id, "public_id": 3001, "name": "Local Reference Class", "is_active": true,
+	})
+	f.save("classifications", map[string]any{
+		"company": foreign.Id, "public_id": 3003, "name": "Foreign Secret Class", "is_active": true,
+	})
 	tests := map[string]struct {
 		args map[string]any
 		want string
@@ -111,10 +117,11 @@ func TestReadToolCatalogScopeAndTenantIsolation(t *testing.T) {
 		"tax-codes-tool":           {nil, "No tax agencies or sales tax codes"},
 		"contacts-directory-tool":  {nil, "API id 3001"},
 		"payment-methods-tool":     {nil, "Local Reference Payment (API id 3001)"},
+		"classes-tool":             {nil, "Local Reference Class (API id 3001)"},
 	}
 	w := f.request(http.MethodPost, QAPath, key, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, nil, http.StatusOK)
 	var catalog struct{ Result struct{ Tools []tool } }
-	if err := json.Unmarshal(w.Body.Bytes(), &catalog); err != nil || len(catalog.Result.Tools) != 21 || len(catalog.Result.Tools) != len(tests) {
+	if err := json.Unmarshal(w.Body.Bytes(), &catalog); err != nil || len(catalog.Result.Tools) != 22 || len(catalog.Result.Tools) != len(tests) {
 		t.Fatalf("unexpected tool catalog: %s", w.Body.String())
 	}
 	for _, spec := range catalog.Result.Tools {

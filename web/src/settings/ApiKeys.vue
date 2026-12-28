@@ -23,7 +23,7 @@ const resources = [
   'banking', 'cheques', 'deposits', 'transfers', 'bank-reconciliations',
   'accounting', 'accounts', 'journal-entries', 'assets', 'asset-categories',
   'inventory', 'items', 'stock-adjustments', 'tax', 'tax-codes', 'tax-agencies',
-  'tax-returns', 'tax-return-payments', 'settings', 'payment-terms', 'payment-methods',
+  'tax-returns', 'tax-return-payments', 'settings', 'payment-terms', 'payment-methods', 'classes',
 ]
 const domains = ['sales', 'purchases', 'banking', 'accounting', 'inventory', 'tax', 'settings']
 const keys = ref<KeyInfo[]>([])

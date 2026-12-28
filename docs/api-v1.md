@@ -352,6 +352,7 @@ always requiring `{resource}:write`:
 | `tax` | `tax-return-payments` | `post` |
 | `settings` | `payment-terms` | — |
 | `settings` | `payment-methods` | — |
+| `settings` | `classes` | Read-only: `index` and `show` |
 
 **Contacts share one table.** `customers`, `vendors`, and `employees` are the same
 `Contact` model filtered by role flag. A contact can hold more than one role, but a
@@ -723,6 +724,7 @@ When validating `*_id` fields you'll see referenced in payloads:
 | `terms_id`, `default_terms_id` | `payment_terms` | **Settings → Lists → Payment terms**, or `/api/v1/payment-terms`. |
 | `item_id` | `items` | **Settings → Lists → Items**, or `/api/v1/items`. The MCP `items-catalog-tool` reports the id as `API id`. |
 | `payment_method_id` | `payment_methods` | **Settings → Lists → Payment methods**, or `/api/v1/payment-methods`. The MCP `payment-methods-tool` reports the id as `API id`. |
+| `class_id` (deposit and cheque lines) | `classifications` | `/api/v1/classes`, which is read-only. Add classes under **Settings → Reference lists → Classes**. Not allowed on a deposit line with `customer_receipt_id`. The MCP `classes-tool` reports the id as `API id`. |
 | `contact_id` | `contacts` | `/api/v1/customers`, `/vendors`, `/employees`, or the web UI. The MCP `contacts-directory-tool` reports the id as `API id`. |
 | `sales_rep_id` | `contacts` | `/api/v1/employees`, or the **Employees** page in the web UI — edit an employee and read **Contact ID (API)**. Only a contact with `is_employee` qualifies; a customer id here is a validation error. |
 

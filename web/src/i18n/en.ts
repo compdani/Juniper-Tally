@@ -1801,6 +1801,8 @@ export const en = {
   documentLineSecondTax: 'Second tax',
   documentLineServiceDate: 'Service date',
   documentLineClass: 'Class',
+  classAddOption: '+ Add class…',
+  classAddTitle: 'Add class',
   documentLineLocation: 'Location',
   documentLineFund: 'Fund',
   documentLineNone: 'None',

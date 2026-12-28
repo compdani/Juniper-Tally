@@ -59,6 +59,8 @@ var wantOpenAPIOperations = map[string][]string{
 	"/journal-entries/{journalEntry}/post":         {"post"},
 	"/payment-methods":                             {"get", "post"},
 	"/payment-methods/{paymentMethod}":             {"delete", "get", "patch"},
+	"/classes":                                     {"get"},
+	"/classes/{class}":                             {"get"},
 	"/payment-terms":                               {"get", "post"},
 	"/payment-terms/{paymentTerm}":                 {"delete", "get", "patch"},
 	"/tax-agencies":                                {"get", "post"},

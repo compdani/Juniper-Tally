@@ -21,6 +21,7 @@ import {
 } from '@/budgets/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
 import { useServerEditLock } from '@/editlock/useEditLock'
@@ -393,10 +394,10 @@ watch(() => route.fullPath, load)
             </label>
             <label class="block text-sm">
               <span class="mb-1 block font-medium">{{ t('budgetsClass') }}</span>
-              <select v-model.number="form.class_id" data-testid="budget-class" class="ui-field rounded px-3 py-2">
+              <ClassSelect :slug="slug" v-model.number="form.class_id" data-testid="budget-class" class="ui-field rounded px-3 py-2" @created="classes.push($event)">
                 <option :value="0">{{ t('budgetsAllClasses') }}</option>
                 <option v-for="option in classOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
-              </select>
+              </ClassSelect>
             </label>
             <label class="block text-sm">
               <span class="mb-1 block font-medium">{{ t('budgetsLocation') }}</span>

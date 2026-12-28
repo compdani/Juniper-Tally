@@ -15,6 +15,7 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
+// memoEdit is one posted transaction in an edit_memo or set_class proposal.
 type memoEdit struct {
 	Kind                       string
 	ID                         int64
@@ -26,6 +27,8 @@ type memoEdit struct {
 type memoLine struct {
 	Number                int
 	Source, Posting, Text string
+	// ClassID is the new class of a set_class line, or 0 to clear it.
+	ClassID int64 `json:",omitempty"`
 }
 
 type memoDocument struct {
@@ -204,6 +207,85 @@ func (m memoDocument) selectLine(app core.App, t *access.AuthorizedTenant, row a
 	return n, nil
 }
 
+// inPlaceEdit reports a kind that changes text or classes on posted
+// transactions. Each one checks permission per transaction, not per tool.
+func inPlaceEdit(kind string) bool { return kind == "edit_memo" || kind == "set_class" }
+
+// editBatch collects the edits of one proposal, one memoEdit per transaction.
+type editBatch struct {
+	s        server
+	app      core.App
+	t        *access.AuthorizedTenant
+	p        *proposalPayload
+	kind, no string
+	id       int64
+	indices  map[string]int
+	loaded   map[string]memoDocument
+	used     map[string]bool
+}
+
+func (s server) newEditBatch(app core.App, t *access.AuthorizedTenant, p *proposalPayload, args arguments) (*editBatch, error) {
+	b := &editBatch{s: s, app: app, t: t, p: p, no: args.text("entry_no"),
+		indices: map[string]int{}, loaded: map[string]memoDocument{}, used: map[string]bool{}}
+	if len(args["entry_no"]) > 0 && b.no == "" {
+		return nil, errInvalidArguments
+	}
+	for field, k := range map[string]string{"deposit_id": "deposit", "check_id": "cheque", "transfer_id": "transfer", "entry_id": "journal"} {
+		if len(args[field]) == 0 {
+			continue
+		}
+		if b.id != 0 || b.no != "" || args.number(field, 0) <= 0 {
+			return nil, errInvalidArguments
+		}
+		b.kind, b.id = k, int64(args.number(field, 0))
+	}
+	return b, nil
+}
+
+// document loads the transaction a row names. The edit pointer is valid until
+// the next call.
+func (b *editBatch) document(row arguments) (memoDocument, *memoEdit, error) {
+	key := b.no
+	if len(row["entry_no"]) > 0 {
+		if b.id > 0 || b.no != "" {
+			return memoDocument{}, nil, errInvalidArguments
+		}
+		key = row.text("entry_no")
+	}
+	if key == "" && b.id == 0 {
+		return memoDocument{}, nil, &actionError{"Provide one transaction ID, entry_no, or entry_no on every batch line."}
+	}
+	m, ok := b.loaded[key]
+	if !ok {
+		var err error
+		m, err = b.s.loadMemoDocument(b.app, b.t, b.kind, b.id, key)
+		if err != nil {
+			return m, nil, err
+		}
+		b.loaded[key] = m
+		b.indices[key] = len(b.p.MemoEdits)
+		b.p.MemoEdits = append(b.p.MemoEdits, memoEdit{Kind: m.kind, ID: publicID(m.doc), Document: m.doc.Id, Journal: m.entry.Id, Revision: m.entry.GetInt64("revision"), Updated: m.doc.GetString("updated")})
+		if date := m.entry.GetString("entry_date"); b.p.Date == "" || date < b.p.Date {
+			b.p.Date = date
+		}
+	}
+	return m, &b.p.MemoEdits[b.indices[key]], nil
+}
+
+func (b *editBatch) addLine(m memoDocument, edit *memoEdit, line memoLine) error {
+	j, err := m.posting(line.Number)
+	if err != nil {
+		return err
+	}
+	if b.used[j.Id] {
+		return &actionError{"A journal line may only be edited once per proposal."}
+	}
+	b.used[j.Id] = true
+	line.Source, line.Posting = m.details[line.Number-1].Id, j.Id
+	edit.Lines = append(edit.Lines, line)
+	return nil
+}
+
 func (s server) prepareMemoEdits(app core.App, t *access.AuthorizedTenant, args arguments) (proposalPayload, error) {
 	p := proposalPayload{Kind: "edit_memo"}
 	var rows []arguments
@@ -212,24 +294,10 @@ func (s server) prepareMemoEdits(app core.App, t *access.AuthorizedTenant, args 
 	} else if len(args["memo"]) > 0 || json.Unmarshal(args["lines"], &rows) != nil || len(rows) == 0 || len(rows) > 200 {
 		return p, &actionError{"Provide one shared memo or 1 to 200 line edits."}
 	}
-	var kind string
-	var id int64
-	no := args.text("entry_no")
-	if len(args["entry_no"]) > 0 && no == "" {
-		return p, errInvalidArguments
+	batch, err := s.newEditBatch(app, t, &p, args)
+	if err != nil {
+		return p, err
 	}
-	for field, k := range map[string]string{"deposit_id": "deposit", "check_id": "cheque", "transfer_id": "transfer", "entry_id": "journal"} {
-		if len(args[field]) == 0 {
-			continue
-		}
-		if id != 0 || no != "" || args.number(field, 0) <= 0 {
-			return p, errInvalidArguments
-		}
-		kind, id = k, int64(args.number(field, 0))
-	}
-	indices := map[string]int{}
-	loaded := map[string]memoDocument{}
-	used := map[string]bool{}
 	for _, row := range rows {
 		for field := range row {
 			switch field {
@@ -238,39 +306,19 @@ func (s server) prepareMemoEdits(app core.App, t *access.AuthorizedTenant, args 
 				return p, &actionError{"Only the memo can be changed. Omit other transaction fields."}
 			}
 		}
-		key := no
-		if len(row["entry_no"]) > 0 {
-			if id > 0 || no != "" {
-				return p, errInvalidArguments
-			}
-			key = row.text("entry_no")
-		}
-		if key == "" && id == 0 {
-			return p, &actionError{"Provide one transaction ID, entry_no, or entry_no on every batch line."}
-		}
 		text := row.text("memo")
 		if text == "" || strings.ContainsRune(text, 0) || utf8.RuneCountInString(text) > 1000 {
 			return p, &actionError{"Provide a memo of 1 to 1000 characters."}
 		}
-		m, ok := loaded[key]
-		if !ok {
-			var err error
-			m, err = s.loadMemoDocument(app, t, kind, id, key)
-			if err != nil {
-				return p, err
-			}
-			loaded[key] = m
-			indices[key] = len(p.MemoEdits)
-			p.MemoEdits = append(p.MemoEdits, memoEdit{Kind: m.kind, ID: publicID(m.doc), Document: m.doc.Id, Journal: m.entry.Id, Revision: m.entry.GetInt64("revision"), Updated: m.doc.GetString("updated")})
-			if date := m.entry.GetString("entry_date"); p.Date == "" || date < p.Date {
-				p.Date = date
-			}
+		m, edit, err := batch.document(row)
+		if err != nil {
+			return p, err
 		}
-		edit := &p.MemoEdits[indices[key]]
 		n, err := m.selectLine(app, t, row)
 		if err != nil {
 			return p, err
 		}
+		numbers := []int{n}
 		if n == 0 {
 			if edit.Header != "" {
 				return p, errInvalidArguments
@@ -280,90 +328,67 @@ func (s server) prepareMemoEdits(app core.App, t *access.AuthorizedTenant, args 
 				continue
 			}
 			text = ledger.MCPTransferMemo(m.doc.GetString("transfer_no"), text)
-		}
-		numbers := []int{n}
-		if n == 0 {
 			numbers = []int{1, 2}
 		}
 		for _, number := range numbers {
-			j, err := m.posting(number)
-			if err != nil {
+			if err := batch.addLine(m, edit, memoLine{Number: number, Text: text}); err != nil {
 				return p, err
 			}
-			if used[j.Id] {
-				return p, &actionError{"A journal line may only be edited once per proposal."}
-			}
-			used[j.Id] = true
-			edit.Lines = append(edit.Lines, memoLine{number, m.details[number-1].Id, j.Id, text})
 		}
 	}
 	return p, nil
 }
 
-func (s server) previewMemoEdits(app core.App, t *access.AuthorizedTenant, p proposalPayload) (string, error) {
-	out := []string{"Edit memos only. No repost or balance change."}
-	for _, edit := range p.MemoEdits {
-		m, err := s.loadMemoDocument(app, t, edit.Kind, edit.ID, "")
-		if err != nil {
-			return "", err
-		}
-		if m.doc.Id != edit.Document || m.entry.Id != edit.Journal || m.entry.GetInt64("revision") != edit.Revision || m.doc.GetString("updated") != edit.Updated {
-			return "", &actionError{"The transaction changed. Request a fresh proposal."}
-		}
-		date := m.entry.GetString("entry_date")
-		label := map[string]string{"cheque": "Check", "journal": "Journal", "deposit": "Deposit", "transfer": "Transfer"}[m.kind]
-		if m.kind != "journal" {
-			label += " " + m.doc.GetString(m.kind+"_no")
-		}
-		out = append(out, fmt.Sprintf("%s • %s (ID %d) • %s", date, label, edit.ID, m.entry.GetString("entry_no")))
-		changed := false
-		if edit.Header != "" {
-			old := m.doc.GetString("memo")
-			changed = old != edit.Header
-			out = append(out, fmt.Sprintf("Memo: %q → %q", old, edit.Header))
-		}
-		var accounts, taxes []int64
-		for _, line := range edit.Lines {
-			j, err := m.posting(line.Number)
-			if err != nil || j.Id != line.Posting || m.details[line.Number-1].Id != line.Source {
-				return "", &actionError{"The lines changed. Request a fresh proposal."}
+// reloadEdit returns the transaction with its heading, or an error when it
+// changed after the proposal.
+func (s server) reloadEdit(app core.App, t *access.AuthorizedTenant, edit memoEdit) (memoDocument, string, error) {
+	m, err := s.loadMemoDocument(app, t, edit.Kind, edit.ID, "")
+	if err != nil {
+		return m, "", err
+	}
+	if m.doc.Id != edit.Document || m.entry.Id != edit.Journal || m.entry.GetInt64("revision") != edit.Revision || m.doc.GetString("updated") != edit.Updated {
+		return m, "", &actionError{"The transaction changed. Request a fresh proposal."}
+	}
+	label := map[string]string{"cheque": "Check", "journal": "Journal", "deposit": "Deposit", "transfer": "Transfer"}[m.kind]
+	if m.kind != "journal" {
+		label += " " + m.doc.GetString(m.kind+"_no")
+	}
+	return m, fmt.Sprintf("%s • %s (ID %d) • %s", m.entry.GetString("entry_date"), label, edit.ID, m.entry.GetString("entry_no")), nil
+}
+
+// editRefs collects the accounts and tax codes the period locks depend on.
+type editRefs struct{ accounts, taxes []int64 }
+
+// reloadLine returns the source line, its posting and a label for the preview.
+func (m memoDocument) reloadLine(app core.App, t *access.AuthorizedTenant, line memoLine, refs *editRefs) (d, j *core.Record, label string, err error) {
+	j, err = m.posting(line.Number)
+	if err != nil || j.Id != line.Posting || m.details[line.Number-1].Id != line.Source {
+		return nil, nil, "", &actionError{"The lines changed. Request a fresh proposal."}
+	}
+	d = m.details[line.Number-1]
+	a, err := app.FindRecordById("accounts", j.GetString("account"))
+	if err != nil || a.GetString("company") != t.Company.Id {
+		return nil, nil, "", errInvalidArguments
+	}
+	refs.accounts = append(refs.accounts, publicID(a))
+	for _, field := range []string{"tax_code", "secondary_tax_code"} {
+		if id := d.GetString(field); id != "" {
+			tax, err := app.FindRecordById("tax_codes", id)
+			if err != nil || tax.GetString("company") != t.Company.Id {
+				return nil, nil, "", errInvalidArguments
 			}
-			d := m.details[line.Number-1]
-			a, err := app.FindRecordById("accounts", j.GetString("account"))
-			if err != nil || a.GetString("company") != t.Company.Id {
-				return "", errInvalidArguments
-			}
-			accounts = append(accounts, publicID(a))
-			for _, field := range []string{"tax_code", "secondary_tax_code"} {
-				if id := d.GetString(field); id != "" {
-					tax, err := app.FindRecordById("tax_codes", id)
-					if err != nil || tax.GetString("company") != t.Company.Id {
-						return "", errInvalidArguments
-					}
-					taxes = append(taxes, publicID(tax))
-				}
-			}
-			old := j.GetString("memo")
-			amount := memoAmount(j)
-			if m.kind == "deposit" || m.kind == "cheque" {
-				old = d.GetString("description")
-				amount = d.GetInt64("amount_cents")
-			}
-			changed = changed || old != line.Text || j.GetString("memo") != line.Text
-			before := fmt.Sprintf("%q", old)
-			if j.GetString("memo") != old {
-				before += fmt.Sprintf(" (journal %q)", j.GetString("memo"))
-			}
-			currency := display(j.GetString("currency_code"), t.Company.GetString("currency_code"))
-			out = append(out, fmt.Sprintf("Line %d • %s • %s: %s → %q", line.Number, accountLabel(a), moneyInCurrency(currency, ledger.Cents(amount)), before, line.Text))
-		}
-		if !changed {
-			return "", &actionError{"This transaction already has the requested memos."}
-		}
-		if err := ledger.CheckMCPWriteLocks(app, t, date, accounts, taxes); err != nil {
-			return "", actionLedgerError(err)
+			refs.taxes = append(refs.taxes, publicID(tax))
 		}
 	}
+	amount := memoAmount(j)
+	if m.kind == "deposit" || m.kind == "cheque" {
+		amount = d.GetInt64("amount_cents")
+	}
+	currency := display(j.GetString("currency_code"), t.Company.GetString("currency_code"))
+	return d, j, fmt.Sprintf("Line %d • %s • %s", line.Number, accountLabel(a), moneyInCurrency(currency, ledger.Cents(amount))), nil
+}
+
+func editPreview(out []string) (string, error) {
 	preview := strings.Join(out, "\n")
 	if len(preview) > 60000 {
 		return "", &actionError{"Preview too large. Split the edits into smaller batches."}
@@ -371,28 +396,69 @@ func (s server) previewMemoEdits(app core.App, t *access.AuthorizedTenant, p pro
 	return preview, nil
 }
 
-func saveMemo(app core.App, t *access.AuthorizedTenant, collection, id, field, resource, text string) error {
+func (s server) previewMemoEdits(app core.App, t *access.AuthorizedTenant, p proposalPayload) (string, error) {
+	out := []string{"Edit memos only. No repost or balance change."}
+	for _, edit := range p.MemoEdits {
+		m, heading, err := s.reloadEdit(app, t, edit)
+		if err != nil {
+			return "", err
+		}
+		out = append(out, heading)
+		changed := false
+		if edit.Header != "" {
+			old := m.doc.GetString("memo")
+			changed = old != edit.Header
+			out = append(out, fmt.Sprintf("Memo: %q → %q", old, edit.Header))
+		}
+		var refs editRefs
+		for _, line := range edit.Lines {
+			d, j, label, err := m.reloadLine(app, t, line, &refs)
+			if err != nil {
+				return "", err
+			}
+			old := j.GetString("memo")
+			if m.kind == "deposit" || m.kind == "cheque" {
+				old = d.GetString("description")
+			}
+			changed = changed || old != line.Text || j.GetString("memo") != line.Text
+			before := fmt.Sprintf("%q", old)
+			if j.GetString("memo") != old {
+				before += fmt.Sprintf(" (journal %q)", j.GetString("memo"))
+			}
+			out = append(out, fmt.Sprintf("%s: %s → %q", label, before, line.Text))
+		}
+		if !changed {
+			return "", &actionError{"This transaction already has the requested memos."}
+		}
+		if err := ledger.CheckMCPWriteLocks(app, t, m.entry.GetString("entry_date"), refs.accounts, refs.taxes); err != nil {
+			return "", actionLedgerError(err)
+		}
+	}
+	return editPreview(out)
+}
+
+func saveEditField(app core.App, t *access.AuthorizedTenant, collection, id, field, resource, value string) error {
 	rec, err := app.FindRecordById(collection, id)
 	if err != nil {
 		return err
 	}
-	rec.Set(field, text)
+	rec.Set(field, value)
 	return ledger.SaveObservedModelUpdate(app, t, rec, resource)
 }
 
 func applyMemoEdit(app core.App, t *access.AuthorizedTenant, e memoEdit) error {
 	if e.Kind == "transfer" && e.Header != "" {
-		if err := saveMemo(app, t, "transfers", e.Document, "memo", "transfer", e.Header); err != nil {
+		if err := saveEditField(app, t, "transfers", e.Document, "memo", "transfer", e.Header); err != nil {
 			return err
 		}
 	}
 	for _, line := range e.Lines {
 		if e.Kind == "deposit" || e.Kind == "cheque" {
-			if err := saveMemo(app, t, e.Kind+"_lines", line.Source, "description", e.Kind+"_line", line.Text); err != nil {
+			if err := saveEditField(app, t, e.Kind+"_lines", line.Source, "description", e.Kind+"_line", line.Text); err != nil {
 				return err
 			}
 		}
-		if err := saveMemo(app, t, "journal_lines", line.Posting, "memo", "journal_line", line.Text); err != nil {
+		if err := saveEditField(app, t, "journal_lines", line.Posting, "memo", "journal_line", line.Text); err != nil {
 			return err
 		}
 	}
@@ -409,10 +475,14 @@ func applyMemoEdit(app core.App, t *access.AuthorizedTenant, e memoEdit) error {
 }
 
 // Confirmation revalidates permissions and mappings within this transaction.
-func commitMemoEdits(app core.App, t *access.AuthorizedTenant, p proposalPayload) (string, error) {
+func commitEdits(app core.App, t *access.AuthorizedTenant, p proposalPayload) (string, error) {
+	apply, noun := applyMemoEdit, "memos"
+	if p.Kind == "set_class" {
+		apply, noun = applyClassEdit, "classes"
+	}
 	for _, edit := range p.MemoEdits {
 		write := func() error {
-			return editlock.GuardMachineWrite(app, t.Company.Id, editlock.ResourceJournalEntries, edit.Journal, func() error { return applyMemoEdit(app, t, edit) })
+			return editlock.GuardMachineWrite(app, t.Company.Id, editlock.ResourceJournalEntries, edit.Journal, func() error { return apply(app, t, edit) })
 		}
 		var err error
 		if edit.Kind == "journal" {
@@ -424,5 +494,5 @@ func commitMemoEdits(app core.App, t *access.AuthorizedTenant, p proposalPayload
 			return "", err
 		}
 	}
-	return fmt.Sprintf("Updated memos on %d transactions.", len(p.MemoEdits)), nil
+	return fmt.Sprintf("Updated %s on %d transactions.", noun, len(p.MemoEdits)), nil
 }

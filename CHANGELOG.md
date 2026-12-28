@@ -6,6 +6,18 @@ Changes taken from upstream are tracked in
 
 ## Unreleased
 
+### Added
+
+- Add a class from the class picker while entering a transaction, budget, time
+  entry or employee profile. It needs access to Reference lists.
+- REST API: read and set `class_id` on deposit and check lines, and look up
+  classes with `GET /api/v1/classes`. A limited key needs the `classes:read`
+  ability for the lookup.
+- MCP: set a class on proposed deposits and checks, for the whole transaction or
+  per split line, and list classes with `classes-tool`.
+- MCP: set, change or remove the class on posted deposits and checks with
+  `propose-set-class-tool`, without reposting them.
+
 ### Changed
 
 - Restoring a backup lists the members who have an account here and gives access
@@ -17,6 +29,9 @@ Changes taken from upstream are tracked in
 
 ### Fixed
 
+- The class, location and fund on a deposit line reach the journal, so reports
+  filtered by them include deposits. To correct a deposit posted before this,
+  open it for editing and save it again.
 - Automatic depreciation counts in an asset's book value and in the gain or loss
   when it is sold or retired. Assets already retired keep their old entry, so
   check any that used automatic depreciation.

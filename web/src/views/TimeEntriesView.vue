@@ -8,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { parseDecimalToCents, todayDateString } from '@/accounting/api'
 import AppShell from '@/components/AppShell.vue'
 import Notice from '@/components/Notice.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import {
   payrollApi,
   type PayrollApi,
@@ -341,10 +342,10 @@ void load()
           </label>
           <label class="text-sm">
             {{ t('timeEntryClass') }}
-            <select v-model="form.class_id" class="mt-1 ui-field px-3 py-2">
+            <ClassSelect :slug="slug" v-model="form.class_id" class="mt-1 ui-field px-3 py-2" @created="options.classes.push($event)">
               <option value="">{{ t('payrollAccountNone') }}</option>
               <option v-for="row in options.classes" :key="row.id" :value="String(row.id)">{{ row.name }}</option>
-            </select>
+            </ClassSelect>
           </label>
         </div>
         <label class="mt-4 flex items-center gap-2 text-sm">

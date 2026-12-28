@@ -17,6 +17,7 @@ import { centsToDecimalString, formatCents, parseDecimalToCents } from '@/accoun
 import AppShell from '@/components/AppShell.vue'
 import { useCompanyFeatures } from '@/companies/features'
 import Notice from '@/components/Notice.vue'
+import ClassSelect from '@/reference/ClassSelect.vue'
 import { vAmount } from '@/components/ui/amountInput'
 import type { EditLocksApi } from '@/editlock/api'
 import { lineAdjustmentCents, taxCentsFromPercent } from '@/documents/salesTax'
@@ -456,10 +457,10 @@ onMounted(loadOptions)
               <td role="cell" v-if="companyFeatures.enabled('features_classes')">
                 <label class="block min-w-0 text-sm">
                   <span class="sales-line-label">Class</span>
-                  <select aria-label="Class" v-model.number="line.classId" :class="field">
+                  <ClassSelect :slug="slug" aria-label="Class" v-model.number="line.classId" :class="field" @created="options?.classes.push($event)">
                       <option :value="null">None</option>
                       <option v-for="row in options?.classes ?? []" :key="row.id" :value="row.id">{{ row.name }}</option>
-                    </select>
+                    </ClassSelect>
                 </label>
               </td>
               <td role="cell" v-if="companyFeatures.enabled('features_locations')">
