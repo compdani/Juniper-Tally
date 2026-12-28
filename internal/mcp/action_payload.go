@@ -20,13 +20,22 @@ func prepareProposal(app core.App, tenant *access.AuthorizedTenant, kind string,
 	if raw := args["post"]; len(raw) != 0 && json.Unmarshal(raw, &p.Post) != nil {
 		return p, errInvalidArguments
 	}
+	if kind == "delete_journal" || kind == "convert_journal" {
+		return prepareJournalChange(app, tenant, p, args)
+	}
 	dateKey := map[string]string{"invoice": "invoice_date", "bill": "bill_date", "expense": "date", "journal_entry": "entry_date"}[kind]
+	if dateKey == "" {
+		dateKey = "date"
+	}
 	p.Date = args.text(dateKey)
 	if _, err := ledger.ParseDateOnly(p.Date); err != nil {
 		return p, &actionError{fmt.Sprintf("A valid %q (YYYY-MM-DD) is required.", dateKey)}
 	}
 	if strings.ContainsRune(p.Memo, 0) || utf8.RuneCountInString(p.Memo) > 4000 {
 		return p, errInvalidArguments
+	}
+	if isBanking(kind) {
+		return prepareBank(app, tenant, p, args)
 	}
 	if kind == "expense" {
 		expense, err := resolveRef(app, tenant, "accounts", rawOr(args, "expense_account", "expense_account_id"))
@@ -185,6 +194,9 @@ func resolveByID(app core.App, tenant *access.AuthorizedTenant, collection strin
 }
 
 func (p proposalPayload) references() (accounts, taxes []int64) {
+	if p.Bank != nil {
+		return []int64{p.Bank.Debit, p.Bank.Credit}, nil
+	}
 	for _, line := range p.Document {
 		accounts = append(accounts, line.AccountID)
 		taxes = append(taxes, line.TaxCodeID)
@@ -205,7 +217,10 @@ func previewProposal(app core.App, tenant *access.AuthorizedTenant, spec action,
 	if !p.Post {
 		mode = "Save as draft on confirmation."
 	}
-	out := []string{strings.Replace(spec.title, "Propose ", "Proposed ", 1), "Date: " + p.Date, mode}
+	out := []string{strings.Replace(spec.title, "Propose ", "Proposed ", 1), "Date: " + p.Date}
+	if p.Kind != "delete_journal" {
+		out = append(out, mode)
+	}
 	if p.DueDate != "" {
 		out = append(out, "Due date: "+p.DueDate)
 	}
@@ -217,6 +232,9 @@ func previewProposal(app core.App, tenant *access.AuthorizedTenant, spec action,
 	}
 	if p.VendorReference != "" {
 		out = append(out, "Vendor reference: "+p.VendorReference)
+	}
+	if p.Source != nil || p.Bank != nil {
+		return previewChange(app, tenant, p, out)
 	}
 	currency, home, rate := "", "", ""
 	if p.ContactID > 0 {
@@ -285,6 +303,9 @@ func commitProposal(ctx context.Context, app core.App, policy *access.Access, te
 	svc := ledger.NewService(app, policy)
 	c, actor := tenant.Company.Id, tenant.Principal
 	const draft = "Saved as a draft (not posted)."
+	if p.Source != nil || p.Bank != nil {
+		return commitChange(ctx, app, svc, tenant, p)
+	}
 	var postedID int64
 	switch p.Kind {
 	case "journal_entry", "expense":
@@ -293,9 +314,9 @@ func commitProposal(ctx context.Context, app core.App, policy *access.Access, te
 			return "", err
 		}
 		if !p.Post {
-			return draft, nil
+			return fmt.Sprintf("%s Journal entry %s (ID %d).", draft, result.EntryNo, result.EntryID), nil
 		}
-		return fmt.Sprintf("Posted to the ledger as journal entry %s.", result.EntryNo), nil
+		return fmt.Sprintf("Posted to the ledger as journal entry %s (ID %d).", result.EntryNo, result.EntryID), nil
 	case "invoice":
 		var message *string
 		if p.CustomerMessage != "" {

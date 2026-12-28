@@ -58,6 +58,14 @@ var actions = []action{
 		{"paid_from_account_id", "integer", "Payment account API ID."}, {"amount", "number", "Amount in dollars."},
 		{"amount_cents", "integer", "Amount in cents."},
 	}},
+	{"deposit", "propose-deposit", "Propose Deposit", "deposits:write", auth.SectionBanking, bankFields("deposit")},
+	{"check", "propose-check", "Propose Check", "cheques:write", auth.SectionBanking, append(bankFields("check"), checkFields...)},
+	{"transfer", "propose-transfer", "Propose Transfer", "transfers:write", auth.SectionBanking, bankFields("transfer")},
+	{"card_payment", "propose-card-payment", "Propose Card Payment", "transfers:write", auth.SectionBanking, bankFields("card_payment")},
+	{"delete_journal", "propose-delete-journal-entry", "Propose Journal Entry Deletion", "journal-entries:write", auth.SectionAccounting, journalFields},
+	{"convert_journal", "propose-convert-journal-entry", "Propose Journal Entry Conversion", "journal-entries:write", auth.SectionAccounting, slices.Concat(journalFields, []field{
+		{"target_type", "string", "Convert a two-line manual journal to deposit, check, transfer or card_payment, preserving date, amount, accounts and posting status."},
+	}, checkFields)},
 	{"journal_entry", "propose-journal-entry", "Propose Journal Entry", "journal-entries:write", auth.SectionAccounting, []field{
 		{"entry_date", "string", "Journal entry date (YYYY-MM-DD)."},
 		{"lines", "array", "Balanced journal lines with account or account_id, debit or debit_cents, credit or credit_cents, and optional memo."},
@@ -65,6 +73,8 @@ var actions = []action{
 }
 
 type proposalPayload struct {
+	Bank            *bankProposal               `json:"bank,omitempty"`
+	Source          *journalSource              `json:"source,omitempty"`
 	Kind            string                      `json:"kind"`
 	Date            string                      `json:"date"`
 	Memo            string                      `json:"memo,omitempty"`
@@ -83,7 +93,10 @@ func actionServer(policy *access.Access) server {
 		instructions: "Show the proposal preview to the user and wait for explicit approval before confirming a change. Amounts are in dollars unless a cents field is specified.",
 	}
 	for _, spec := range actions {
-		fields := append(slices.Clone(spec.fields), field{"memo", "string", "An optional memo."}, field{"post", "boolean", "Post on confirmation. Defaults to true."})
+		fields := spec.fields
+		if spec.kind != "delete_journal" && spec.kind != "convert_journal" {
+			fields = append(slices.Clone(fields), field{"memo", "string", "An optional memo."}, field{"post", "boolean", "Post on confirmation. Defaults to true."})
+		}
 		entry := readTool(spec.name, spec.title, "Validate a proposed write and return a preview and confirmation token.", spec.ability,
 			s.propose(spec), fields...)
 		entry.sections = []auth.Section{spec.section}
@@ -105,7 +118,7 @@ func actionServer(policy *access.Access) server {
 	confirm.isWrite = true
 	confirm.Annotations = &toolAnnotations{
 		ReadOnlyHint:    false,
-		DestructiveHint: false,
+		DestructiveHint: true,
 		IdempotentHint:  true,
 		OpenWorldHint:   false,
 	}
@@ -114,7 +127,7 @@ func actionServer(policy *access.Access) server {
 }
 
 func addWriteLineSchema(entry tool, spec action) {
-	if spec.kind == "expense" {
+	if spec.kind != "invoice" && spec.kind != "bill" && spec.kind != "journal_entry" {
 		return
 	}
 	p := entry.InputSchema.(map[string]any)["properties"].(map[string]any)
@@ -152,6 +165,9 @@ func (s server) propose(spec action) toolHandler {
 			}
 			if !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
 				return &actionError{"This credential does not have permission to propose this write."}
+			}
+			if spec.kind == "convert_journal" && !s.canBank(tx, tenant, args.text("target_type")) {
+				return &actionError{"Choose a permitted banking target: deposit, check, transfer or card_payment."}
 			}
 			payload, err := prepareProposal(tx, tenant, spec.kind, args)
 			if err != nil {
@@ -299,6 +315,9 @@ func (s server) confirm(ctx context.Context, app core.App, _ *access.AuthorizedT
 		}
 		if !s.hasOAuthScope(tenant, scopes, oauth.WriteScope) || !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
 			return &actionError{"This credential does not have permission to confirm this write."}
+		}
+		if payload.Kind == "convert_journal" && (payload.Bank == nil || !s.canBank(tx, tenant, payload.Bank.Type)) {
+			return &actionError{"This credential cannot create the replacement transaction."}
 		}
 		now := time.Now().UTC()
 		if !rec.GetDateTime("expires_at").Time().After(now) {

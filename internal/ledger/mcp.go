@@ -114,3 +114,28 @@ func CheckMCPWriteLocks(app core.App, tenant *access.AuthorizedTenant, date stri
 	}
 	return ensureTaxAgenciesOpen(app, company, agencyIDs, date)
 }
+
+// MCPManualJournal loads a manual journal eligible for a proposed change.
+// The mutating service repeats the lock and revision checks on confirmation.
+func MCPManualJournal(app core.App, tenant *access.AuthorizedTenant, id int64) (*core.Record, []*core.Record, error) {
+	if tenant == nil || !tenant.Principal.MatchesCompany(tenant.Company.Id) {
+		return nil, nil, access.ErrInvalidActor
+	}
+	company := tenant.Company.Id
+	entry, err := findJournalEntryByPublicID(app, company, id)
+	if err != nil || isSourceLinked(entry) || isVoided(entry) || entry.GetString("reverses_entry") != "" || entry.GetString("reversed_by_entry") != "" {
+		return nil, nil, ErrJournalConflict
+	}
+	rows, err := loadJournalLines(app, company, entry.Id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err = ensureLinesNotClearedOrReconciled(app, company, rows); err != nil {
+		return nil, nil, err
+	}
+	return entry, rows, nil
+}
+
+func MCPTransferAccount(company, account *core.Record) bool {
+	return isTransferAccount(account) && effectiveAccountCurrency(company, account) == normalizedCompanyHomeCurrency(company)
+}
