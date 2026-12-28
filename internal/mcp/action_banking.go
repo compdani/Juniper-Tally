@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -30,10 +31,26 @@ func bankFields(kind string) []field {
 		side := []string{"Debit", "Credit"}[i]
 		fields = append(fields, field{key, "string", side + " account by exact existing name or code. Use the separate ID field for API IDs."}, field{key + "_id", "integer", side + " account API ID."})
 	}
+	if desc := splitDescriptions[kind]; desc != "" {
+		fields = append(fields, field{"lines", "array", desc + " Each line takes an exact account name/code or account_id, amount or amount_cents and optional description. Use with bank_account instead of the single offset account."})
+	}
 	return fields
 }
 
+var splitDescriptions = map[string]string{
+	"deposit":      "Split deposit: positive amounts credit revenue or other sources, negative amounts debit fees. The bank receives the net total.",
+	"check":        "Split check: positive amounts debit the selected accounts. The bank pays the total.",
+	"card_payment": "Split card payment: each positive line pays a credit card from the same bank, as one transfer per line.",
+}
+
+type bankLine struct {
+	AccountID   int64
+	Amount      ledger.Cents
+	Description string
+}
+
 type bankProposal struct {
+	Lines              []bankLine `json:"lines,omitempty"`
 	Type               string
 	Debit, Credit      int64
 	Amount             ledger.Cents
@@ -77,7 +94,85 @@ func resolveBankAccount(app core.App, t *access.AuthorizedTenant, args arguments
 	return rows[0], nil
 }
 
+func (b *bankProposal) addLine(line bankLine) error {
+	if line.Amount == 0 || (line.Amount < 0 && b.Type != "deposit") || utf8.RuneCountInString(line.Description) > 4000 || strings.ContainsRune(line.Description, 0) {
+		return &actionError{"Provide a nonzero amount and valid description. Only deposit fees may be negative."}
+	}
+	total, err := b.Amount.Add(line.Amount)
+	if err != nil {
+		return errInvalidArguments
+	}
+	b.Amount = total
+	b.Lines = append(b.Lines, line)
+	return nil
+}
+
+func (b *bankProposal) bankID() int64 {
+	if b.Type == "deposit" {
+		return b.Debit
+	}
+	return b.Credit
+}
+
+// Single-account proposals issued before split support remain confirmable.
+func (b *bankProposal) offsets(memo string) []bankLine {
+	if len(b.Lines) > 0 {
+		return b.Lines
+	}
+	id := b.Debit
+	if b.Type == "deposit" {
+		id = b.Credit
+	}
+	return []bankLine{{id, b.Amount, memo}}
+}
+
+func prepareSplit(app core.App, t *access.AuthorizedTenant, p proposalPayload, args arguments) (proposalPayload, error) {
+	var rows []arguments
+	if splitDescriptions[p.Kind] == "" || json.Unmarshal(args["lines"], &rows) != nil || len(rows) == 0 || len(rows) > 200 {
+		return p, &actionError{"Provide 1 to 200 split lines for a deposit, check or card payment."}
+	}
+	for _, key := range bankSides[p.Kind] {
+		if key != "bank_account" && (len(args[key]) != 0 || len(args[key+"_id"]) != 0) {
+			return p, &actionError{"Use either lines or a single offset account."}
+		}
+	}
+	bank, err := resolveBankAccount(app, t, args, "bank_account")
+	if err != nil {
+		return p, &actionError{"Provide one existing bank account."}
+	}
+	b := &bankProposal{Type: p.Kind, Payee: args.text("payee"), CheckNumber: args.text("check_number")}
+	if p.Kind == "deposit" {
+		b.Debit = publicID(bank)
+	} else {
+		b.Credit = publicID(bank)
+	}
+	for i, row := range rows {
+		a, err := resolveBankAccount(app, t, row, "account")
+		if err != nil {
+			return p, &actionError{fmt.Sprintf("Line %d: provide one existing account by exact name, code or account_id.", i+1)}
+		}
+		amount, err := inputCents(row, "amount", false)
+		if err != nil || len(row["amount"]) > 0 && len(row["amount_cents"]) > 0 {
+			return p, errInvalidArguments
+		}
+		if err := b.addLine(bankLine{publicID(a), amount, row.text("description")}); err != nil {
+			return p, err
+		}
+	}
+	if len(args["amount"])+len(args["amount_cents"]) > 0 {
+		total, err := inputCents(args, "amount", false)
+		if err != nil || total != b.Amount || len(args["amount"]) > 0 && len(args["amount_cents"]) > 0 {
+			return p, &actionError{"The amount must equal the net sum of all lines."}
+		}
+	}
+	p.Bank = b
+	return p, nil
+}
+
 func prepareBank(app core.App, t *access.AuthorizedTenant, p proposalPayload, args arguments) (proposalPayload, error) {
+	if _, ok := args["lines"]; ok {
+		return prepareSplit(app, t, p, args)
+	}
 	sides := bankSides[p.Kind]
 	var ids [2]int64
 	for i, key := range sides {
@@ -119,10 +214,11 @@ func prepareJournalChange(app core.App, t *access.AuthorizedTenant, p proposalPa
 	p.Post = entry.GetBool("is_posted")
 	p.Memo = entry.GetString("memo")
 	if p.Kind == "convert_journal" {
-		if len(rows) != 2 {
-			return p, &actionError{"Conversion requires a two-line journal."}
+		if len(rows) < 2 || len(rows) > 201 || (args.text("target_type") == "transfer" && len(rows) != 2) {
+			return p, &actionError{"Use 2 to 201 journal lines. Transfers require exactly two."}
 		}
 		b := &bankProposal{Type: args.text("target_type"), Payee: args.text("payee"), CheckNumber: args.text("check_number")}
+		var bankAmount ledger.Cents
 		for _, row := range rows {
 			for _, key := range []string{"contact", "tax_code", "currency_code", "class", "location", "fund"} {
 				if row.GetString(key) != "" {
@@ -137,15 +233,38 @@ func prepareJournalChange(app core.App, t *access.AuthorizedTenant, p proposalPa
 			if !(debit > 0 && credit == 0 || credit > 0 && debit == 0) {
 				return p, errInvalidArguments
 			}
-			if debit > 0 {
-				b.Debit = publicID(a)
-				b.Amount = ledger.Cents(debit)
-			} else {
-				b.Credit = publicID(a)
+			if b.Type == "transfer" {
+				if debit > 0 {
+					b.Debit = publicID(a)
+					b.Amount = ledger.Cents(debit)
+				} else {
+					b.Credit = publicID(a)
+					bankAmount = ledger.Cents(credit)
+				}
+				continue
+			}
+			if a.GetString("subtype") == "bank" && (b.Type == "deposit" && debit > 0 || b.Type != "deposit" && credit > 0) {
+				if bankAmount != 0 {
+					return p, &actionError{"Conversion needs a single bank line."}
+				}
+				bankAmount = ledger.Cents(debit + credit)
+				if b.Type == "deposit" {
+					b.Debit = publicID(a)
+				} else {
+					b.Credit = publicID(a)
+				}
+				continue
+			}
+			amount := ledger.Cents(debit - credit)
+			if b.Type == "deposit" {
+				amount = -amount
+			}
+			if err := b.addLine(bankLine{publicID(a), amount, row.GetString("memo")}); err != nil {
+				return p, err
 			}
 		}
-		if b.Debit <= 0 || b.Credit <= 0 || b.Amount <= 0 || int64(b.Amount) != rows[0].GetInt64("credit_cents")+rows[1].GetInt64("credit_cents") {
-			return p, errInvalidArguments
+		if bankAmount <= 0 || bankAmount != b.Amount {
+			return p, &actionError{"The journal must balance against one bank line."}
 		}
 		p.Bank = b
 	}
@@ -185,10 +304,34 @@ func previewChange(app core.App, t *access.AuthorizedTenant, p proposalPayload, 
 	if b.Amount <= 0 || b.Debit == b.Credit || !isBanking(b.Type) {
 		return "", &actionError{"A positive amount and two distinct accounts are required."}
 	}
-	for i, id := range []int64{b.Debit, b.Credit} {
+	type posting struct {
+		id          int64
+		side        int
+		amount      ledger.Cents
+		description string
+	}
+	postings := []posting{{b.Debit, 0, b.Amount, ""}, {b.Credit, 1, b.Amount, ""}}
+	if len(b.Lines) > 0 {
+		bankSide := 1
+		if b.Type == "deposit" {
+			bankSide = 0
+		}
+		postings = []posting{postings[bankSide]}
+		for _, line := range b.Lines {
+			if line.AccountID == b.bankID() {
+				return "", &actionError{"Split lines cannot use the bank account itself."}
+			}
+			postings = append(postings, posting{line.AccountID, 1 - bankSide, line.Amount, line.Description})
+		}
+		if b.Type == "card_payment" {
+			out = append(out, fmt.Sprintf("%d separate card transfers, total %s.", len(b.Lines), money(c, b.Amount)))
+		}
+	}
+	for _, post := range postings {
+		i, id := post.side, post.id
 		a, err := resolveByID(app, t, "accounts", id)
 		if err != nil || !a.GetBool("is_active") {
-			return "", &actionError{"Both accounts must be active."}
+			return "", &actionError{"All accounts must be active."}
 		}
 		subtype := a.GetString("subtype")
 		switch subtype {
@@ -202,7 +345,15 @@ func previewChange(app core.App, t *access.AuthorizedTenant, p proposalPayload, 
 		if (role == "bank_account" && subtype != "bank") || (role == "card_account" && subtype != "credit_card") || (b.Type == "transfer" && !ledger.MCPTransferAccount(c, a)) {
 			return "", &actionError{"Invalid account type for " + role + "."}
 		}
-		out = append(out, fmt.Sprintf("%s: %s (ID %d) %s", []string{"Debit", "Credit"}[i], accountLabel(a), id, money(c, b.Amount)))
+		if post.amount < 0 {
+			i = 1 - i
+			post.amount = -post.amount
+		}
+		label := fmt.Sprintf("%s: %s (ID %d) %s", []string{"Debit", "Credit"}[i], accountLabel(a), id, money(c, post.amount))
+		if post.description != "" {
+			label += " — " + post.description
+		}
+		out = append(out, label)
 	}
 	if b.Type == "check" {
 		if b.Payee == "" || b.CheckNumber == "" || utf8.RuneCountInString(b.Payee) > 255 || utf8.RuneCountInString(b.CheckNumber) > 40 || strings.ContainsAny(b.Payee+b.CheckNumber, "\r\n\x00") {
@@ -237,14 +388,38 @@ func commitChange(ctx context.Context, app core.App, svc *ledger.Service, t *acc
 	var err error
 	switch b.Type {
 	case "deposit":
-		id, err = svc.V1CreateDeposit(ctx, actor, c, ledger.V1DepositSaveInput{Post: p.Post, BankAccountID: b.Debit, DepositDate: p.Date, Memo: p.Memo, Lines: []ledger.V1DepositLineInput{{AccountID: b.Credit, AmountCents: b.Amount, AmountSet: true, Description: p.Memo}}})
+		input := ledger.V1DepositSaveInput{Post: p.Post, BankAccountID: b.Debit, DepositDate: p.Date, Memo: p.Memo}
+		for _, line := range b.offsets(p.Memo) {
+			input.Lines = append(input.Lines, ledger.V1DepositLineInput{AccountID: line.AccountID, AmountCents: line.Amount, AmountSet: true, Description: line.Description})
+		}
+		id, err = svc.V1CreateDeposit(ctx, actor, c, input)
 	case "check":
-		id, err = svc.V1CreateCheque(ctx, actor, c, ledger.V1ChequeSaveInput{Post: p.Post, BankAccountID: b.Credit, ChequeDate: p.Date, ChequeNo: b.CheckNumber, PayeeName: b.Payee, Memo: p.Memo, Lines: []ledger.V1ChequeLineInput{{AccountID: b.Debit, AmountCents: b.Amount, Description: p.Memo}}})
+		input := ledger.V1ChequeSaveInput{Post: p.Post, BankAccountID: b.Credit, ChequeDate: p.Date, ChequeNo: b.CheckNumber, PayeeName: b.Payee, Memo: p.Memo}
+		for _, line := range b.offsets(p.Memo) {
+			input.Lines = append(input.Lines, ledger.V1ChequeLineInput{AccountID: line.AccountID, AmountCents: line.Amount, Description: line.Description})
+		}
+		id, err = svc.V1CreateCheque(ctx, actor, c, input)
 	case "transfer", "card_payment":
-		tr, e := svc.SaveTransfer(ctx, actor, c, ledger.TransferInput{FromAccountID: b.Credit, ToAccountID: b.Debit, TransferDate: p.Date, FromAmountCents: b.Amount, ToAmountCents: b.Amount, Memo: p.Memo})
-		id, err = tr.ID, e
-		if err == nil && p.Post {
-			_, err = svc.PostTransfer(ctx, actor, c, id)
+		var ids []int64
+		for _, line := range b.offsets("") {
+			memo := p.Memo
+			if line.Description != "" && line.Description != memo {
+				memo = strings.TrimSpace(memo + " " + line.Description)
+			}
+			tr, e := svc.SaveTransfer(ctx, actor, c, ledger.TransferInput{FromAccountID: b.Credit, ToAccountID: line.AccountID, TransferDate: p.Date, FromAmountCents: line.Amount, ToAmountCents: line.Amount, Memo: memo})
+			if e != nil {
+				return "", e
+			}
+			id = tr.ID
+			if p.Post {
+				if _, e = svc.PostTransfer(ctx, actor, c, id); e != nil {
+					return "", e
+				}
+			}
+			ids = append(ids, id)
+		}
+		if len(ids) > 1 {
+			return result + fmt.Sprintf("Created card transfers (IDs %v).", ids), nil
 		}
 	default:
 		return "", errInvalidArguments

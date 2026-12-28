@@ -27,22 +27,42 @@ Complete an authorization, refresh, and revocation cycle with each supported con
 
 ## Banking proposals
 
-Use `date` (YYYY-MM-DD), a positive `amount` or `amount_cents` in home currency, and an optional `memo`. Use an exact, unique name or code from the company’s existing active accounts. For a numeric API ID, use the field ending in `_id` instead. Transfers require two distinct transfer-eligible accounts. Confirmation posts by default. Set `post` to false to save a draft.
+Use `date` (YYYY-MM-DD), either a positive home-currency amount (`amount` or `amount_cents`) or split lines, and an optional `memo`. Use an exact, unique name or code from the company’s existing active accounts. For a numeric API ID, use the field ending in `_id` instead. Transfers require two distinct transfer-eligible accounts. Confirmation posts by default. Set `post` to false to save a draft.
 
 | Tool | Fields | API key ability |
 | --- | --- | --- |
-| `propose-deposit-tool` | `bank_account`, `source_account` | `deposits:write` |
-| `propose-check-tool` | `bank_account`, `expense_account`, `payee`, `check_number` | `cheques:write` |
+| `propose-deposit-tool` | `bank_account`, `source_account` or `lines` | `deposits:write` |
+| `propose-check-tool` | `bank_account`, `payee`, `check_number`, `expense_account` or `lines` | `cheques:write` |
 | `propose-transfer-tool` | `from_account`, `to_account` | `transfers:write` |
-| `propose-card-payment-tool` | `bank_account`, `card_account` | `transfers:write` |
+| `propose-card-payment-tool` | `bank_account`, `card_account` or `lines` | `transfers:write` |
 
-A card payment records a transfer from a bank account to a credit card account. These tools record transactions in the books. They do not send money or print checks.
+Each split takes 1–200 lines. Each line needs an `account` or `account_id`, an `amount` or `amount_cents`, and optionally a `description`. The bank amount is the sum of the lines. If supplied, the top-level amount must match that sum.
+
+- A deposit credits positive lines and debits negative lines for fees. The net must be positive. Split gross revenue across as many source accounts as needed within the line limit.
+- A check pays all positive lines on one check.
+- A card payment creates one transfer per positive credit card line from the selected bank. All transfers commit together.
+
+For example, this `propose-deposit-tool` request debits 101 by $96.50 and 611 by $3.50 and credits 421 by $100.
+
+```json
+{
+  "date": "2026-01-06",
+  "bank_account": "101",
+  "memo": "Stripe payout",
+  "lines": [
+    {"account": "421", "amount_cents": 10000, "description": "Subscriptions"},
+    {"account": "611", "amount_cents": -350, "description": "Stripe fee"}
+  ]
+}
+```
+
+These tools record transactions in the books. They do not send money or print checks.
 
 ## Manual journal changes
 
 Use the numeric `entry_id` or the exact `entry_no` shown by the transactions report. Both tools require `journal-entries:write`.
 
 - `propose-delete-journal-entry-tool` permanently deletes a draft or voids a posted journal with a reversal dated the same day as the original.
-- `propose-convert-journal-entry-tool` also requires the destination document's write permission. Set `target_type` to `deposit`, `check`, `transfer`, or `card_payment`. Supply a payee and check number for checks. Conversion preserves the date, header memo, accounts, amount and draft or posted status. It supports two-line home-currency journals without contacts, tax codes or dimensions. The original is deleted or voided and the replacement is created in one transaction.
+- `propose-convert-journal-entry-tool` also requires the destination document's write permission. Set `target_type` to `deposit`, `check`, `transfer`, or `card_payment`. Supply a payee and check number for checks. Conversion preserves the date, header memo, accounts, amount and draft or posted status. Deposits, checks and card payments support one bank line and up to 200 split lines. Transfers require two lines. Conversion supports home-currency journals without contacts, tax codes or dimensions. The original is deleted or voided and the replacement is created in one transaction.
 
 Review the original and proposed effects before calling `confirm-proposal-tool`. A changed journal requires a fresh proposal. Source-linked, reversed, voided, cleared and reconciled journals cannot be changed through these tools.

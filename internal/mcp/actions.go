@@ -64,7 +64,7 @@ var actions = []action{
 	{"card_payment", "propose-card-payment", "Propose Card Payment", "transfers:write", auth.SectionBanking, bankFields("card_payment")},
 	{"delete_journal", "propose-delete-journal-entry", "Propose Journal Entry Deletion", "journal-entries:write", auth.SectionAccounting, journalFields},
 	{"convert_journal", "propose-convert-journal-entry", "Propose Journal Entry Conversion", "journal-entries:write", auth.SectionAccounting, slices.Concat(journalFields, []field{
-		{"target_type", "string", "Convert a two-line manual journal to deposit, check, transfer or card_payment, preserving date, amount, accounts and posting status."},
+		{"target_type", "string", "Convert a manual journal (splits supported except for transfers) to deposit, check, transfer or card_payment, preserving date, amount, accounts and posting status."},
 	}, checkFields)},
 	{"journal_entry", "propose-journal-entry", "Propose Journal Entry", "journal-entries:write", auth.SectionAccounting, []field{
 		{"entry_date", "string", "Journal entry date (YYYY-MM-DD)."},
@@ -97,7 +97,11 @@ func actionServer(policy *access.Access) server {
 		if spec.kind != "delete_journal" && spec.kind != "convert_journal" {
 			fields = append(slices.Clone(fields), field{"memo", "string", "An optional memo."}, field{"post", "boolean", "Post on confirmation. Defaults to true."})
 		}
-		entry := readTool(spec.name, spec.title, "Validate a proposed write and return a preview and confirmation token.", spec.ability,
+		description := "Validate a proposed write and return a preview and confirmation token."
+		if split := splitDescriptions[spec.kind]; split != "" {
+			description += " " + split
+		}
+		entry := readTool(spec.name, spec.title, description, spec.ability,
 			s.propose(spec), fields...)
 		entry.sections = []auth.Section{spec.section}
 		entry.scope = oauth.WriteScope
@@ -127,7 +131,7 @@ func actionServer(policy *access.Access) server {
 }
 
 func addWriteLineSchema(entry tool, spec action) {
-	if spec.kind != "invoice" && spec.kind != "bill" && spec.kind != "journal_entry" {
+	if splitDescriptions[spec.kind] == "" && spec.kind != "invoice" && spec.kind != "bill" && spec.kind != "journal_entry" {
 		return
 	}
 	p := entry.InputSchema.(map[string]any)["properties"].(map[string]any)
@@ -135,7 +139,11 @@ func addWriteLineSchema(entry tool, spec action) {
 		"account":    map[string]string{"type": "string"},
 		"account_id": map[string]string{"type": "integer"},
 	}
-	if spec.kind == "journal_entry" {
+	if splitDescriptions[spec.kind] != "" {
+		properties["description"] = map[string]string{"type": "string"}
+		properties["amount"] = map[string]string{"type": "number"}
+		properties["amount_cents"] = map[string]string{"type": "integer"}
+	} else if spec.kind == "journal_entry" {
 		properties["memo"] = map[string]string{"type": "string"}
 		for _, key := range []string{"debit", "credit"} {
 			properties[key] = map[string]string{"type": "number"}

@@ -3,6 +3,7 @@ package mcp
 import (
 	"errors"
 	"maps"
+	"strings"
 	"testing"
 	"time"
 
@@ -209,5 +210,83 @@ func TestTransferRequiresExistingAccounts(t *testing.T) {
 	assertActionError(t, f.call(UnifiedPath, key, "confirm-proposal-tool", map[string]any{"token": token}), "active")
 	if actionCount(t, f, "transfers") != 0 {
 		t.Fatal("transfer committed with inactive account")
+	}
+}
+
+func TestSplitBanking(t *testing.T) {
+	f, key := bankFixture(t)
+	f.save("accounts", map[string]any{"company": f.company.Id, "public_id": 3012, "code": "2110", "name": "Mastercard", "type": "liability", "subtype": "credit_card", "normal_balance": "credit", "is_active": true})
+	f.save("accounts", map[string]any{"company": f.company.Id, "public_id": 3013, "code": "405", "name": "Services", "type": "income", "subtype": "income", "normal_balance": "credit", "is_active": true})
+	propose := func(kind string, args map[string]any) toolResult {
+		args["date"] = "2026-01-06"
+		return f.call(UnifiedPath, key, "propose-"+kind+"-tool", args)
+	}
+	confirm := func(r toolResult) {
+		t.Helper()
+		token := proposedToken(t, r)
+		for range 2 {
+			res := f.call(UnifiedPath, key, "confirm-proposal-tool", map[string]any{"token": token})
+			if res.IsError {
+				t.Fatal(res.Content[0].Text)
+			}
+		}
+	}
+	rows := []map[string]any{{"account_id": 3002, "amount": 100}, {"account_id": 3003, "amount": -3.50, "description": "Stripe fee"}}
+	args := map[string]any{"bank_account_id": 3001, "lines": rows, "amount": 96.50}
+	r := propose("deposit", args)
+	for _, part := range []string{"Debit: 1000", "96.50", "Debit: 5000", "3.50", "Credit: 4000", "100.00", "Stripe fee"} {
+		if !strings.Contains(r.Content[0].Text, part) {
+			t.Fatal(r.Content[0].Text)
+		}
+	}
+	confirm(r)
+	assertCount := func(table, filter string, want int) {
+		t.Helper()
+		matches, err := f.app.FindRecordsByFilter(table, filter, "", 0, 0)
+		if err != nil || len(matches) != want {
+			t.Fatalf("%s %s: got %d, want %d (%v)", table, filter, len(matches), want, err)
+		}
+	}
+	assertCount("deposits", "amount_cents = 9650", 1)
+	assertCount("deposit_lines", "amount_cents = -350", 1)
+	assertCount("journal_lines", "debit_cents = 350", 1)
+	assertCount("journal_lines", "debit_cents = 9650", 1)
+	assertCount("journal_lines", "credit_cents = 10000", 1)
+	args["amount"] = 100
+	assertActionError(t, propose("deposit", args), "net sum")
+	delete(args, "amount")
+	rows[0]["amount"] = 60
+	args["lines"] = append(rows, map[string]any{"account": "405", "amount_cents": 4000})
+	confirm(propose("deposit", args))
+	assertCount("deposits", "amount_cents = 9650", 2)
+	confirm(propose("check", map[string]any{"bank_account_id": 3001, "payee": "Office", "check_number": "123", "lines": []map[string]any{{"account_id": 3003, "amount": 20}, {"account_id": 3003, "amount": 5}}}))
+	assertCount("cheques", "amount_cents = 2500", 1)
+	assertCount("cheque_lines", "amount_cents > 0", 2)
+	confirm(propose("card-payment", map[string]any{"bank_account_id": 3001, "lines": []map[string]any{{"account_id": 3011, "amount": 40}, {"account_id": 3012, "amount": 80}}}))
+	assertCount("transfers", "status = 'posted'", 2)
+	confirm(propose("journal-entry", map[string]any{"entry_date": "2026-01-06", "memo": "Payout", "lines": []map[string]any{{"account_id": 3001, "debit": 96.5}, {"account_id": 3003, "debit": 3.5, "memo": "Processing"}, {"account_id": 3002, "credit": 100}}}))
+	entry, err := f.app.FindFirstRecordByData("journal_entries", "memo", "Payout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirm(propose("convert-journal-entry", map[string]any{"entry_id": publicID(entry), "target_type": "deposit"}))
+	assertCount("deposit_lines", "amount_cents = -350 && description = 'Processing'", 1)
+}
+
+func TestCardSplitRollback(t *testing.T) {
+	f, key := bankFixture(t)
+	args := map[string]any{"date": "2026-01-06", "bank_account_id": 3001, "lines": []map[string]any{{"account_id": 3011, "amount": 40}, {"account_id": 3011, "amount": 80}}}
+	token := proposedToken(t, f.call(UnifiedPath, key, "propose-card-payment-tool", args))
+	attempts := 0
+	f.app.OnRecordCreate("transfers").BindFunc(func(e *core.RecordEvent) error {
+		attempts++
+		if attempts == 2 {
+			return errors.New("second transfer failed")
+		}
+		return e.Next()
+	})
+	r := f.call(UnifiedPath, key, "confirm-proposal-tool", map[string]any{"token": token})
+	if attempts != 2 || !r.IsError || actionCount(t, f, "transfers") != 0 || actionCount(t, f, "journal_entries") != 0 {
+		t.Fatal("failed card payment left a partial transfer")
 	}
 }

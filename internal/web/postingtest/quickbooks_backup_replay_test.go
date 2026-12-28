@@ -59,7 +59,8 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 		syntheticBackupLine(102, 100, 0, 5, 11, 15000, 0, ""),
 		syntheticBackupHeader(100, 1),
 		syntheticBackupLine(201, 200, 202, 1, 0, 30000, kindDeposit, ""),
-		syntheticBackupLine(202, 200, 0, 4, 12, -30000, 0, ""),
+		syntheticBackupLine(202, 200, 203, 4, 12, -30350, 0, ""),
+		syntheticBackupLine(203, 200, 0, 5, 0, 350, 0, ""),
 		syntheticBackupHeader(200, 2),
 		syntheticBackupLine(301, 300, 302, 3, 11, -4500, kindCharge, ""),
 		syntheticBackupLine(302, 300, 0, 5, 11, 4500, 0, ""),
@@ -112,7 +113,7 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 		History struct{ Transactions, Lines, Unreadable int } `json:"history"`
 	}
 	decodeInto(t, inspected.Inspection.Result, &report)
-	if report.History.Transactions != 7 || report.History.Lines != 14 || report.History.Unreadable != 0 {
+	if report.History.Transactions != 7 || report.History.Lines != 15 || report.History.Unreadable != 0 {
 		t.Fatalf("staged history: %+v", report.History)
 	}
 
@@ -261,10 +262,14 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 		t.Fatalf("check: %+v", check.FieldsData())
 	}
 	deposit := one("deposits")
-	depositLine, err := e.app.FindFirstRecordByFilter("deposit_lines", "deposit = {:d}", dbx.Params{"d": deposit.Id})
+	depositLine, err := e.app.FindFirstRecordByFilter("deposit_lines", "deposit = {:d} && amount_cents > 0", dbx.Params{"d": deposit.Id})
 	if err != nil || deposit.GetInt("amount_cents") != 30000 || depositLine.GetString("contact") != customerID ||
 		depositLine.GetString("account") != sales.Id {
 		t.Fatalf("deposit: %+v %v", deposit.FieldsData(), err)
+	}
+	fee, err := e.app.FindFirstRecordByFilter("deposit_lines", "deposit = {:d} && account = {:a}", dbx.Params{"d": deposit.Id, "a": account("QB Supplies").Id})
+	if err != nil || fee.GetInt("amount_cents") != -350 {
+		t.Fatalf("missing signed fee: %v %v", fee, err)
 	}
 	expense := one("expenses")
 	if expense.GetString("payment_account") != account("QB Visa").Id || expense.GetString("payee_contact") != vendorID ||
@@ -291,7 +296,7 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 		}
 		return cents
 	}
-	for name, want := range map[string]int{"QB Checking": 95000, "QB Savings": 20000, "QB Visa": -3500, "Renamed Sales": -30000, "QB Supplies": 18500, "QB Equity": -100000} {
+	for name, want := range map[string]int{"QB Checking": 95000, "QB Savings": 20000, "QB Visa": -3500, "Renamed Sales": -30350, "QB Supplies": 18850, "QB Equity": -100000} {
 		if got := balance(name); got != want {
 			t.Errorf("account %s balance %d, want %d", name, got, want)
 		}

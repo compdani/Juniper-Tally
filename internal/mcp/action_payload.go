@@ -195,7 +195,11 @@ func resolveByID(app core.App, tenant *access.AuthorizedTenant, collection strin
 
 func (p proposalPayload) references() (accounts, taxes []int64) {
 	if p.Bank != nil {
-		return []int64{p.Bank.Debit, p.Bank.Credit}, nil
+		accounts = append(accounts, p.Bank.bankID())
+		for _, line := range p.Bank.offsets("") {
+			accounts = append(accounts, line.AccountID)
+		}
+		return accounts, nil
 	}
 	for _, line := range p.Document {
 		accounts = append(accounts, line.AccountID)

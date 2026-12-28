@@ -348,18 +348,26 @@ func TestExpenseChequeDepositTransferRoundTrip(t *testing.T) {
 	assertDocumentUnchanged(t, "cheque", before, after)
 	assertDocumentUnchanged(t, "cheque lines", beforeLines, afterLines)
 
-	// Deposit with one manual other line.
+	// A negative processing fee must survive opening and resaving the deposit.
 	depositBody := map[string]any{
 		"bank_account_id": f.bank, "deposit_no": "RT-DEP-1", "deposit_date": "2026-03-05", "memo": "Deposit memo",
 		"lines": []any{map[string]any{
-			"account_id": f.income, "description": "Cash sale", "amount_cents": 7500,
+			"account_id": f.income, "description": "Cash sale", "amount_cents": 5000,
 			"class_id": f.class, "location_id": f.location, "fund_id": f.fund,
-		}},
+		}, map[string]any{"account_id": f.expense, "description": "Stripe fee", "amount_cents": -175}},
 	}
 	resp = f.post(t, "/deposits", depositBody, http.StatusCreated)
 	var deposit roundTripDeposit
 	if err := json.Unmarshal(*resp, &deposit); err != nil {
 		t.Fatal(err)
+	}
+	opened := f.env.doJSON(http.MethodGet, f.path(f.idPath("/deposits", deposit.ID)), "", f.env.ownerTok, http.StatusOK)
+	deposit = roundTripDeposit{}
+	if err := json.Unmarshal(opened.Body.Bytes(), &deposit); err != nil {
+		t.Fatal(err)
+	}
+	if len(deposit.Lines) != 2 || deposit.Lines[1].AmountCents != -175 || deposit.AmountCents != 4825 {
+		t.Fatalf("lost deposit fee: %s", opened.Body)
 	}
 	if deposit.Lines[0].ClassID != f.class || deposit.Lines[0].LocationID != f.location || deposit.Lines[0].FundID != f.fund {
 		t.Fatalf("deposit lost fields on create: %s", resp)
@@ -374,7 +382,7 @@ func TestExpenseChequeDepositTransferRoundTrip(t *testing.T) {
 			"account_id": deposit.Lines[0].AccountID, "description": deposit.Lines[0].Description,
 			"amount_cents": deposit.Lines[0].AmountCents, "class_id": deposit.Lines[0].ClassID,
 			"location_id": deposit.Lines[0].LocationID, "fund_id": deposit.Lines[0].FundID,
-		}},
+		}, deposit.Lines[1]},
 	})
 	after = snapshotHeader(t, f, ledger.CollectionDeposits, deposit.ID)
 	afterLines = snapshotRows(t, f.env.app, ledger.CollectionDepositLines, "deposit = {:id}",
@@ -435,6 +443,7 @@ type roundTripCheque struct {
 }
 
 type roundTripDeposit struct {
+	AmountCents   int64  `json:"amount_cents"`
 	ID            int64  `json:"id"`
 	BankAccountID int64  `json:"bank_account_id"`
 	DepositNo     string `json:"deposit_no"`

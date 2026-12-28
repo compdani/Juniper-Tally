@@ -696,7 +696,7 @@ func (r *quickBooksDocumentReconstructor) buildDeposit(
 			lineRec.Set("contact", lineContactID)
 		}
 		lineRec.Set("description", truncateReplayText(desc, maxLongTextBytes))
-		lineRec.Set("amount_cents", item.line.CreditCents)
+		lineRec.Set("amount_cents", item.line.CreditCents-item.line.DebitCents)
 		lineRec.Set("line_order", i)
 		if err := txApp.Save(lineRec); err != nil {
 			return nil, 0, err

@@ -42,7 +42,7 @@ func TestBaselineFreshInstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply app migrations on fresh DB: %v", err)
 	}
-	if !slices.Equal(applied, []string{"1795700000_baseline.go", "1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go", "1795700004_users_signup_rules.go", "1795700005_payroll_cheques_partial_unique.go", "1795700006_account_payroll_roles.go", "1795700007_invoice_tax_after_discount.go", "1795700008_reuse_deleted_tax_return_no.go", "1795700009_sales_receipt_refund.go", "1795700010_undone_statement_imports.go", "1795700011_email_pay_statements.go"}) {
+	if !slices.Equal(applied, []string{"1795700000_baseline.go", "1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go", "1795700004_users_signup_rules.go", "1795700005_payroll_cheques_partial_unique.go", "1795700006_account_payroll_roles.go", "1795700007_invoice_tax_after_discount.go", "1795700008_reuse_deleted_tax_return_no.go", "1795700009_sales_receipt_refund.go", "1795700010_undone_statement_imports.go", "1795700011_email_pay_statements.go", "1795700012_deposit_fees.go"}) {
 		t.Fatalf("applied migrations = %v, want every migration in order", applied)
 	}
 	if users, err := app.FindCollectionByNameOrId("users"); err != nil {
@@ -431,7 +431,7 @@ func TestBaselineFreshInstall(t *testing.T) {
 	if !slices.Contains(cheques.Indexes, "CREATE UNIQUE INDEX `idx_payroll_cheques_run_item` ON `payroll_cheques` (pay_run_item) WHERE status != 'voided'") {
 		t.Fatalf("payroll cheque run-item index is not partial: %v", cheques.Indexes)
 	}
-	for _, name := range []string{"pay statement email", "undone statement import", "sales receipt refund", "tax return number"} {
+	for _, name := range []string{"deposit fees", "pay statement email", "undone statement import", "sales receipt refund", "tax return number"} {
 		if _, err := runner.Down(1); err != nil {
 			t.Fatalf("roll back %s migration: %v", name, err)
 		}
@@ -467,7 +467,7 @@ func TestBaselineFreshInstall(t *testing.T) {
 	if _, err := runner.Down(1); err == nil || !strings.Contains(err.Error(), "baseline cannot be rolled back") {
 		t.Fatalf("baseline rollback error = %v", err)
 	}
-	if reapplied, err := runner.Up(); err != nil || !slices.Equal(reapplied, []string{"1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go", "1795700004_users_signup_rules.go", "1795700005_payroll_cheques_partial_unique.go", "1795700006_account_payroll_roles.go", "1795700007_invoice_tax_after_discount.go", "1795700008_reuse_deleted_tax_return_no.go", "1795700009_sales_receipt_refund.go", "1795700010_undone_statement_imports.go", "1795700011_email_pay_statements.go"}) {
+	if reapplied, err := runner.Up(); err != nil || !slices.Equal(reapplied, []string{"1795700001_company_file_cleanup.go", "1795700002_staff_passkeys.go", "1795700003_account_form1099_box.go", "1795700004_users_signup_rules.go", "1795700005_payroll_cheques_partial_unique.go", "1795700006_account_payroll_roles.go", "1795700007_invoice_tax_after_discount.go", "1795700008_reuse_deleted_tax_return_no.go", "1795700009_sales_receipt_refund.go", "1795700010_undone_statement_imports.go", "1795700011_email_pay_statements.go", "1795700012_deposit_fees.go"}) {
 		t.Fatalf("migration history changed after rejected rollback: %v, %v", reapplied, err)
 	}
 }
@@ -1042,4 +1042,32 @@ func assertHasIndexContaining(t *testing.T, col *core.Collection, needle string)
 		}
 	}
 	t.Fatalf("collection %q missing index containing %q; indexes=%v", col.Name, needle, col.Indexes)
+}
+
+func TestRepairDepositFees(t *testing.T) {
+	app := newFreshApp(t)
+	runner := core.NewMigrationsRunner(app, core.AppMigrations)
+	if _, err := runner.Up(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Down(1); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		"INSERT INTO journal_entries (id,public_id,company,source_kind,source_public_id,is_posted) VALUES ('j',1,'co','deposit',1,1)",
+		"INSERT INTO journal_lines (id,public_id,company,journal_entry,account,debit_cents) VALUES ('f',1,'co','j','fee',175)",
+		"INSERT INTO deposits (id,public_id,company,journal_entry,bank_account,amount_cents,status) VALUES ('d',1,'co','j','bank',4825,'posted')",
+		"INSERT INTO deposit_lines (id,public_id,company,deposit,account,amount_cents) VALUES ('l',1,'co','d','fee',0),('s',2,'co','d','sales',5000)",
+	} {
+		if _, err := app.DB().NewQuery(sql).Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := runner.Up(); err != nil {
+		t.Fatal(err)
+	}
+	var fee int
+	if err := app.DB().NewQuery("SELECT amount_cents FROM deposit_lines WHERE id='l'").Row(&fee); err != nil || fee != -175 {
+		t.Fatalf("fee %d, error %v", fee, err)
+	}
 }
