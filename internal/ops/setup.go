@@ -78,8 +78,7 @@ func ConfigFromSettings(app core.App) (Config, error) {
 			IPs: slices.Clone(settings.SuperuserIPs),
 			MFA: MFAAuto,
 		},
-		Logs:              LogsConfig{MaxDays: settings.Logs.MaxDays},
-		TrustForwardedFor: slices.Contains(settings.TrustedProxy.Headers, TrustedProxyHeader),
+		Logs: LogsConfig{MaxDays: settings.Logs.MaxDays},
 	}
 	if cfg.Superuser.IPs == nil {
 		cfg.Superuser.IPs = []string{}

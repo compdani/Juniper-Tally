@@ -158,8 +158,8 @@ type Config struct {
 	SMTP          SMTPConfig      `json:"smtp"`
 	Superuser     SuperuserConfig `json:"superuser"`
 	Logs          LogsConfig      `json:"logs"`
-	// TrustForwardedFor is for a private backend behind a proxy that sets the client IP.
-	TrustForwardedFor bool `json:"trustForwardedFor"`
+	// Nil preserves PocketBase’s native proxy headers and IP selection.
+	TrustForwardedFor *bool `json:"trustForwardedFor,omitempty"`
 }
 
 // DefaultConfig returns the no-mail local defaults. SMTP stays disabled, the
@@ -258,7 +258,7 @@ func loadConfigFromEnv(lookup func(string) (string, bool)) (Config, error) {
 		if err != nil {
 			return Config{}, fmt.Errorf("%s must be a boolean", EnvTrustForwardedFor)
 		}
-		cfg.TrustForwardedFor = enabled
+		cfg.TrustForwardedFor = &enabled
 	}
 
 	var smtpEnabledSet bool

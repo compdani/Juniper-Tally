@@ -183,7 +183,7 @@ func TestNativeSuperuserAllowlistUsesConfiguredClientIPSource(t *testing.T) {
 		{true, http.StatusOK},
 		{false, http.StatusForbidden},
 	} {
-		cfg.TrustForwardedFor = tc.trust
+		cfg.TrustForwardedFor = &tc.trust
 		if _, err := Apply(app, cfg); err != nil {
 			t.Fatal(err)
 		}

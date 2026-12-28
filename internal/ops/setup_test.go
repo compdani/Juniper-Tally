@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -66,5 +67,42 @@ func TestOverlayEnvLocksOnlyPresentVariables(t *testing.T) {
 	}
 	if !cfg.SMTP.Enabled || cfg.SMTP.Password.reveal() != "saved" || cfg.AppName != base.AppName {
 		t.Fatalf("overlay = %+v", cfg)
+	}
+}
+
+func TestStartupProxySettings(t *testing.T) {
+	app := newTestApp(t)
+	for _, tc := range []struct {
+		name, override string
+		headers, want  []string
+		leftmost       bool
+	}{
+		{"custom", "", []string{"X-Real-IP"}, []string{"X-Real-IP"}, true},
+		{"multiple", "", []string{"X-Real-IP", TrustedProxyHeader}, []string{"X-Real-IP", TrustedProxyHeader}, true},
+		{"enabled", "true", []string{"X-Real-IP"}, []string{TrustedProxyHeader}, false},
+		{"disabled", "false", []string{TrustedProxyHeader}, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := app.Settings()
+			settings.Meta.AppURL = "http://127.0.0.1:8090"
+			settings.Meta.SenderAddress = "books@example.test"
+			settings.TrustedProxy.Headers = tc.headers
+			settings.TrustedProxy.UseLeftmostIP = true
+			if err := app.Save(settings); err != nil {
+				t.Fatal(err)
+			}
+			env := map[string]string{EnvAppName: "Books"}
+			if tc.override != "" {
+				env[EnvTrustForwardedFor] = tc.override
+			}
+			report, applied, err := ApplyEnvAtStartup(app, envMap(env))
+			if err != nil || !applied {
+				t.Fatalf("startup: applied=%v err=%v", applied, err)
+			}
+			got := app.Settings().TrustedProxy
+			if !slices.Equal(got.Headers, tc.want) || got.UseLeftmostIP != tc.leftmost || report.TrustForwardedFor != slices.Contains(tc.want, TrustedProxyHeader) {
+				t.Fatalf("proxy=%+v reported trust=%v", got, report.TrustForwardedFor)
+			}
+		})
 	}
 }

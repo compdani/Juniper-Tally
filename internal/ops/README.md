@@ -142,7 +142,7 @@ files, or container commands.
 | Variable | Meaning |
 |---|---|
 | `LINELEDGER_ENV` | `local` (default) or `production`. |
-| `LINELEDGER_TRUST_FORWARDED_FOR` | Defaults to false. Set true only behind a proxy that replaces the client address and keeps the PocketBase backend private. |
+| `LINELEDGER_TRUST_FORWARDED_FOR` | Unset preserves PocketBase’s IP proxy headers and address selection. False clears all headers. True selects only the rightmost address in `X-Forwarded-For`. Set true only behind a proxy that replaces the client address and keeps the PocketBase backend private. |
 | `LINELEDGER_PUBLIC_URL` | Canonical origin, for example `https://ledger.example.com`. Production requires HTTPS, no path, no query, and no credentials. |
 | `LINELEDGER_APP_NAME` | Native application name. |
 | `LINELEDGER_MAIL_FROM_NAME` | Human sender name. |
@@ -167,7 +167,6 @@ The bootstrap always sets:
 - `Meta.AppURL`, `Meta.AppName`, `Meta.SenderName`, `Meta.SenderAddress`;
 - `SMTP` from the configuration above;
 - `RateLimits.Enabled = true` with the reviewed rule set;
-- `TrustedProxy.Headers = ["X-Forwarded-For"]` and `UseLeftmostIP = false`;
 - `Logs.MaxDays` and `Logs.LogIP = true`;
 - `Batch.Enabled = false`.
 

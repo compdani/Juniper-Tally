@@ -134,7 +134,7 @@ func ApplyWithOptions(app core.App, cfg Config, opts ApplyOptions) (Report, erro
 				return Report{}, fmt.Errorf("validate native %s auth options: %w", core.CollectionNameSuperusers, err)
 			}
 		}
-		return buildReport(cfg, true), nil
+		return buildReport(cfg, next, true), nil
 	}
 
 	if err := app.RunInTransaction(func(txApp core.App) error {
@@ -148,7 +148,7 @@ func ApplyWithOptions(app core.App, cfg Config, opts ApplyOptions) (Report, erro
 	}); err != nil {
 		return Report{}, err
 	}
-	if err := verifySettings(app, cfg); err != nil {
+	if err := verifySettings(app, cfg, next); err != nil {
 		return Report{}, err
 	}
 	if changeMFA {
@@ -157,7 +157,7 @@ func ApplyWithOptions(app core.App, cfg Config, opts ApplyOptions) (Report, erro
 		}
 	}
 
-	return buildReport(cfg, false), nil
+	return buildReport(cfg, next, false), nil
 }
 
 func proposedSettings(app core.App, cfg Config) (*core.Settings, error) {
@@ -190,8 +190,13 @@ func proposedSettings(app core.App, cfg Config) (*core.Settings, error) {
 	next.Logs.MaxDays = cfg.Logs.MaxDays
 	next.Logs.LogIP = true
 
-	next.TrustedProxy.Headers = trustedProxyHeaders(cfg)
-	next.TrustedProxy.UseLeftmostIP = false
+	if cfg.TrustForwardedFor != nil {
+		next.TrustedProxy.Headers = []string{}
+		if *cfg.TrustForwardedFor {
+			next.TrustedProxy.Headers = []string{TrustedProxyHeader}
+		}
+		next.TrustedProxy.UseLeftmostIP = false
+	}
 
 	// The native batch API stays disabled.
 	next.Batch.Enabled = false
@@ -258,7 +263,7 @@ func requireSettingsEncryption(app core.App) error {
 	return nil
 }
 
-func verifySettings(app core.App, cfg Config) error {
+func verifySettings(app core.App, cfg Config, next *core.Settings) error {
 	got := app.Settings()
 
 	switch {
@@ -296,10 +301,10 @@ func verifySettings(app core.App, cfg Config) error {
 		return errors.New("verify native settings: request log retention was not persisted")
 	case !got.Logs.LogIP:
 		return errors.New("verify native settings: client IP logging is disabled")
-	case !slices.Equal(got.TrustedProxy.Headers, trustedProxyHeaders(cfg)):
+	case !slices.Equal(got.TrustedProxy.Headers, next.TrustedProxy.Headers):
 		return errors.New("verify native settings: trusted proxy headers were not persisted")
-	case got.TrustedProxy.UseLeftmostIP:
-		return errors.New("verify native settings: trusted proxy must use the rightmost address")
+	case got.TrustedProxy.UseLeftmostIP != next.TrustedProxy.UseLeftmostIP:
+		return errors.New("verify native settings: trusted proxy IP selection was not persisted")
 	case got.Batch.Enabled:
 		return errors.New("verify native settings: native batch API must stay disabled")
 	}
@@ -307,11 +312,10 @@ func verifySettings(app core.App, cfg Config) error {
 	return nil
 }
 
-func trustedProxyHeaders(cfg Config) []string {
-	if cfg.TrustForwardedFor {
-		return []string{TrustedProxyHeader}
-	}
-	return []string{}
+func TrustsForwardedFor(settings *core.Settings) bool {
+	return slices.ContainsFunc(settings.TrustedProxy.Headers, func(header string) bool {
+		return strings.EqualFold(header, TrustedProxyHeader)
+	})
 }
 
 func setSuperuserMFA(app core.App, enabled bool) error {
@@ -397,7 +401,7 @@ func verifySuperuserMFAConfig(collection *core.Collection, enabled bool) error {
 	return nil
 }
 
-func buildReport(cfg Config, dryRun bool) Report {
+func buildReport(cfg Config, next *core.Settings, dryRun bool) Report {
 	endpoint := ""
 	if cfg.SMTP.Enabled {
 		endpoint = net.JoinHostPort(cfg.SMTP.Host, strconv.Itoa(cfg.SMTP.Port))
@@ -417,6 +421,6 @@ func buildReport(cfg Config, dryRun bool) Report {
 		SuperuserIPCount:    len(cfg.Superuser.IPs),
 		SuperuserMFAEnabled: cfg.SuperuserMFAEnabled(),
 		RequestLogMaxDays:   cfg.Logs.MaxDays,
-		TrustForwardedFor:   cfg.TrustForwardedFor,
+		TrustForwardedFor:   TrustsForwardedFor(next),
 	}
 }

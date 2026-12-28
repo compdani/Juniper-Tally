@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -135,6 +136,13 @@ func TestSetupIsForSuperusersOnly(t *testing.T) {
 
 func TestSetupSavesSMTPAndTheEnvironmentWins(t *testing.T) {
 	e := newEnv(t, map[string]string{ops.EnvSMTPPort: "2525"})
+	settings := e.app.Settings()
+	headers := []string{"X-Real-IP", "X-Forwarded-For"}
+	settings.TrustedProxy.Headers = slices.Clone(headers)
+	settings.TrustedProxy.UseLeftmostIP = true
+	if err := e.app.Save(settings); err != nil {
+		t.Fatal(err)
+	}
 	status, state := e.do(http.MethodGet, setup.APIPath, nil, e.super)
 	if status != http.StatusOK {
 		t.Fatalf("get setup = %d %v", status, state)
@@ -157,6 +165,9 @@ func TestSetupSavesSMTPAndTheEnvironmentWins(t *testing.T) {
 	status, state = e.do(http.MethodPut, setup.APIPath, body, e.super)
 	if status != http.StatusOK {
 		t.Fatalf("save setup = %d %v", status, state)
+	}
+	if proxy := e.app.Settings().TrustedProxy; !slices.Equal(proxy.Headers, headers) || !proxy.UseLeftmostIP {
+		t.Fatalf("saving SMTP changed proxy settings: %+v", proxy)
 	}
 	got := e.app.Settings().SMTP
 	if !got.Enabled || got.Host != "smtp.example.test" || got.Port != 2525 || got.Password != "relay-secret" {

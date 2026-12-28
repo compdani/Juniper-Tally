@@ -76,7 +76,7 @@ type settingsView struct {
 	SuperuserIPs      []string `json:"superuserIps"`
 	SuperuserMFA      string   `json:"superuserMfa"`
 	RequestLogMaxDays int      `json:"requestLogMaxDays"`
-	TrustForwardedFor bool     `json:"trustForwardedFor"`
+	TrustForwardedFor *bool    `json:"trustForwardedFor"`
 }
 
 type signInView struct {
@@ -129,7 +129,7 @@ func (s *service) current(app core.App) (state, error) {
 		SuperuserIPs:      base.Superuser.IPs,
 		SuperuserMFA:      string(base.Superuser.MFA),
 		RequestLogMaxDays: settings.Logs.MaxDays,
-		TrustForwardedFor: base.TrustForwardedFor,
+		TrustForwardedFor: new(ops.TrustsForwardedFor(settings)),
 	}
 	var admins int
 	if err := app.DB().NewQuery(`SELECT COUNT(*) FROM users WHERE site_admin = 1`).Row(&admins); err != nil {
@@ -204,7 +204,10 @@ func (s *service) saveSettings(e *core.RequestEvent) error {
 	}
 	base.Superuser.MFA = ops.SuperuserMFAPolicy(body.SuperuserMFA)
 	base.Logs.MaxDays = body.RequestLogMaxDays
-	base.TrustForwardedFor = body.TrustForwardedFor
+	// An unchanged checkbox cannot represent the full native proxy configuration.
+	if body.TrustForwardedFor != nil && *body.TrustForwardedFor != ops.TrustsForwardedFor(e.App.Settings()) {
+		base.TrustForwardedFor = body.TrustForwardedFor
+	}
 
 	cfg, _, err := ops.OverlayEnv(base, s.lookup)
 	if err != nil {
