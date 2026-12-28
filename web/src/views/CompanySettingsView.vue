@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ApiKeys from '@/settings/ApiKeys.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -35,7 +36,7 @@ import { editLocks, type EditLocksApi } from '@/editlock/api'
 import { clearCompanyFeaturesCache } from '@/companies/features'
 import { useServerEditLock } from '@/editlock/useEditLock'
 
-type Tab = 'general' | 'members' | 'invitations' | 'branding'
+type Tab = 'general' | 'members' | 'invitations' | 'branding' | 'api-keys'
 
 const props = defineProps<{
   api?: CompanyApi
@@ -54,7 +55,10 @@ const company = computed(() => (me.value ? companyBySlug(me.value, slug.value) :
 
 const lock = useServerEditLock({ locks: props.locks ?? editLocks })
 
-const TAB_NAMES: Tab[] = ['general', 'members', 'invitations', 'branding']
+const managesKeys = computed(() => company.value?.role === 'owner' || company.value?.role === 'admin')
+const tabs = computed<Tab[]>(() => managesKeys.value
+  ? ['general', 'members', 'invitations', 'branding', 'api-keys']
+  : ['general', 'members', 'invitations', 'branding'])
 
 const options = ref<CompanySetupOptions | null>(null)
 const settings = ref<CompanySettings | null>(null)
@@ -168,7 +172,7 @@ watch(tab, (value) => {
 
 function tabFromRoute(): Tab {
   const raw = typeof route.query.tab === 'string' ? route.query.tab : ''
-  return (TAB_NAMES as string[]).includes(raw) ? (raw as Tab) : 'general'
+  return (tabs.value as string[]).includes(raw) ? (raw as Tab) : 'general'
 }
 
 function selectTab(next: Tab): void {
@@ -369,7 +373,7 @@ async function load(): Promise<void> {
     }
     applySettings(await api.getSettings(slug.value))
     const draft = readDraft()
-    if (draft?.tab && (TAB_NAMES as string[]).includes(draft.tab)) tab.value = draft.tab
+    if (draft?.tab && (tabs.value as string[]).includes(draft.tab)) tab.value = draft.tab
     // A read-only member must not hold the lease an editor needs.
     if (settings.value?.can_write !== false) await lock.begin(slug.value, 'companies', settings.value?.id ?? '')
     await loadTab(tab.value)
@@ -397,7 +401,7 @@ async function loadTab(next: Tab): Promise<void> {
   if (!slug.value || !settings.value) {
     return
   }
-  if (next === 'general') {
+  if (next === 'general' || next === 'api-keys') {
     return
   }
   adminLoading.value = true
@@ -846,7 +850,7 @@ onMounted(() => {
 
       <nav class="mt-6 flex flex-wrap gap-1 border-b border-border" role="tablist">
         <button
-          v-for="name in TAB_NAMES"
+          v-for="name in tabs"
           :key="name"
           type="button"
           role="tab"
@@ -856,7 +860,7 @@ onMounted(() => {
           :class="tab === name ? 'ui-tab-active' : ''"
           @click="selectTab(name)"
         >
-          {{ t(name === 'general' ? 'companySettingsTabGeneral' : name === 'members' ? 'companySettingsTabMembers' : name === 'invitations' ? 'companySettingsTabInvitations' : 'companySettingsTabBranding') }}
+          {{ name === 'api-keys' ? 'API keys' : t(name === 'general' ? 'companySettingsTabGeneral' : name === 'members' ? 'companySettingsTabMembers' : name === 'invitations' ? 'companySettingsTabInvitations' : 'companySettingsTabBranding') }}
         </button>
       </nav>
 
@@ -1117,6 +1121,8 @@ onMounted(() => {
           </button>
         </div>
       </form>
+
+      <ApiKeys v-if="tab === 'api-keys' && managesKeys && settings && settings.slug === slug" :key="slug" :slug="slug" />
 
       <StripeSettings v-if="tab === 'general' && company?.role === 'owner'" :slug="slug" />
 

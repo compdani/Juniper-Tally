@@ -11,7 +11,12 @@ the running build. [OpenAPI source](../api/openapi.yaml)
 
 The API authorizes each call from the key’s current company and abilities.
 
-An eligible company owner or admin manages keys through the staff API, using
+Company owners and admins can open **Company Settings → API keys → Create API key**.
+Choose the permissions the integration needs, optionally set an expiration,
+and confirm your password. Copy the key before leaving the tab. To stop access,
+select **Revoke** next to the key and confirm with your password.
+
+Owners and admins can also manage keys through the staff API, using
 their staff bearer token and recent password confirmation where required:
 
 | Operation | Staff endpoint |

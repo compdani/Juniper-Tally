@@ -649,7 +649,7 @@ export const docPages: DocPage[] =
     "subheading": "Use /api/v1/openapi.json on your instance for the available endpoints and request shapes. Requests use one company-scoped API key. The key determines the company; the company slug is absent from v1 resource URLs.",
     "paragraphs": [
       "Use /api/v1/openapi.json on your instance for the available endpoints and request shapes. Requests use one company-scoped API key. The key determines the company; the company slug is absent from v1 resource URLs.",
-      "An eligible company owner or admin manages keys through /api/lineledger/companies/{slug}/api-keys using a staff bearer token. Issuing and revoking require recent password confirmation. Issue with POST and revoke with DELETE at the key’s ID.",
+      "Owners and admins can open Company Settings → API keys to create or revoke a key. Copy the new key before leaving the tab. For programmatic management, use /api/lineledger/companies/{slug}/api-keys using a staff bearer token. Issuing and revoking require recent password confirmation. Issue with POST and revoke with DELETE at the key’s ID.",
       "Send the key in Authorization: Bearer or X-Api-Key. Grant only the abilities the client needs and store the returned plaintext securely. Issue a replacement and update the consumer before revoking the old key. A key also stops working when the person who issued it leaves the company or is no longer an owner or admin.",
       "Use /mcp (API keys) or /mcp/{company} (OAuth) for the unified MCP server, which includes read tools, resources, prompts, and—when enabled and permitted—write proposal tools. Dedicated read-only (/mcp/business) and write-only (/mcp/business-actions) endpoints also remain available. Review the company and permissions during consent. Access tokens last 15 minutes and rotating refresh tokens expire after 30 days of inactivity.",
       "For an OAuth connection, add a custom connector in your MCP client with https://your-tally-host/mcp/{company}. Replace your-tally-host with your Juniper Tally host and {company} with the slug from your company’s URL. Choose automatic client registration if prompted, then sign in to Juniper Tally and approve access. Manage the connection under Settings → Authorized apps.",
@@ -670,7 +670,7 @@ export const docPages: DocPage[] =
       },
       {
         "type": "paragraph",
-        "text": "An eligible company owner or admin manages keys through /api/lineledger/companies/{slug}/api-keys using a staff bearer token. Issuing and revoking require recent password confirmation. Issue with POST and revoke with DELETE at the key’s ID."
+        "text": "Owners and admins can open Company Settings → API keys to create or revoke a key. Copy the new key before leaving the tab. For programmatic management, use /api/lineledger/companies/{slug}/api-keys using a staff bearer token. Issuing and revoking require recent password confirmation. Issue with POST and revoke with DELETE at the key’s ID."
       },
       {
         "type": "heading",

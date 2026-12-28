@@ -263,14 +263,14 @@ function makeAdmin() {
   }
 }
 
-async function mountView(api: CompanyApi, locks: EditLocksApi, path = '/acme/settings/company', admin?: CompanyAdminApi) {
+async function mountView(api: CompanyApi, locks: EditLocksApi, path = '/acme/settings/company', admin?: CompanyAdminApi, role = 'owner') {
   rememberMe({
     id: 'user-1',
     email: 'owner@example.test',
     name: 'Owner',
     locale: 'en',
     audience: 'staff',
-    companies: [{ id: 'co-1', slug: 'acme', name: 'Cedar Ridge Trading', role: 'owner' }],
+    companies: [{ id: 'co-1', slug: 'acme', name: 'Cedar Ridge Trading', role }],
   })
   const router = createRouter({
     history: createMemoryHistory(),
@@ -294,6 +294,12 @@ async function mountView(api: CompanyApi, locks: EditLocksApi, path = '/acme/set
 }
 
 describe('CompanySettingsView', () => {
+  it.each(['owner', 'admin', 'accountant'])('gates the API keys tab for %s', async role => {
+    const { wrapper } = await mountView(makeApi().api, makeLocks().locks, undefined, undefined, role)
+    expect(wrapper.find('[data-testid="tab-api-keys"]').exists()).toBe(role !== 'accountant')
+    wrapper.unmount()
+  })
+
   it('deletes the company only after the exact name and owner gate', async () => {
     const fake = makeApi()
     const lockFake = makeLocks()
