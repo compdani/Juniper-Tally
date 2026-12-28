@@ -62,6 +62,15 @@ var actions = []action{
 	{"check", "propose-check", "Propose Check", "cheques:write", auth.SectionBanking, append(bankFields("check"), checkFields...)},
 	{"transfer", "propose-transfer", "Propose Transfer", "transfers:write", auth.SectionBanking, bankFields("transfer")},
 	{"card_payment", "propose-card-payment", "Propose Card Payment", "transfers:write", auth.SectionBanking, bankFields("card_payment")},
+	{"edit_memo", "propose-edit-memo", "Propose Memo Edits", "deposits:write|cheques:write|transfers:write|journal-entries:write", auth.SectionBanking, []field{
+		{"entry_no", "string", "Exact journal number of a posted deposit, check, transfer or manual journal. For batches supply entry_no on each line instead."},
+		{"deposit_id", "integer", "Deposit API ID instead of entry_no."},
+		{"check_id", "integer", "Check API ID instead of entry_no."},
+		{"transfer_id", "integer", "Transfer API ID instead of entry_no."},
+		{"entry_id", "integer", "Manual journal API ID instead of entry_no."},
+		{"memo", "string", "Shared transfer memo or manual journal header. Use instead of lines."},
+		{"lines", "array", "Each edit requires memo and an exact account name/code, account_id, or 1-based line_number. Deposit and check numbering excludes the bank line. Omit the line selector to edit a shared transfer memo or manual journal header. Up to 200 edits."},
+	}},
 	{"renumber_check", "propose-renumber-check", "Propose Check Renumbering", "cheques:write", auth.SectionBanking, append(slices.Clone(checkSelectors), field{"new_check_number", "string", "Replacement check number, including any prefix such as DR-. Only the check number changes."})},
 	{"void_check", "propose-void-check", "Propose Check Void", "cheques:write", auth.SectionBanking, checkSelectors},
 	{"delete_journal", "propose-delete-journal-entry", "Propose Journal Entry Deletion", "journal-entries:write", auth.SectionAccounting, journalFields},
@@ -75,6 +84,7 @@ var actions = []action{
 }
 
 type proposalPayload struct {
+	MemoEdits       []memoEdit                  `json:"memo_edits,omitempty"`
 	Check           *checkChange                `json:"check,omitempty"`
 	Bank            *bankProposal               `json:"bank,omitempty"`
 	Source          *journalSource              `json:"source,omitempty"`
@@ -97,11 +107,13 @@ func actionServer(policy *access.Access) server {
 	}
 	for _, spec := range actions {
 		fields := spec.fields
-		if !isCheckChange(spec.kind) && spec.kind != "delete_journal" && spec.kind != "convert_journal" {
+		if spec.kind != "edit_memo" && !isCheckChange(spec.kind) && spec.kind != "delete_journal" && spec.kind != "convert_journal" {
 			fields = append(slices.Clone(fields), field{"memo", "string", "An optional memo."}, field{"post", "boolean", "Post on confirmation. Defaults to true."})
 		}
 		description := "Validate a proposed write and return a preview and confirmation token."
 		switch spec.kind {
+		case "edit_memo":
+			description += " Edit posted deposit, check, transfer or manual journal memos in place. Source descriptions and linked journal lines stay in sync without reposting."
 		case "renumber_check":
 			description += " Change an existing check number without voiding its linked journal."
 		case "void_check":
@@ -113,6 +125,9 @@ func actionServer(policy *access.Access) server {
 		entry := readTool(spec.name, spec.title, description, spec.ability,
 			s.propose(spec), fields...)
 		entry.sections = []auth.Section{spec.section}
+		if spec.kind == "edit_memo" {
+			entry.sections = append(entry.sections, auth.SectionAccounting)
+		}
 		entry.scope = oauth.WriteScope
 		entry.isWrite = true
 		entry.Annotations = &toolAnnotations{
@@ -140,7 +155,7 @@ func actionServer(policy *access.Access) server {
 }
 
 func addWriteLineSchema(entry tool, spec action) {
-	if splitDescriptions[spec.kind] == "" && spec.kind != "invoice" && spec.kind != "bill" && spec.kind != "journal_entry" {
+	if spec.kind != "edit_memo" && splitDescriptions[spec.kind] == "" && spec.kind != "invoice" && spec.kind != "bill" && spec.kind != "journal_entry" {
 		return
 	}
 	p := entry.InputSchema.(map[string]any)["properties"].(map[string]any)
@@ -148,7 +163,11 @@ func addWriteLineSchema(entry tool, spec action) {
 		"account":    map[string]string{"type": "string"},
 		"account_id": map[string]string{"type": "integer"},
 	}
-	if splitDescriptions[spec.kind] != "" {
+	if spec.kind == "edit_memo" {
+		properties["entry_no"] = map[string]string{"type": "string"}
+		properties["line_number"] = map[string]string{"type": "integer"}
+		properties["memo"] = map[string]string{"type": "string"}
+	} else if splitDescriptions[spec.kind] != "" {
 		properties["description"] = map[string]string{"type": "string"}
 		properties["amount"] = map[string]string{"type": "number"}
 		properties["amount_cents"] = map[string]string{"type": "integer"}
@@ -180,17 +199,17 @@ func (s server) propose(spec action) toolHandler {
 			if err != nil {
 				return err
 			}
-			if !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
+			if spec.kind != "edit_memo" && !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
 				return &actionError{"This credential does not have permission to propose this write."}
 			}
 			if spec.kind == "convert_journal" && !s.canBank(tx, tenant, args.text("target_type")) {
 				return &actionError{"Choose a permitted banking target: deposit, check, transfer or card_payment."}
 			}
-			payload, err := prepareProposal(tx, tenant, spec.kind, args)
+			payload, err := s.prepareProposal(tx, tenant, spec.kind, args)
 			if err != nil {
 				return err
 			}
-			preview, err := previewProposal(tx, tenant, spec, payload)
+			preview, err := s.previewProposal(tx, tenant, spec, payload)
 			if err != nil {
 				return err
 			}
@@ -330,7 +349,7 @@ func (s server) confirm(ctx context.Context, app core.App, _ *access.AuthorizedT
 		if !companies.CompanyMCPWritesEnabled(tenant.Company) {
 			return &actionError{"This organization has not enabled agentic writes. Turn them on in the LineLedger settings first."}
 		}
-		if !s.hasOAuthScope(tenant, scopes, oauth.WriteScope) || !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
+		if !s.hasOAuthScope(tenant, scopes, oauth.WriteScope) || spec.kind != "edit_memo" && !s.allowed(tx, tenant, []string{spec.ability}, []auth.Section{spec.section}) {
 			return &actionError{"This credential does not have permission to confirm this write."}
 		}
 		if payload.Kind == "convert_journal" && (payload.Bank == nil || !s.canBank(tx, tenant, payload.Bank.Type)) {
@@ -340,7 +359,7 @@ func (s server) confirm(ctx context.Context, app core.App, _ *access.AuthorizedT
 		if !rec.GetDateTime("expires_at").Time().After(now) {
 			return &actionError{"This proposal has expired. Propose the write again to get a fresh token."}
 		}
-		preview, err := previewProposal(tx, tenant, spec, payload)
+		preview, err := s.previewProposal(tx, tenant, spec, payload)
 		if err != nil {
 			return err
 		}

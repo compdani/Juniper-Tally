@@ -15,7 +15,10 @@ import (
 	"github.com/compdani/lineledger/internal/ledger"
 )
 
-func prepareProposal(app core.App, tenant *access.AuthorizedTenant, kind string, args arguments) (proposalPayload, error) {
+func (s server) prepareProposal(app core.App, tenant *access.AuthorizedTenant, kind string, args arguments) (proposalPayload, error) {
+	if kind == "edit_memo" {
+		return s.prepareMemoEdits(app, tenant, args)
+	}
 	p := proposalPayload{Kind: kind, Memo: args.text("memo"), Post: true}
 	if raw := args["post"]; len(raw) != 0 && json.Unmarshal(raw, &p.Post) != nil {
 		return p, errInvalidArguments
@@ -218,7 +221,10 @@ func (p proposalPayload) journalInput() ledger.V1JournalSaveInput {
 	return ledger.V1JournalSaveInput{EntryDate: p.Date, Memo: p.Memo, Lines: p.Journal, Post: p.Post}
 }
 
-func previewProposal(app core.App, tenant *access.AuthorizedTenant, spec action, p proposalPayload) (string, error) {
+func (s server) previewProposal(app core.App, tenant *access.AuthorizedTenant, spec action, p proposalPayload) (string, error) {
+	if p.Kind == "edit_memo" {
+		return s.previewMemoEdits(app, tenant, p)
+	}
 	if isCheckChange(p.Kind) {
 		return previewCheckChange(app, tenant, p)
 	}
@@ -310,6 +316,9 @@ func previewProposal(app core.App, tenant *access.AuthorizedTenant, spec action,
 }
 
 func commitProposal(ctx context.Context, app core.App, policy *access.Access, tenant *access.AuthorizedTenant, p proposalPayload) (string, error) {
+	if p.Kind == "edit_memo" {
+		return commitMemoEdits(app, tenant, p)
+	}
 	svc := ledger.NewService(app, policy)
 	if isCheckChange(p.Kind) {
 		return commitCheckChange(ctx, app, svc, tenant, p)

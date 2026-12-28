@@ -13,7 +13,7 @@ MCP uses its own company-scoped OAuth flow.
 | Business Q&A (read-only) | `/mcp/business` | `/mcp/business/{company}` |
 | Business Actions (writes only) | `/mcp/business-actions` | `/mcp/business-actions/{company}` |
 
-Replace `{company}` with the company slug. The unified endpoint exposes all 21 read tools, six reference resources, and four prompts, and automatically includes up to twelve proposal tools and one confirmation tool when writes are enabled on both the server (`MCP_WRITE_ENABLED=true`) and company settings and granted to the credential. The legacy `/mcp/business` and `/mcp/business-actions` endpoints remain available if you want strictly read-only or write-only connectors. For an API-key connection, issue a company key through the [staff API](api-v1.md#api-keys-on-pocketbase) and configure the client's `Authorization: Bearer` header. Grant only the abilities the client needs.
+Replace `{company}` with the company slug. The unified endpoint exposes all 21 read tools, six reference resources, and four prompts, and automatically includes up to thirteen proposal tools and one confirmation tool when writes are enabled on both the server (`MCP_WRITE_ENABLED=true`) and company settings and granted to the credential. The legacy `/mcp/business` and `/mcp/business-actions` endpoints remain available if you want strictly read-only or write-only connectors. For an API-key connection, issue a company key through the [staff API](api-v1.md#api-keys-on-pocketbase) and configure the client's `Authorization: Bearer` header. Grant only the abilities the client needs.
 
 For Claude, add a custom connector using the company-scoped OAuth URL. Sign in to Juniper Tally when prompted and review the client, company, callback domain and requested access before approving. Approving asks for your password unless you confirmed it in this session within the last three hours. Other clients can use the same URL if they support Streamable HTTP, resource indicators, public client registration and authorization code with S256 PKCE. The resource indicator is the full company-scoped MCP URL, including its origin. Each OAuth connection is bound to one company and one server.
 
@@ -57,6 +57,37 @@ For example, this `propose-deposit-tool` request debits 101 by $96.50 and 611 by
 ```
 
 These tools record transactions in the books. They do not send money or print checks.
+
+## Edit posted transaction memos
+
+Use `propose-edit-memo-tool` to change text in place. Identify a transaction by its exact journal `entry_no` or one public ID from the table. The credential needs the write permission for each transaction in the proposal.
+
+| Transaction | Public ID | Permission | Editable text |
+| --- | --- | --- | --- |
+| Deposit | `deposit_id` | `deposits:write` | Direct account line descriptions and their journal memos |
+| Check | `check_id` | `cheques:write` | Direct account line descriptions and their journal memos, including credits |
+| Transfer | `transfer_id` | `transfers:write` | Shared transfer memo and both bank lines, or an individual journal line |
+| Manual journal | `entry_id` | `journal-entries:write` | Journal header or individual journal lines |
+
+For a shared transfer memo or manual journal header, supply `memo` instead of `lines`. For example, `{"transfer_id":42,"memo":"Fund January payroll"}` refreshes both bank line labels. Selecting one transfer account in `lines` changes only that side’s journal memo.
+
+For example, a payout with a subscription and a processing fee could use this proposal.
+
+```json
+{
+  "entry_no": "JE-007506",
+  "lines": [
+    {"account": "421", "memo": "January subscription receipts via Stripe"},
+    {"account": "611", "memo": "Stripe processing fees on January subscriptions"}
+  ]
+}
+```
+
+Select each line by exact `account` code or name, numeric `account_id`, or `line_number` starting at 1. Check and deposit numbering follows detail order and excludes the bank line. Use line numbers for repeated accounts. Receipt links and ambiguous journal matches are excluded.
+
+For mixed batches, omit the top-level selector and include `entry_no` on every row in `lines`. Omit the line selector on a row to edit a shared transfer memo or manual journal header. A proposal accepts up to 200 edits, subject to preview size. Review the old and new text before confirming. A stale edit, locked period, completed reconciliation or failed write blocks the entire batch. Cleared checks, transfers and manual journals are also blocked.
+
+Posting a banking transaction automatically links its journal to the source document. This link prevents direct journal deletion or conversion. Clearing and reconciliation are separate events. Memo edits preserve the link, posting date, amounts and record IDs.
 
 ## Check corrections
 

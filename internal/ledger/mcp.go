@@ -1,6 +1,8 @@
 package ledger
 
 import (
+	"errors"
+
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/compdani/lineledger/internal/access"
 )
@@ -123,17 +125,17 @@ func MCPManualJournal(app core.App, tenant *access.AuthorizedTenant, id int64) (
 	}
 	company := tenant.Company.Id
 	entry, err := findJournalEntryByPublicID(app, company, id)
-	if err == nil && entry.GetString("source_kind") == "cheque" {
-		return nil, nil, &V1SourceLinkedError{SourceKind: "cheque"}
+	if err == nil && isSourceLinked(entry) {
+		return nil, nil, &V1SourceLinkedError{SourceKind: entry.GetString("source_kind")}
 	}
-	if err != nil || isSourceLinked(entry) || isVoided(entry) || entry.GetString("reverses_entry") != "" || entry.GetString("reversed_by_entry") != "" {
+	if err != nil || isVoided(entry) || entry.GetString("reverses_entry") != "" || entry.GetString("reversed_by_entry") != "" {
 		return nil, nil, ErrJournalConflict
 	}
 	rows, err := loadJournalLines(app, company, entry.Id)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err = ensureLinesNotClearedOrReconciled(app, company, rows); err != nil {
+	if err = mcpJournalLock(app, company, rows, true); err != nil {
 		return nil, nil, err
 	}
 	return entry, rows, nil
@@ -175,8 +177,66 @@ func MCPCheckJournal(app core.App, tenant *access.AuthorizedTenant, check *core.
 	if err != nil || len(rows) == 0 {
 		return nil, ErrDocumentConflict
 	}
-	if err := ensureLinesNotClearedOrReconciled(app, tenant.Company.Id, rows); err != nil {
+	if err := mcpJournalLock(app, tenant.Company.Id, rows, true); err != nil {
 		return nil, err
 	}
 	return entry, nil
+}
+
+var ErrMCPCleared = errors.New("journal contains a cleared line")
+var ErrMCPReconciled = errors.New("journal belongs to a completed reconciliation")
+
+func mcpJournalLock(app core.App, company string, rows []*core.Record, blockCleared bool) error {
+	if err := ensureLinesNotReconciled(app, company, rows); err != nil {
+		if errors.Is(err, ErrJournalConflict) {
+			return ErrMCPReconciled
+		}
+		return err
+	}
+	if blockCleared {
+		for _, row := range rows {
+			if row.GetString("cleared_at") != "" {
+				return ErrMCPCleared
+			}
+		}
+	}
+	return nil
+}
+
+// MCPBankMemoJournal checks the source link without rebuilding the posting.
+func MCPBankMemoJournal(app core.App, t *access.AuthorizedTenant, d *core.Record, kind string) (*core.Record, []*core.Record, error) {
+	if t == nil || t.Company == nil || !t.Principal.MatchesCompany(t.Company.Id) || d.GetString("company") != t.Company.Id {
+		return nil, nil, access.ErrInvalidActor
+	}
+	if kind != "deposit" && kind != "cheque" && kind != "transfer" || d.Collection().Name != kind+"s" {
+		return nil, nil, ErrDocumentConflict
+	}
+	if kind == "cheque" {
+		if err := ensureV1ChequeCanChange(d); err != nil {
+			return nil, nil, err
+		}
+	}
+	if d.GetString("status") != "posted" || d.GetBool("is_opening_balance") || d.GetString("deleted_at") != "" {
+		return nil, nil, ErrDocumentConflict
+	}
+	j, err := app.FindRecordById(CollectionJournalEntries, d.GetString("journal_entry"))
+	if err != nil || j.GetString("company") != t.Company.Id || j.GetString("source_kind") != kind || !j.GetBool("is_posted") || isVoided(j) || j.GetString("reversed_by_entry") != "" || j.GetString("reverses_entry") != "" || j.GetString("entry_date") != d.GetString(kind+"_date") {
+		return nil, nil, ErrDocumentConflict
+	}
+	if j.GetBool("has_source_public_id") && j.GetInt64("source_public_id") != d.GetInt64("public_id") {
+		return nil, nil, ErrDocumentConflict
+	}
+	rows, err := loadJournalLines(app, t.Company.Id, j.Id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := mcpJournalLock(app, t.Company.Id, rows, kind != "deposit"); err != nil {
+		return nil, nil, err
+	}
+	return j, rows, nil
+}
+
+// MCPTransferMemo uses the same statement-line label as transfer posting.
+func MCPTransferMemo(number, text string) string {
+	return composeBankLineMemo("Transfer "+number, text)
 }

@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -84,11 +83,8 @@ func previewCheckChange(app core.App, t *access.AuthorizedTenant, p proposalPayl
 		return "", &actionError{"The check changed or is unavailable. Request a new proposal."}
 	}
 	je, err := ledger.MCPCheckJournal(app, t, ch)
-	if errors.Is(err, ledger.ErrJournalConflict) {
-		return "", &actionError{"The check is cleared or reconciled. Neither renumbering nor voiding is permitted."}
-	}
 	if err != nil {
-		return "", &actionError{"The check is voided, linked to another transaction or missing a valid journal."}
+		return "", memoLockError(err, &actionError{"The check is voided, linked to another transaction or missing a valid journal."})
 	}
 	bank, err := app.FindRecordById("accounts", ch.GetString("bank_account"))
 	if err != nil || bank.GetString("company") != t.Company.Id {

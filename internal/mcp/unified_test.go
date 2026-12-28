@@ -103,8 +103,8 @@ func TestUnifiedAPIKeyMCP(t *testing.T) {
 	setCompanyWrites(t, f, true)
 
 	fullNames := f.listedToolNames(UnifiedPath, fullKey)
-	if len(fullNames) != 34 || !slices.Contains(fullNames, "propose-journal-entry-tool") || !slices.Contains(fullNames, "confirm-proposal-tool") {
-		t.Fatalf("expected 34 tools for full key, got %d: %v", len(fullNames), fullNames)
+	if len(fullNames) != 35 || !slices.Contains(fullNames, "propose-journal-entry-tool") || !slices.Contains(fullNames, "confirm-proposal-tool") {
+		t.Fatalf("expected 35 tools for full key, got %d: %v", len(fullNames), fullNames)
 	}
 	// Verify MCP tool annotations distinguish read-only tools from write tools.
 	listResp := f.request(http.MethodPost, UnifiedPath, fullKey, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, nil, http.StatusOK)
@@ -208,8 +208,8 @@ func TestUnifiedOAuthMCP(t *testing.T) {
 	fullToken := oauthToken(t, tokReply, "access_token")
 	refresh := oauthToken(t, tokReply, "refresh_token")
 
-	if names := o.listedToolNames(path, fullToken); len(names) != 34 {
-		t.Fatalf("expected 34 tools for unified read+write token, got %d", len(names))
+	if names := o.listedToolNames(path, fullToken); len(names) != 35 {
+		t.Fatalf("expected 35 tools for unified read+write token, got %d", len(names))
 	}
 	if profile := o.call(path, fullToken, "company-profile-tool", nil); profile.IsError || !strings.Contains(profile.Content[0].Text, "First Company") {
 		t.Fatalf("unified OAuth read failed: %+v", profile)

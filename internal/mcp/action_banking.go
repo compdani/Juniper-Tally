@@ -207,11 +207,21 @@ func prepareJournalChange(app core.App, t *access.AuthorizedTenant, p proposalPa
 		return p, &actionError{"Supply entry_id or entry_no."}
 	}
 	entry, rows, err := ledger.MCPManualJournal(app, t, id)
-	if errors.Is(err, ledger.ErrV1SourceLinked) {
-		return p, &actionError{"This journal belongs to a check. Use propose-renumber-check-tool to correct its number or propose-void-check-tool to reverse it, using entry_no."}
+	var linked *ledger.V1SourceLinkedError
+	if errors.As(err, &linked) {
+		switch linked.SourceKind {
+		case "deposit":
+			return p, &actionError{"This journal belongs to a deposit. To change its line descriptions use propose-edit-memo-tool with entry_no. The linked journal cannot be deleted or converted directly."}
+		case "cheque":
+			return p, &actionError{"This journal belongs to a check. Use propose-edit-memo-tool for descriptions, propose-renumber-check-tool for its number or propose-void-check-tool to reverse it."}
+		case "transfer":
+			return p, &actionError{"This journal belongs to a transfer. Use propose-edit-memo-tool for its memo. Make other changes on the transfer."}
+		default:
+			return p, &actionError{linked.Error()}
+		}
 	}
 	if err != nil {
-		return p, unavailableJournal
+		return p, memoLockError(err, unavailableJournal)
 	}
 	p.Source = &journalSource{ID: id, Revision: entry.GetInt64("revision"), RecordID: entry.Id}
 	p.Date = entry.GetString("entry_date")
@@ -275,7 +285,7 @@ func prepareJournalChange(app core.App, t *access.AuthorizedTenant, p proposalPa
 	return p, nil
 }
 
-var unavailableJournal = &actionError{"The journal is unavailable, changed, linked to another record, reversed, cleared or reconciled."}
+var unavailableJournal = &actionError{"The journal is unavailable, reversed or has changed."}
 
 func previewChange(app core.App, t *access.AuthorizedTenant, p proposalPayload, out []string) (string, error) {
 	c := t.Company
@@ -285,7 +295,7 @@ func previewChange(app core.App, t *access.AuthorizedTenant, p proposalPayload, 
 	if src := p.Source; src != nil {
 		entry, rows, err := ledger.MCPManualJournal(app, t, src.ID)
 		if err != nil || entry.Id != src.RecordID || entry.GetInt64("revision") != src.Revision || entry.GetBool("is_posted") != p.Post || entry.GetString("entry_date") != p.Date || entry.GetString("memo") != p.Memo {
-			return "", unavailableJournal
+			return "", memoLockError(err, unavailableJournal)
 		}
 		effect := "Permanently delete draft"
 		if p.Post {
