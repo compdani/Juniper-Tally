@@ -608,8 +608,8 @@ func decodeChequeLines(raw json.RawMessage, add func(string, string)) []ledger.V
 			out[i].Description = desc
 		}
 		amount, ok := parseSignedBankCents(lp.AmountCents)
-		if !ok || amount < 0 {
-			add(prefix+".amount_cents", "The amount cents field must be an integer between 0 and 999999999999.")
+		if !ok {
+			add(prefix+".amount_cents", "The amount cents field must be an integer between -999999999999 and 999999999999.")
 		} else {
 			out[i].AmountCents = amount
 		}

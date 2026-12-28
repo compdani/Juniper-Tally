@@ -285,6 +285,28 @@ describe('BankingView', () => {
     expect(fake.listDeposits).toHaveBeenCalledTimes(2)
   })
 
+  it('subtracts a credit from the check total and submits the signed line', async () => {
+    const fake = makeFake()
+    const { wrapper } = await mountView(fake)
+    await wrapper.get('[data-testid="tab-cheques"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="new-cheque"]').trigger('click')
+    await wrapper.get('[data-testid="cheque-payee"]').setValue('Hydro One')
+    await wrapper.get('[data-testid="add-cheque-line"]').trigger('click')
+    const accounts = wrapper.findAll('[data-testid="cheque-line-account"]')
+    const amounts = wrapper.findAll('[data-testid="cheque-line-amount"]')
+    await accounts[0].setValue('7')
+    await accounts[1].setValue('4')
+    await amounts[0].setValue('50.00')
+    await amounts[1].setValue('-16.84')
+    expect(wrapper.get('[data-testid="cheque-total"]').text()).toBe('33.16')
+    await wrapper.get('[data-testid="cheque-form"]').trigger('submit')
+    await flushPromises()
+    expect(fake.createCheque).toHaveBeenCalledWith('acme', expect.objectContaining({
+      lines: [expect.objectContaining({ amount_cents: 5000 }), expect.objectContaining({ amount_cents: -1684 })],
+    }))
+  })
+
   it('lists cheques and creates one with tax, then posts it', async () => {
     const fake = makeFake()
     const { wrapper } = await mountView(fake)

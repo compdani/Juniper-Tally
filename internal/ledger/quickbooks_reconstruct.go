@@ -788,7 +788,7 @@ func (r *quickBooksDocumentReconstructor) buildCheque(
 		lineRec.Set("cheque", rec.Id)
 		lineRec.Set("account", item.account.RecordID)
 		lineRec.Set("description", truncateReplayText(desc, maxLongTextBytes))
-		lineRec.Set("amount_cents", item.line.DebitCents)
+		lineRec.Set("amount_cents", item.line.DebitCents-item.line.CreditCents)
 		lineRec.Set("tax_cents", int64(0))
 		lineRec.Set("line_order", i)
 		if err := txApp.Save(lineRec); err != nil {

@@ -397,6 +397,23 @@ describe('ChequesView', () => {
     })
   })
 
+  it('keeps credits when reopening and saving a split check', async () => {
+    const amounts = [19500, 1810, -10000, -7994]
+    const fake = makeFake(cheque({
+      amount_cents: 3316,
+      lines: amounts.map((amount_cents, index) => ({
+        id: index + 1, account_id: index === 1 ? 7 : 4, amount_cents,
+        description: '', tax_cents: 0, secondary_tax_cents: 0,
+      })),
+    }))
+    const { wrapper } = await mountView(fake, '/acme/cheques/8/edit', fakeLocks())
+    await flushPromises()
+    expect(wrapper.get('[data-testid="cheque-total"]').text()).toBe('33.16')
+    await wrapper.get('[data-testid="cheque-form"]').trigger('submit')
+    await flushPromises()
+    expect(fake.updateCheque.mock.calls[0][2].lines.map(line => line.amount_cents)).toEqual(amounts)
+  })
+
   it('edits with a lease and sends the lease headers', async () => {
     const fake = makeFake()
     const locks = fakeLocks()

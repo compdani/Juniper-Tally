@@ -435,3 +435,24 @@ func TestTaxExpenseToAgencyPayableIsRemittance(t *testing.T) {
 		}
 	}
 }
+
+func TestForeignChequeCreditOffset(t *testing.T) {
+	f := newChequeTaxFixture(t)
+	id := f.postForeignCheque(t, "2026-02-10", []ledger.V1ChequeLineInput{
+		{AccountID: publicID(t, f.expense), AmountCents: 10000},
+		{AccountID: publicID(t, f.expense), AmountCents: -2000, TaxCodeID: f.gst.code.ID},
+	})
+	ch := f.cheque(t, id)
+	if ch.GetInt64("amount_cents") != 7900 {
+		t.Fatal("wrong net foreign payment")
+	}
+	rows := f.journalLines(t, ch)
+	assertJournalAccount(t, rows, f.expense.Id, 13500, 2700)
+	assertJournalAccount(t, rows, f.gst.liability.Id, 0, 135)
+	assertJournalAccount(t, rows, f.usdBank.Id, 0, 10665)
+	for _, r := range rows {
+		if r.GetInt64("credit_cents") == 2700 && r.GetInt64("foreign_credit_cents") != 2000 {
+			t.Fatal("lost foreign credit")
+		}
+	}
+}

@@ -476,7 +476,7 @@ func (s *Service) v1SaveChequeInTx(ctx context.Context, txApp core.App, tenant *
 		if err != nil {
 			return 0, err
 		}
-		if role != nil && line.AmountCents > 0 {
+		if role != nil && line.AmountCents != 0 {
 			created, err := createDocumentContactInTx(txApp, tenant, actor, line.NewContactName, line.ContactID, *role)
 			if err != nil {
 				return 0, err
@@ -498,8 +498,8 @@ func (s *Service) v1SaveChequeInTx(ctx context.Context, txApp core.App, tenant *
 	if err != nil {
 		return 0, err
 	}
-	if (input.Post || wasPosted) && total <= 0 {
-		return 0, &V1BankingFailure{Message: "Check has no lines or zero amount; cannot post."}
+	if total < 0 || (input.Post || wasPosted) && total == 0 {
+		return 0, &V1BankingFailure{Message: "Check total must be positive to post."}
 	}
 
 	col, err := txApp.FindCollectionByNameOrId(CollectionCheques)
@@ -749,8 +749,8 @@ func resolveV1ChequeLines(txApp core.App, companyID string, inputs []V1ChequeLin
 	fields := map[string][]string{}
 	for i, ln := range inputs {
 		prefix := fmt.Sprintf("lines.%d.", i)
-		if ln.AmountCents < 0 {
-			return nil, 0, fmt.Errorf("%w: check line %d amount must be positive", ErrInvalidDocument, i+1)
+		if _, err := NewCents(int64(ln.AmountCents)); err != nil {
+			return nil, 0, err
 		}
 		acc, err := findCompanyAccount(txApp, companyID, ln.AccountID)
 		if err != nil {
@@ -793,7 +793,7 @@ func resolveV1ChequeLines(txApp core.App, companyID string, inputs []V1ChequeLin
 				return nil, 0, err
 			}
 			if taxCode != nil && ln.TaxOverrideCents != nil {
-				if *ln.TaxOverrideCents < 0 || int64(*ln.TaxOverrideCents) > MaxSafeCents {
+				if !validChequeTax(int64(ln.AmountCents), int64(*ln.TaxOverrideCents)) {
 					return nil, 0, fmt.Errorf("%w: check tax override is out of range", ErrInvalidDocument)
 				}
 				taxCents = *ln.TaxOverrideCents
@@ -803,7 +803,7 @@ func resolveV1ChequeLines(txApp core.App, companyID string, inputs []V1ChequeLin
 				return nil, 0, err
 			}
 			if secondary != nil && ln.SecondaryTaxOverrideCents != nil {
-				if *ln.SecondaryTaxOverrideCents < 0 || int64(*ln.SecondaryTaxOverrideCents) > MaxSafeCents {
+				if !validChequeTax(int64(ln.AmountCents), int64(*ln.SecondaryTaxOverrideCents)) {
 					return nil, 0, fmt.Errorf("%w: check secondary tax override is out of range", ErrInvalidDocument)
 				}
 				secondaryCents = *ln.SecondaryTaxOverrideCents
@@ -862,6 +862,10 @@ func controlContactMessage(acc, contact *core.Record) string {
 		}
 	}
 	return ""
+}
+
+func validChequeTax(amount, tax int64) bool {
+	return tax >= -MaxSafeCents && tax <= MaxSafeCents && (tax == 0 || (tax < 0) == (amount < 0))
 }
 
 func chequeTaxFor(amount Cents, code *core.Record) (Cents, error) {
@@ -1270,7 +1274,7 @@ func postDraftChequeInTx(ctx context.Context, txApp core.App, tenant *access.Aut
 	}
 	total := int64(rec.GetFloat("amount_cents"))
 	if total <= 0 {
-		return 0, &V1BankingFailure{Message: "Check has no lines or zero amount; cannot post."}
+		return 0, &V1BankingFailure{Message: "Check total must be positive to post."}
 	}
 	jLines, fx, err := buildChequeJournalLines(txApp, tenant.Company, book, bankAcc, chqDate, rec, lineRecs)
 	if err != nil {

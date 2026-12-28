@@ -298,7 +298,7 @@ function overrideCents(line: LineDraft, code: number): number | null | undefined
 
 function lineAmounts(line: LineDraft): { amount: number; tax: number; total: number; valid: boolean } {
   const amount = parseDecimalToCents(line.amount)
-  if (amount === null || amount < 0) return { amount: 0, tax: 0, total: 0, valid: false }
+  if (amount === null) return { amount: 0, tax: 0, total: 0, valid: false }
   const primary = line.tax_code_id
     ? overrideCents(line, line.tax_code_id) ?? taxCentsFromPercent(amount, codeRate(line.tax_code_id))
     : 0
@@ -585,7 +585,7 @@ function buildPayload(post: boolean): ChequeWritePayload | null {
       return null
     }
     const amount = parseDecimalToCents(line.amount)
-    if (amount === null || amount < 0) {
+    if (amount === null) {
       formError.value = t('chequesInvalidAmount')
       return null
     }
@@ -623,6 +623,10 @@ function buildPayload(post: boolean): ChequeWritePayload | null {
     if (line.location_id) row.location_id = line.location_id
     if (line.fund_id) row.fund_id = line.fund_id
     lines.push(row)
+  }
+  if (formTotal.value <= 0) {
+    formError.value = t('chequesPositiveTotal')
+    return null
   }
   const payload: ChequeWritePayload = {
     bank_account_id: formBank.value,
@@ -881,6 +885,7 @@ async function handleClose(): Promise<void> {
               <h3 class="text-base font-semibold">{{ t('chequesLinesHeading') }}</h3>
               <button type="button" class="ui-button ui-button-outline ui-button-sm" data-testid="cheque-add-line" @click="addLine">{{ t('chequesAddLine') }}</button>
             </div>
+            <p class="text-xs text-muted-foreground">{{ t('chequesSplitHint') }}</p>
             <div v-for="(line, index) in formLines" :key="line.key" class="ui-card p-3">
               <div class="grid gap-3 sm:grid-cols-2">
                 <label class="block text-xs min-w-0">

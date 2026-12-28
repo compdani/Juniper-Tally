@@ -39,7 +39,7 @@ Use `date` (YYYY-MM-DD), either a positive home-currency amount (`amount` or `am
 Each split takes 1–200 lines. Each line needs an `account` or `account_id`, an `amount` or `amount_cents`, and optionally a `description`. The bank amount is the sum of the lines. If supplied, the top-level amount must match that sum.
 
 - A deposit credits positive lines and debits negative lines for fees. The net must be positive. Split gross revenue across as many source accounts as needed within the line limit.
-- A check pays all positive lines on one check.
+- A check debits positive lines and credits negative lines. The bank pays the positive net total in one check. For example, 195.00 and 18.10 less 100.00 and 79.94 result in a 33.16 check.
 - A card payment creates one transfer per positive credit card line from the selected bank. All transfers commit together.
 
 For example, this `propose-deposit-tool` request debits 101 by $96.50 and 611 by $3.50 and credits 421 by $100.

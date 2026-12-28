@@ -40,7 +40,7 @@ func bankFields(kind string) []field {
 
 var splitDescriptions = map[string]string{
 	"deposit":      "Split deposit: positive amounts credit revenue or other sources, negative amounts debit fees. The bank receives the net total.",
-	"check":        "Split check: positive amounts debit the selected accounts. The bank pays the total.",
+	"check":        "Split check: positive amounts debit accounts, negative amounts credit accounts. The bank pays the positive net total, including for mixed debit and credit lines.",
 	"card_payment": "Split card payment: each positive line pays a credit card from the same bank, as one transfer per line.",
 }
 
@@ -96,8 +96,8 @@ func resolveBankAccount(app core.App, t *access.AuthorizedTenant, args arguments
 }
 
 func (b *bankProposal) addLine(line bankLine) error {
-	if line.Amount == 0 || (line.Amount < 0 && b.Type != "deposit") || utf8.RuneCountInString(line.Description) > 4000 || strings.ContainsRune(line.Description, 0) {
-		return &actionError{"Provide a nonzero amount and valid description. Only deposit fees may be negative."}
+	if line.Amount == 0 || (line.Amount < 0 && b.Type != "deposit" && b.Type != "check") || utf8.RuneCountInString(line.Description) > 4000 || strings.ContainsRune(line.Description, 0) {
+		return &actionError{"Provide a nonzero amount and valid description. Only check and deposit lines may be negative."}
 	}
 	total, err := b.Amount.Add(line.Amount)
 	if err != nil {

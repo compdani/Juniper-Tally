@@ -56,7 +56,8 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 		syntheticBackupRow(1, 12, []byte("\x00\x02\x00Retail Customer\x00\xff\xff")),
 
 		syntheticBackupLine(101, 100, 102, 1, 11, -15000, kindCheck, "1001"),
-		syntheticBackupLine(102, 100, 0, 5, 11, 15000, 0, ""),
+		syntheticBackupLine(102, 100, 103, 5, 11, 16000, 0, ""),
+		syntheticBackupLine(103, 100, 0, 4, 0, -1000, 0, ""),
 		syntheticBackupHeader(100, 1),
 		syntheticBackupLine(201, 200, 202, 1, 0, 30000, kindDeposit, ""),
 		syntheticBackupLine(202, 200, 203, 4, 12, -30350, 0, ""),
@@ -113,7 +114,7 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 		History struct{ Transactions, Lines, Unreadable int } `json:"history"`
 	}
 	decodeInto(t, inspected.Inspection.Result, &report)
-	if report.History.Transactions != 7 || report.History.Lines != 15 || report.History.Unreadable != 0 {
+	if report.History.Transactions != 7 || report.History.Lines != 16 || report.History.Unreadable != 0 {
 		t.Fatalf("staged history: %+v", report.History)
 	}
 
@@ -261,6 +262,10 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 		check.GetString("cheque_no") != "1001" || check.GetInt("amount_cents") != 15000 {
 		t.Fatalf("check: %+v", check.FieldsData())
 	}
+	offset, err := e.app.FindFirstRecordByFilter("cheque_lines", "cheque = {:c} && account = {:a}", dbx.Params{"c": check.Id, "a": sales.Id})
+	if err != nil || offset.GetInt("amount_cents") != -1000 {
+		t.Fatalf("missing check credit: %v %v", offset, err)
+	}
 	deposit := one("deposits")
 	depositLine, err := e.app.FindFirstRecordByFilter("deposit_lines", "deposit = {:d} && amount_cents > 0", dbx.Params{"d": deposit.Id})
 	if err != nil || deposit.GetInt("amount_cents") != 30000 || depositLine.GetString("contact") != customerID ||
@@ -296,7 +301,7 @@ func TestQuickBooksBackupReplay(t *testing.T) {
 		}
 		return cents
 	}
-	for name, want := range map[string]int{"QB Checking": 95000, "QB Savings": 20000, "QB Visa": -3500, "Renamed Sales": -30350, "QB Supplies": 18850, "QB Equity": -100000} {
+	for name, want := range map[string]int{"QB Checking": 95000, "QB Savings": 20000, "QB Visa": -3500, "Renamed Sales": -31350, "QB Supplies": 19850, "QB Equity": -100000} {
 		if got := balance(name); got != want {
 			t.Errorf("account %s balance %d, want %d", name, got, want)
 		}

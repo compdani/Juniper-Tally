@@ -390,21 +390,10 @@ function statusClass(status: string): string {
   }
 }
 
-function parseLineAmount(line: LineDraft, signed: boolean): number | null {
-  const cents = parseDecimalToCents(line.amount)
-  if (cents === null) {
-    return null
-  }
-  if (signed) {
-    return cents
-  }
-  return cents >= 0 ? cents : null
-}
-
 function lineTotal(line: LineDraft): number {
-  const amount = parseLineAmount(line, false)
+  const amount = parseDecimalToCents(line.amount)
   const tax = line.tax.trim() === '' ? 0 : parseDecimalToCents(line.tax)
-  if (amount === null || tax === null || tax < 0) {
+  if (amount === null || tax === null || (tax !== 0 && (tax < 0) !== (amount < 0))) {
     return 0
   }
   return amount + tax
@@ -413,7 +402,7 @@ function lineTotal(line: LineDraft): number {
 const depositTotal = computed(() => {
   let total = selectedReceiptRows.value.reduce((sum, receipt) => sum + receipt.amount_cents, 0)
   for (const line of manualDepositLines.value) {
-    const cents = parseLineAmount(line, true)
+    const cents = parseDecimalToCents(line.amount)
     if (cents === null || cents === 0) {
       return null
     }
@@ -426,7 +415,7 @@ const chequeTotal = computed(() => {
   let total = 0
   for (const line of chequeLines.value) {
     const cents = lineTotal(line)
-    if (cents <= 0) {
+    if (cents === 0) {
       return null
     }
     total += cents
@@ -529,7 +518,7 @@ function buildDepositPayload(): DepositWritePayload | null {
       depositFormError.value = t('bankingRequiredLines')
       return null
     }
-    const cents = parseLineAmount(line, true)
+    const cents = parseDecimalToCents(line.amount)
     if (cents === null || cents === 0) {
       depositFormError.value = t('bankingInvalidAmount')
       return null
@@ -670,9 +659,9 @@ function buildChequePayload(): ChequeWritePayload | null {
       chequeFormError.value = t('bankingRequiredLines')
       return null
     }
-    const cents = parseLineAmount(line, false)
+    const cents = parseDecimalToCents(line.amount)
     const tax = line.tax.trim() === '' ? 0 : parseDecimalToCents(line.tax)
-    if (cents === null || cents <= 0 || tax === null || tax < 0) {
+    if (cents === null || cents === 0 || tax === null || (tax !== 0 && (tax < 0) !== (cents < 0))) {
       chequeFormError.value = t('bankingInvalidAmount')
       return null
     }
@@ -680,7 +669,7 @@ function buildChequePayload(): ChequeWritePayload | null {
       account_id: line.account_id,
       description: line.description.trim(),
       amount_cents: cents,
-      ...(tax > 0 ? { tax_cents: tax } : {}),
+      ...(tax !== 0 ? { tax_cents: tax } : {}),
     })
   }
   const total = chequeTotal.value

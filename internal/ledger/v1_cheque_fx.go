@@ -11,7 +11,7 @@ import (
 // Every direct leg — expense, AR/AP control, recoverable tax, and the bank
 // credit — is denominated in the bank account's statement currency. Home cents
 // are the stored rate for the cheque date (tenant override, then shared), and
-// any rounding remainder is plugged onto the largest debit so the entry
+// any rounding remainder is plugged onto the largest leg so the entry
 // balances exactly. The foreign amounts are a journal memo, not a second ledger.
 //
 // The cheques collection has no fx_rate or home_amount_cents column, so the
@@ -37,11 +37,11 @@ func buildChequeJournalLines(txApp core.App, company *core.Record, book *account
 		return nil, depositFXStamp{}, err
 	}
 	if isCompanyHomeCurrency(company, currency) {
-		debits := make([]int64, len(legs))
+		signedAmounts := make([]int64, len(legs))
 		for i, leg := range legs {
-			debits[i] = leg.foreign
+			signedAmounts[i] = leg.foreign
 		}
-		return emitChequeJournalLines(bank, bankMemo, legs, debits, total), depositFXStamp{}, nil
+		return emitChequeJournalLines(bank, bankMemo, legs, signedAmounts, total), depositFXStamp{}, nil
 	}
 	if carryingRate != "" {
 		return buildForeignRefundChequeLines(txApp, company, book, bank, chequeDate, bankMemo, legs, total, currency, carryingRate)
@@ -67,8 +67,8 @@ func collectChequePostingLegs(txApp core.App, book *accountBook, lineRecs []*cor
 		amt := int64(lr.GetFloat("amount_cents"))
 		tax := int64(lr.GetFloat("tax_cents"))
 		secondary := int64(lr.GetFloat("secondary_tax_cents"))
-		if amt < 0 || tax < 0 || secondary < 0 {
-			return nil, 0, fmt.Errorf("%w: check line amount must be positive", ErrInvalidDocument)
+		if !validChequeTax(amt, tax) || !validChequeTax(amt, secondary) {
+			return nil, 0, fmt.Errorf("%w: check tax must match the line sign", ErrInvalidDocument)
 		}
 		acc := book.byID[lr.GetString("account")]
 		if acc == nil {
@@ -78,7 +78,7 @@ func collectChequePostingLegs(txApp core.App, book *accountBook, lineRecs []*cor
 		if err != nil {
 			return nil, 0, err
 		}
-		if expense := amt + nonRecoverable; expense > 0 {
+		if expense := amt + nonRecoverable; expense != 0 {
 			legs = append(legs, chequePostingLeg{
 				account:  acc,
 				foreign:  expense,
@@ -133,25 +133,26 @@ func buildForeignChequeJournalLines(txApp core.App, company *core.Record, bank *
 		homes[i] = home
 	}
 	applyDepositRoundingPlug(homes, bankHome)
-	for _, home := range homes {
-		if home <= 0 {
+	for i, home := range homes {
+		if home == 0 || (home < 0) != (legs[i].foreign < 0) {
 			return nil, depositFXStamp{}, &V1BankingFailure{Message: "A foreign check line rounds to zero home cents, so it can't be posted."}
 		}
 	}
 	amounts := make([]depositFXSide, 0, len(legs)+1)
 	for _, leg := range legs {
-		amounts = append(amounts, depositFXSide{debit: leg.foreign})
+		debit, credit := depositBankSides(leg.foreign)
+		amounts = append(amounts, depositFXSide{debit: debit, credit: credit})
 	}
 	amounts = append(amounts, depositFXSide{credit: total})
 	return emitChequeJournalLines(bank, bankMemo, legs, homes, bankHome), depositFXStamp{currency: currency, rate: rate, amounts: amounts}, nil
 }
 
-func emitChequeJournalLines(bank *core.Record, bankMemo string, legs []chequePostingLeg, debits []int64, bankCredit int64) []subledgerJournalLine {
+func emitChequeJournalLines(bank *core.Record, bankMemo string, legs []chequePostingLeg, signedAmounts []int64, bankCredit int64) []subledgerJournalLine {
 	lines := make([]subledgerJournalLine, 0, len(legs)+1)
 	for i, leg := range legs {
+		debit, credit := depositBankSides(signedAmounts[i])
 		lines = append(lines, subledgerJournalLine{
-			account:  leg.account,
-			debit:    debits[i],
+			account: leg.account, debit: debit, credit: credit,
 			memo:     leg.memo,
 			contact:  leg.contact,
 			class:    leg.class,

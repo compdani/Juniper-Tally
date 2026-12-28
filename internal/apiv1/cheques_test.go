@@ -104,6 +104,13 @@ func TestChequesV1LifecycleTaxAndControls(t *testing.T) {
 		t.Fatalf("void status = %s", voided.Status)
 	}
 	a.request(http.MethodPatch, chequesURL+"/"+itoa(created.ID), bankingWrite.Plaintext, "", chequeBody("1001", 210, 100, true), http.StatusConflict)
+	split := readData[chequeResource](t, a.request(http.MethodPost, chequesURL, chequesWrite.Plaintext, "",
+		`{"bank_account_id":201,"cheque_no":"SPLIT","cheque_date":"2026-05-21","payee_name":"Split","lines":[{"account_id":210,"amount_cents":5000},{"account_id":210,"amount_cents":-1684}]}`, http.StatusCreated))
+	if split.AmountCents != 3316 || len(split.Lines) != 2 || split.Lines[1].AmountCents != -1684 {
+		t.Fatalf("split check = %+v", split)
+	}
+	a.request(http.MethodPost, chequesURL, chequesWrite.Plaintext, "",
+		`{"bank_account_id":201,"cheque_no":"ZERO","cheque_date":"2026-05-21","payee_name":"Split","lines":[{"account_id":210,"amount_cents":5000},{"account_id":210,"amount_cents":-5000}]}`, http.StatusUnprocessableEntity)
 	discardable := readData[chequeResource](t, a.request(http.MethodPost, chequesURL, chequesWrite.Plaintext, "",
 		`{"post":false,"bank_account_id":201,"cheque_no":"1003","cheque_date":"2026-05-26","payee_name":"Discard","lines":[{"account_id":210,"amount_cents":100}]}`,
 		http.StatusCreated))

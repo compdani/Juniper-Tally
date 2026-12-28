@@ -1293,7 +1293,9 @@ components:
     ChequeLineInput:
       type: object
       description: >
-        Lines with amount_cents of 0 are dropped. A line coded to the Accounts
+        Positive amounts debit the selected account. Negative amounts credit it.
+        The bank is credited for the positive net check total including tax.
+        A line coded to the Accounts
         Receivable control account must carry the customer's contact_id, and a
         line coded to Accounts Payable the vendor's; that rule is enforced when
         the cheque is posted (POST with post=true, or PATCH of a posted cheque),
@@ -1306,7 +1308,7 @@ components:
         account_id: { type: integer }
         contact_id: { type: [integer, "null"], description: "Customer (AR line) or vendor (AP line) whose sub-ledger this line moves; distinct from the header payee." }
         description: { type: [string, "null"], maxLength: 1000 }
-        amount_cents: { type: integer, minimum: 0, maximum: 999999999999 }
+        amount_cents: { type: integer, minimum: -999999999999, maximum: 999999999999 }
         tax_code_id: { type: [integer, "null"], description: "Ignored on an AR / AP control-account line." }
         secondary_tax_code_id: { type: [integer, "null"], description: "Ignored on an AR / AP control-account line." }
     Cheque:

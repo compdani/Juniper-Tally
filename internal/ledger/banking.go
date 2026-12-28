@@ -23,8 +23,8 @@ var bankingAuthOptions = access.CompanyAuthOptions{
 	RequiredScopes: []string{"banking:write"},
 }
 
-// BankingLineInput is one deposit or cheque line (signed AmountCents allowed on
-// deposits for bank fees/adjustments; positive on cheques).
+// BankingLineInput is one deposit or cheque line (negative amounts debit deposit fees
+// or credit offsets on cheques).
 type BankingLineInput struct {
 	AccountID      int64  `json:"account_id"`
 	ContactID      int64  `json:"contact_id,omitempty"`
@@ -454,8 +454,8 @@ func (s *Service) SaveCheque(ctx context.Context, actor *access.Principal, compa
 		}
 		resolved := make([]resolvedLine, 0, len(input.Lines))
 		for i, ln := range input.Lines {
-			if ln.AmountCents <= 0 || ln.TaxCents < 0 {
-				return fmt.Errorf("%w: check line %d amount must be positive", ErrInvalidDocument, i+1)
+			if ln.AmountCents == 0 || !validChequeTax(int64(ln.AmountCents), int64(ln.TaxCents)) {
+				return fmt.Errorf("%w: check line %d needs a nonzero amount and matching tax sign", ErrInvalidDocument, i+1)
 			}
 			acc, err := findCompanyAccount(txApp, tenant.Company.Id, ln.AccountID)
 			if err != nil || acc == nil {
@@ -492,6 +492,9 @@ func (s *Service) SaveCheque(ctx context.Context, actor *access.Principal, compa
 			resolved = append(resolved, resolvedLine{acc: acc, contact: contactID, input: ln})
 		}
 
+		if total <= 0 {
+			return fmt.Errorf("%w: check total must be positive", ErrInvalidDocument)
+		}
 		col, err := txApp.FindCollectionByNameOrId(CollectionCheques)
 		if err != nil {
 			return err

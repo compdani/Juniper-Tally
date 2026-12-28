@@ -1,10 +1,13 @@
 package mcp
 
 import (
-	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"maps"
 	"strings"
 	"testing"
 	"time"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func TestMCPCheckChanges(t *testing.T) {
@@ -82,4 +85,71 @@ func TestMCPCheckChanges(t *testing.T) {
 	}
 	assertActionError(t, confirm(token), "cleared")
 	assertActionError(t, call(void, map[string]any{"check_number": "1003"}), "cleared")
+}
+
+func TestMixedCheckConversion(t *testing.T) {
+	f, key := bankFixture(t)
+	const date = "2026-11-02"
+	// Signed check amounts exclude the bank, which receives the balancing credit.
+	expected := map[string]int64{"405": 19500, "611": 1810, "421": -10000, "406": -7994, "101": -3316}
+	var journal, split []map[string]any
+	for i, code := range []string{"405", "611", "421", "406", "101"} {
+		kind, subtype, normal := "income", "income", "credit"
+		if code == "611" {
+			kind, subtype, normal = "expense", "expense", "debit"
+		}
+		if code == "101" {
+			kind, subtype, normal = "asset", "bank", "debit"
+		}
+		id := 5000 + i
+		f.save("accounts", map[string]any{"company": f.company.Id, "public_id": id, "name": "Account " + code, "code": code, "type": kind, "subtype": subtype, "normal_balance": normal, "is_active": true})
+		amount := expected[code]
+		journal = append(journal, map[string]any{"account_id": id, "debit_cents": max(amount, 0), "credit_cents": max(-amount, 0)})
+		if code != "101" {
+			split = append(split, map[string]any{"account": code, "amount_cents": amount})
+		}
+	}
+	commit := func(tool string, args map[string]any) {
+		t.Helper()
+		token := proposedToken(t, f.call(UnifiedPath, key, tool, args))
+		r := f.call(UnifiedPath, key, "confirm-proposal-tool", map[string]any{"token": token})
+		if r.IsError {
+			t.Fatal(r.Content[0].Text)
+		}
+	}
+	commit("propose-journal-entry-tool", map[string]any{"entry_date": date, "lines": journal})
+	entry, err := f.app.FindFirstRecordByData("journal_entries", "entry_date", date)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.Set("entry_no", "JE-007492")
+	if err := f.app.Save(entry); err != nil {
+		t.Fatal(err)
+	}
+	commit("propose-convert-journal-entry-tool", map[string]any{"entry_no": "JE-007492", "target_type": "check", "check_number": "1001", "payee": "Fixture"})
+	if actionCount(t, f, "cheques") != 1 || actionCount(t, f, "deposits") != 0 {
+		t.Fatal("expected a single check")
+	}
+	commit("propose-check-tool", map[string]any{"date": date, "bank_account": "101", "lines": split, "amount_cents": 3316, "check_number": "1002", "payee": "Fixture"})
+	for _, no := range []string{"1001", "1002"} {
+		ch, err := f.app.FindFirstRecordByData("cheques", "cheque_no", no)
+		if err != nil || ch.GetInt64("amount_cents") != 3316 || ch.GetString("status") != "posted" || ch.GetString("cheque_date") != date {
+			t.Fatalf("incorrect check %s: %v", no, err)
+		}
+		rows, err := f.app.FindRecordsByFilter("journal_lines", "journal_entry = {:id}", "", 0, 0, dbx.Params{"id": ch.GetString("journal_entry")})
+		if err != nil || len(rows) != 5 {
+			t.Fatalf("posted %d lines: %v", len(rows), err)
+		}
+		got := map[string]int64{}
+		for _, row := range rows {
+			a, err := f.app.FindRecordById("accounts", row.GetString("account"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got[a.GetString("code")] = row.GetInt64("debit_cents") - row.GetInt64("credit_cents")
+		}
+		if !maps.Equal(got, expected) {
+			t.Fatalf("wrong posting: %v", got)
+		}
+	}
 }

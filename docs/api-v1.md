@@ -388,7 +388,9 @@ never changes a cheque already written, and it is what prints on the cheque. The
 response echoes it back under `data.payee_address`. Updating the contact's own
 record is a separate call to `/api/v1/vendors/{id}` or `/customers/{id}`.
 
-Four more cheque rules, enforced by the same code path the web form uses:
+The web form and API share these cheque rules.
+
+- **Check lines accept signed `amount_cents`.** Positive lines debit their accounts and negative lines credit them. The bank is credited for the net amount including tax. The posted total must be positive.
 
 - **`bank_account_id` must be a bank account** — an account whose subtype is `bank`.
   Any other account of yours is a `422`.
