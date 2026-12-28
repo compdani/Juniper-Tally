@@ -13,7 +13,7 @@ MCP uses its own company-scoped OAuth flow.
 | Business Q&A (read-only) | `/mcp/business` | `/mcp/business/{company}` |
 | Business Actions (writes only) | `/mcp/business-actions` | `/mcp/business-actions/{company}` |
 
-Replace `{company}` with the company slug. The unified endpoint exposes all 21 read tools, six reference resources, and four prompts, and automatically includes up to ten proposal tools and one confirmation tool when writes are enabled on both the server (`MCP_WRITE_ENABLED=true`) and company settings and granted to the credential. The legacy `/mcp/business` and `/mcp/business-actions` endpoints remain available if you want strictly read-only or write-only connectors. For an API-key connection, issue a company key through the [staff API](api-v1.md#api-keys-on-pocketbase) and configure the client's `Authorization: Bearer` header. Grant only the abilities the client needs.
+Replace `{company}` with the company slug. The unified endpoint exposes all 21 read tools, six reference resources, and four prompts, and automatically includes up to twelve proposal tools and one confirmation tool when writes are enabled on both the server (`MCP_WRITE_ENABLED=true`) and company settings and granted to the credential. The legacy `/mcp/business` and `/mcp/business-actions` endpoints remain available if you want strictly read-only or write-only connectors. For an API-key connection, issue a company key through the [staff API](api-v1.md#api-keys-on-pocketbase) and configure the client's `Authorization: Bearer` header. Grant only the abilities the client needs.
 
 For Claude, add a custom connector using the company-scoped OAuth URL. Sign in to Juniper Tally when prompted and review the client, company, callback domain and requested access before approving. Approving asks for your password unless you confirmed it in this session within the last three hours. Other clients can use the same URL if they support Streamable HTTP, resource indicators, public client registration and authorization code with S256 PKCE. The resource indicator is the full company-scoped MCP URL, including its origin. Each OAuth connection is bound to one company and one server.
 
@@ -57,6 +57,15 @@ For example, this `propose-deposit-tool` request debits 101 by $96.50 and 611 by
 ```
 
 These tools record transactions in the books. They do not send money or print checks.
+
+## Check corrections
+
+Use `cheques:write` and identify one check by `check_id`, a unique `check_number`, or its linked journal’s `entry_no`. Review the payee, bank, date, amount and current number before confirming.
+
+- `propose-renumber-check-tool` takes the full `new_check_number`, including any prefix. It updates the check in place and preserves the journal, balances and payment details. The number must be available on that bank account.
+- `propose-void-check-tool` reverses a posted check on the company’s current date. A number correction alone does not require voiding.
+
+Both tools reject cleared and reconciled checks. Use the originating transaction for checks managed by another document. A check’s linked journal cannot be deleted directly.
 
 ## Manual journal changes
 

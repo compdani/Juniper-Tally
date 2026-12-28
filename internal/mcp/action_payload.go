@@ -20,6 +20,9 @@ func prepareProposal(app core.App, tenant *access.AuthorizedTenant, kind string,
 	if raw := args["post"]; len(raw) != 0 && json.Unmarshal(raw, &p.Post) != nil {
 		return p, errInvalidArguments
 	}
+	if isCheckChange(kind) {
+		return prepareCheckChange(app, tenant, p, args)
+	}
 	if kind == "delete_journal" || kind == "convert_journal" {
 		return prepareJournalChange(app, tenant, p, args)
 	}
@@ -216,6 +219,9 @@ func (p proposalPayload) journalInput() ledger.V1JournalSaveInput {
 }
 
 func previewProposal(app core.App, tenant *access.AuthorizedTenant, spec action, p proposalPayload) (string, error) {
+	if isCheckChange(p.Kind) {
+		return previewCheckChange(app, tenant, p)
+	}
 	c := tenant.Company
 	mode := "Post to the ledger on confirmation."
 	if !p.Post {
@@ -305,6 +311,9 @@ func previewProposal(app core.App, tenant *access.AuthorizedTenant, spec action,
 
 func commitProposal(ctx context.Context, app core.App, policy *access.Access, tenant *access.AuthorizedTenant, p proposalPayload) (string, error) {
 	svc := ledger.NewService(app, policy)
+	if isCheckChange(p.Kind) {
+		return commitCheckChange(ctx, app, svc, tenant, p)
+	}
 	c, actor := tenant.Company.Id, tenant.Principal
 	const draft = "Saved as a draft (not posted)."
 	if p.Source != nil || p.Bank != nil {

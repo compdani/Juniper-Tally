@@ -62,6 +62,8 @@ var actions = []action{
 	{"check", "propose-check", "Propose Check", "cheques:write", auth.SectionBanking, append(bankFields("check"), checkFields...)},
 	{"transfer", "propose-transfer", "Propose Transfer", "transfers:write", auth.SectionBanking, bankFields("transfer")},
 	{"card_payment", "propose-card-payment", "Propose Card Payment", "transfers:write", auth.SectionBanking, bankFields("card_payment")},
+	{"renumber_check", "propose-renumber-check", "Propose Check Renumbering", "cheques:write", auth.SectionBanking, append(slices.Clone(checkSelectors), field{"new_check_number", "string", "Replacement check number, including any prefix such as DR-. Only the check number changes."})},
+	{"void_check", "propose-void-check", "Propose Check Void", "cheques:write", auth.SectionBanking, checkSelectors},
 	{"delete_journal", "propose-delete-journal-entry", "Propose Journal Entry Deletion", "journal-entries:write", auth.SectionAccounting, journalFields},
 	{"convert_journal", "propose-convert-journal-entry", "Propose Journal Entry Conversion", "journal-entries:write", auth.SectionAccounting, slices.Concat(journalFields, []field{
 		{"target_type", "string", "Convert a manual journal (splits supported except for transfers) to deposit, check, transfer or card_payment, preserving date, amount, accounts and posting status."},
@@ -73,6 +75,7 @@ var actions = []action{
 }
 
 type proposalPayload struct {
+	Check           *checkChange                `json:"check,omitempty"`
 	Bank            *bankProposal               `json:"bank,omitempty"`
 	Source          *journalSource              `json:"source,omitempty"`
 	Kind            string                      `json:"kind"`
@@ -94,10 +97,16 @@ func actionServer(policy *access.Access) server {
 	}
 	for _, spec := range actions {
 		fields := spec.fields
-		if spec.kind != "delete_journal" && spec.kind != "convert_journal" {
+		if !isCheckChange(spec.kind) && spec.kind != "delete_journal" && spec.kind != "convert_journal" {
 			fields = append(slices.Clone(fields), field{"memo", "string", "An optional memo."}, field{"post", "boolean", "Post on confirmation. Defaults to true."})
 		}
 		description := "Validate a proposed write and return a preview and confirmation token."
+		switch spec.kind {
+		case "renumber_check":
+			description += " Change an existing check number without voiding its linked journal."
+		case "void_check":
+			description += " Reverse a posted check on the company’s current date. For number corrections use propose-renumber-check-tool."
+		}
 		if split := splitDescriptions[spec.kind]; split != "" {
 			description += " " + split
 		}

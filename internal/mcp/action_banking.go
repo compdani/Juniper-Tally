@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -206,6 +207,9 @@ func prepareJournalChange(app core.App, t *access.AuthorizedTenant, p proposalPa
 		return p, &actionError{"Supply entry_id or entry_no."}
 	}
 	entry, rows, err := ledger.MCPManualJournal(app, t, id)
+	if errors.Is(err, ledger.ErrV1SourceLinked) {
+		return p, &actionError{"This journal belongs to a check. Use propose-renumber-check-tool to correct its number or propose-void-check-tool to reverse it, using entry_no."}
+	}
 	if err != nil {
 		return p, unavailableJournal
 	}

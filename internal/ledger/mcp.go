@@ -123,6 +123,9 @@ func MCPManualJournal(app core.App, tenant *access.AuthorizedTenant, id int64) (
 	}
 	company := tenant.Company.Id
 	entry, err := findJournalEntryByPublicID(app, company, id)
+	if err == nil && entry.GetString("source_kind") == "cheque" {
+		return nil, nil, &V1SourceLinkedError{SourceKind: "cheque"}
+	}
 	if err != nil || isSourceLinked(entry) || isVoided(entry) || entry.GetString("reverses_entry") != "" || entry.GetString("reversed_by_entry") != "" {
 		return nil, nil, ErrJournalConflict
 	}
@@ -138,4 +141,42 @@ func MCPManualJournal(app core.App, tenant *access.AuthorizedTenant, id int64) (
 
 func MCPTransferAccount(company, account *core.Record) bool {
 	return isTransferAccount(account) && effectiveAccountCurrency(company, account) == normalizedCompanyHomeCurrency(company)
+}
+
+// MCPCheckJournal verifies both native record links and imported public-ID links.
+// Only a standalone check can be changed through the banking tools.
+func MCPCheckJournal(app core.App, tenant *access.AuthorizedTenant, check *core.Record) (*core.Record, error) {
+	if tenant == nil || tenant.Company == nil || !tenant.Principal.MatchesCompany(tenant.Company.Id) || check.GetString("company") != tenant.Company.Id {
+		return nil, access.ErrInvalidActor
+	}
+	if err := ensureV1ChequeCanChange(check); err != nil {
+		return nil, err
+	}
+	if check.GetBool("is_opening_balance") {
+		return nil, ErrDocumentConflict
+	}
+	id := check.GetString("journal_entry")
+	if check.GetString("status") == "draft" && id == "" {
+		return nil, nil
+	}
+	if check.GetString("status") != "posted" || id == "" {
+		return nil, ErrDocumentConflict
+	}
+	entry, err := app.FindRecordById(CollectionJournalEntries, id)
+	if err != nil || entry.GetString("company") != tenant.Company.Id || entry.GetString("source_kind") != "cheque" || !entry.GetBool("is_posted") || isVoided(entry) || entry.GetString("reversed_by_entry") != "" || entry.GetString("reverses_entry") != "" {
+		return nil, ErrDocumentConflict
+	}
+	if entry.GetBool("has_source_public_id") {
+		if entry.GetInt64("source_public_id") != check.GetInt64("public_id") {
+			return nil, ErrDocumentConflict
+		}
+	}
+	rows, err := loadJournalLines(app, tenant.Company.Id, id)
+	if err != nil || len(rows) == 0 {
+		return nil, ErrDocumentConflict
+	}
+	if err := ensureLinesNotClearedOrReconciled(app, tenant.Company.Id, rows); err != nil {
+		return nil, err
+	}
+	return entry, nil
 }
